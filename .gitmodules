@@ -1,3 +1,6 @@
 [submodule "TES5Edit"]
 	path = TES5Edit
 	url = https://github.com/TES5Edit/TES5Edit.git
+[submodule "Mutagen"]
+	path = Mutagen
+	url = https://github.com/Mutagen-Modding/Mutagen
