@@ -1,0 +1,2445 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE — THROWAWAY UI EXPLORATION FOR AUTOQACNATIVE (#11)
+  Question: "How should the Avalonia desktop application present and drive the end-to-end Quick Auto Clean workflow?"
+  Plan: Three radically different structural variants of the Avalonia 12 desktop workflow & Cleaning Report UI,
+        switchable via ?variant=A|B|C and the floating bottom bar (or Left/Right arrow keys).
+  State lives strictly in memory. Delete or archive once the UX decision is captured in issue #11.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AutoQACNative — Avalonia UI Workflow Prototype</title>
+<style>
+  :root {
+    --bg-app: #1b1d21;
+    --bg-mica: #202329;
+    --bg-surface: #262a31;
+    --bg-surface-2: #2e333c;
+    --bg-hover: #353b46;
+    --bg-selected: #2a3a52;
+    --border: #383e4a;
+    --border-strong: #4a5262;
+    --text: #eef1f6;
+    --text-muted: #9ea7b8;
+    --text-dim: #737d8f;
+    --accent: #4cc2ff;
+    --accent-bg: #0f548c;
+    --accent-btn: #0078d4;
+    --accent-btn-hover: #1a86d9;
+    --green: #52d273;
+    --green-bg: rgba(82, 210, 115, 0.14);
+    --amber: #f5b942;
+    --amber-bg: rgba(245, 185, 66, 0.15);
+    --red: #ff6b72;
+    --red-bg: rgba(255, 107, 114, 0.15);
+    --purple: #b88cff;
+    --purple-bg: rgba(184, 140, 255, 0.15);
+    --blue-bg: rgba(76, 194, 255, 0.14);
+    --gray-bg: rgba(158, 167, 184, 0.14);
+    --radius: 6px;
+    --radius-lg: 10px;
+    --font-ui: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    --shadow: 0 8px 28px rgba(0,0,0,0.45);
+  }
+  [data-theme="light"] {
+    --bg-app: #f3f5f8;
+    --bg-mica: #eaeef4;
+    --bg-surface: #ffffff;
+    --bg-surface-2: #f6f8fb;
+    --bg-hover: #eef2f7;
+    --bg-selected: #e3f0fc;
+    --border: #d7dde6;
+    --border-strong: #bcc5d3;
+    --text: #181c23;
+    --text-muted: #556070;
+    --text-dim: #7a8596;
+    --accent: #0067c0;
+    --accent-bg: #dbeeff;
+    --accent-btn: #0067c0;
+    --accent-btn-hover: #0055a0;
+    --green: #147d3f;
+    --green-bg: rgba(20, 125, 63, 0.11);
+    --amber: #9f6000;
+    --amber-bg: rgba(196, 122, 0, 0.13);
+    --red: #c42b33;
+    --red-bg: rgba(196, 43, 51, 0.11);
+    --purple: #6b38c9;
+    --purple-bg: rgba(107, 56, 201, 0.11);
+    --blue-bg: rgba(0, 103, 192, 0.10);
+    --gray-bg: rgba(85, 96, 112, 0.10);
+    --shadow: 0 8px 24px rgba(15,23,42,0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    font-family: var(--font-ui); font-size: 13px; color: var(--text);
+    background: #111317;
+  }
+  [data-theme="light"] body, body[data-theme="light"] { background: #dce2ec; }
+
+  /* Simulated Windows 11 / Avalonia Desktop Window Frame */
+  .window-shell {
+    display: flex; flex-direction: column; height: 100vh; width: 100vw;
+    background: var(--bg-app);
+  }
+  .titlebar {
+    height: 34px; flex: 0 0 34px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px 0 12px; background: var(--bg-mica); border-bottom: 1px solid var(--border);
+    user-select: none;
+  }
+  .titlebar-left { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; }
+  .app-icon {
+    width: 18px; height: 18px; border-radius: 4px; background: linear-gradient(135deg, #0078d4, #4cc2ff);
+    display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 10px; font-weight: 800;
+  }
+  .titlebar-meta { display: flex; align-items: center; gap: 8px; }
+  .win-controls { display: flex; gap: 4px; margin-left: 10px; opacity: 0.65; }
+  .win-dot { width: 26px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; border-radius: 4px; }
+
+  .app-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 50px; }
+
+  /* Shared micro-components */
+  .mono { font-family: var(--font-mono); font-size: 11.5px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--text-muted); }
+  .dim { color: var(--text-dim); }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  button, select, input[type="text"] {
+    font-family: var(--font-ui); font-size: 12.5px; color: var(--text);
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border-radius: var(--radius); border: 1px solid var(--border-strong);
+    background: var(--bg-surface-2); color: var(--text); cursor: pointer; font-weight: 500;
+    transition: background 0.12s, border-color 0.12s, opacity 0.12s; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--bg-hover); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-sm { padding: 3px 8px; font-size: 11.5px; }
+  .btn-xs { padding: 2px 6px; font-size: 11px; }
+  .btn-primary { background: var(--accent-btn); border-color: var(--accent-btn); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-btn-hover); }
+  .btn-dry { background: var(--blue-bg); border-color: var(--accent); color: var(--accent); }
+  .btn-dry:hover:not(:disabled) { background: rgba(76,194,255,0.24); }
+  .btn-danger { background: var(--red-bg); border-color: var(--red); color: var(--red); }
+  .btn-danger:hover:not(:disabled) { background: rgba(255,107,114,0.26); }
+  .btn-warn { background: var(--amber-bg); border-color: var(--amber); color: var(--amber); }
+  .btn-ghost { background: transparent; border-color: transparent; }
+  .btn-ghost:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border); }
+
+  select, input[type="text"] {
+    background: var(--bg-surface); border: 1px solid var(--border-strong);
+    border-radius: var(--radius); padding: 5px 8px; outline: none;
+  }
+  select:focus, input[type="text"]:focus { border-color: var(--accent); }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; white-space: nowrap; line-height: 1.35;
+  }
+  .pill-green { background: var(--green-bg); color: var(--green); }
+  .pill-amber { background: var(--amber-bg); color: var(--amber); }
+  .pill-red { background: var(--red-bg); color: var(--red); }
+  .pill-blue { background: var(--blue-bg); color: var(--accent); }
+  .pill-purple { background: var(--purple-bg); color: var(--purple); }
+  .pill-gray { background: var(--gray-bg); color: var(--text-muted); }
+
+  .banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 12px; font-size: 12px; border-bottom: 1px solid var(--border);
+  }
+  .banner-amber { background: var(--amber-bg); color: var(--amber); border-color: rgba(245,185,66,0.35); }
+  .banner-red { background: var(--red-bg); color: var(--red); border-color: rgba(255,107,114,0.35); }
+  .banner-blue { background: var(--blue-bg); color: var(--accent); border-color: rgba(76,194,255,0.3); }
+
+  .card {
+    background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 12px;
+  }
+  .card-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
+
+  /* DataGrid table */
+  .grid-wrap { overflow: auto; flex: 1; min-height: 0; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  table.datagrid { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.datagrid th {
+    position: sticky; top: 0; z-index: 2; text-align: left; padding: 7px 9px;
+    background: var(--bg-mica); color: var(--text-muted); font-weight: 600; font-size: 11.5px;
+    border-bottom: 1px solid var(--border-strong); white-space: nowrap;
+  }
+  table.datagrid td { padding: 6px 9px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  table.datagrid tbody tr { cursor: pointer; transition: background 0.08s; }
+  table.datagrid tbody tr:hover { background: var(--bg-hover); }
+  table.datagrid tbody tr.selected { background: var(--bg-selected); }
+  table.datagrid tbody tr.row-blocked { opacity: 0.68; }
+
+  .progress-track { height: 6px; background: var(--bg-surface-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .progress-fill { height: 100%; background: var(--accent); transition: width 0.2s ease; }
+  .progress-fill.green { background: var(--green); }
+  .progress-fill.amber { background: var(--amber); }
+
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+  .tab {
+    padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--text-muted);
+    background: transparent; border: none; border-bottom: 2px solid transparent; cursor: pointer;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* =========================================================
+     VARIANT A — SPLIT WORKBENCH (NavigationView + Master-Detail)
+     ========================================================= */
+  .va-shell { display: flex; flex: 1; min-height: 0; }
+  .va-nav {
+    width: 210px; flex: 0 0 210px; background: var(--bg-mica); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 10px 8px; gap: 4px;
+  }
+  .va-nav-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border-radius: var(--radius); border: 1px solid transparent;
+    background: transparent; color: var(--text); cursor: pointer; text-align: left; font-weight: 500;
+  }
+  .va-nav-item:hover { background: var(--bg-hover); }
+  .va-nav-item.active { background: var(--bg-selected); border-color: var(--border-strong); color: var(--accent); font-weight: 600; }
+  .va-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .va-ribbon {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 14px;
+    background: var(--bg-surface); border-bottom: 1px solid var(--border);
+  }
+  .va-content { flex: 1; min-height: 0; display: flex; overflow: hidden; padding: 12px 14px; gap: 12px; }
+  .va-master { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .va-inspector {
+    width: 380px; flex: 0 0 380px; display: flex; flex-direction: column; gap: 10px;
+    background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 12px; overflow: auto;
+  }
+
+  /* =========================================================
+     VARIANT B — GUIDED STAGE PIPELINE (Top 4-Step Wizard Flow)
+     ========================================================= */
+  .vb-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .vb-topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 18px; background: var(--bg-surface); border-bottom: 1px solid var(--border);
+  }
+  .vb-stepper { display: flex; align-items: center; gap: 6px; }
+  .vb-step {
+    display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--bg-surface-2); color: var(--text-muted);
+    cursor: pointer; font-weight: 600; font-size: 12px;
+  }
+  .vb-step.active { background: var(--accent-bg); border-color: var(--accent); color: #fff; }
+  [data-theme="light"] .vb-step.active { color: var(--accent); }
+  .vb-step.done { border-color: var(--green); color: var(--green); }
+  .vb-step-num {
+    width: 18px; height: 18px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.12); font-size: 11px;
+  }
+  .vb-stage { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .vb-footer {
+    flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 20px; background: var(--bg-mica); border-top: 1px solid var(--border-strong);
+  }
+  .vb-game-cards { display: grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap: 14px; }
+  .vb-game-card {
+    padding: 16px; border-radius: var(--radius-lg); border: 2px solid var(--border); background: var(--bg-surface);
+    cursor: pointer; transition: border-color 0.12s, background 0.12s;
+  }
+  .vb-game-card.selected { border-color: var(--accent); background: var(--bg-selected); }
+  .vb-kpi-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .kpi-box { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+  .kpi-val { font-size: 20px; font-weight: 700; line-height: 1.2; }
+  .kpi-lbl { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+  /* =========================================================
+     VARIANT C — SINGLE-SCREEN OPERATIONS CONSOLE (3-Pane Deck)
+     ========================================================= */
+  .vc-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .vc-cmdbar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    padding: 7px 12px; background: var(--bg-surface); border-bottom: 1px solid var(--border);
+  }
+  .vc-segmented { display: inline-flex; background: var(--bg-mica); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 2px; }
+  .vc-seg-btn {
+    padding: 4px 10px; border: none; border-radius: 4px; background: transparent; color: var(--text-muted);
+    cursor: pointer; font-weight: 600; font-size: 12px;
+  }
+  .vc-seg-btn.active { background: var(--accent-btn); color: #fff; }
+  .vc-deck { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px minmax(420px, 1fr) 390px; gap: 8px; padding: 8px; }
+  .vc-pane { display: flex; flex-direction: column; min-height: 0; gap: 8px; overflow: hidden; }
+  .vc-scroll { overflow: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  .vc-logstrip {
+    height: 108px; flex: 0 0 108px; background: #14161a; color: #cfd6e4; border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 6px 8px; overflow: auto; font-family: var(--font-mono); font-size: 11px; line-height: 1.45;
+  }
+  [data-theme="light"] .vc-logstrip { background: #1e232c; color: #dce3ef; }
+
+  /* Modal & Drawer */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.62); z-index: 900;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-box {
+    width: min(560px, 94vw); max-height: 85vh; overflow: auto;
+    background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow); padding: 18px;
+  }
+  .modal-header { font-size: 15px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+
+  .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 850; display: flex; justify-content: flex-end; }
+  .drawer-panel {
+    width: min(520px, 92vw); height: 100%; background: var(--bg-surface); border-left: 1px solid var(--border-strong);
+    padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: auto; box-shadow: var(--shadow);
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; top: 44px; right: 16px; z-index: 950;
+    background: var(--bg-surface-2); border: 1px solid var(--accent); color: var(--text);
+    padding: 9px 14px; border-radius: var(--radius); box-shadow: var(--shadow); font-size: 12.5px;
+    max-width: 420px;
+  }
+
+  /* Floating Bottom Prototype Switcher (UI.md §4) */
+  .proto-switcher {
+    position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+    background: #0d1017; color: #f8fafc; border: 1.5px solid #6366f1; border-radius: 999px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.65); font-size: 12px; user-select: none;
+  }
+  .proto-tag {
+    background: #6366f1; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: 0.06em;
+    padding: 2px 6px; border-radius: 999px;
+  }
+  .proto-arrow {
+    width: 26px; height: 26px; border-radius: 999px; border: 1px solid #334155;
+    background: #1e293b; color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
+  }
+  .proto-arrow:hover { background: #334155; }
+  .proto-label { font-weight: 700; padding: 0 6px; min-width: 215px; text-align: center; }
+  .proto-dots { display: flex; gap: 4px; }
+  .proto-dot {
+    padding: 2px 7px; border-radius: 999px; border: 1px solid #334155; background: transparent;
+    color: #94a3b8; cursor: pointer; font-size: 11px; font-weight: 700;
+  }
+  .proto-dot.active { background: #6366f1; border-color: #818cf8; color: #fff; }
+  .proto-divider { width: 1px; height: 18px; background: #334155; margin: 0 2px; }
+  .proto-util {
+    border: 1px solid #334155; background: #1e293b; color: #cbd5e1; border-radius: 999px;
+    padding: 3px 8px; font-size: 11px; cursor: pointer;
+  }
+  .proto-util:hover { background: #334155; color: #fff; }
+  .proto-util.active { border-color: #f59e0b; color: #fcd34d; }
+
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 8px; font-size: 12px; }
+  .kv-k { color: var(--text-muted); }
+  .flex-row { display: flex; align-items: center; gap: 8px; }
+  .flex-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .wrap { flex-wrap: wrap; }
+  .section-sep { border-top: 1px solid var(--border); margin: 8px 0; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+(() => {
+  // =========================================================================
+  // 1. REALISTIC DOMAIN FIXTURE DATA (ALIGNED WITH GLOSSARY.md & #5-#9)
+  // =========================================================================
+  const VARIANTS = [
+    { key: 'A', name: 'Split Workbench', subtitle: 'NavigationView rail + Master-Detail inspector' },
+    { key: 'B', name: 'Guided Stage Pipeline', subtitle: '4-step Environment -> Queue -> Execute -> Report' },
+    { key: 'C', name: 'Operations Console', subtitle: 'Single-screen 3-pane live deck' }
+  ];
+
+  const GAME_DATA = {
+    SkyrimSE: {
+      id: 'SkyrimSE',
+      displayName: 'Skyrim SE / AE',
+      hardBlocked: ['Skyrim.esm'],
+      lootRepo: 'loot/skyrimse (v0.29)',
+      lootSource: 'Managed HTTPS Cache (ETag fresh · 2h ago)',
+      lootUserlistPath: '%LOCALAPPDATA%\\LOOT\\games\\Skyrim Special Edition\\userlist.yaml',
+      installs: [
+        { id: 'steam-mo2', label: 'Steam (MO2 USVFS detected)', dataPath: 'C:\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data', pluginsTxt: '%LOCALAPPDATA%\\Skyrim Special Edition\\Plugins.txt', envBadge: 'MO2 USVFS', envNote: 'Virtual Data/ detected; copy-first File.Move updates owning mod folders cleanly with zero Overwrite\\ pollution.' },
+        { id: 'gog-vortex', label: 'GOG (Vortex deployed)', dataPath: 'D:\\Games\\Skyrim Special Edition GOG\\Data', pluginsTxt: '%LOCALAPPDATA%\\Skyrim Special Edition GOG\\Plugins.txt', envBadge: 'Vortex Deployed', envNote: 'Hardlink deployment compatible; natural LastWriteTime updates default Vortex External Changes to Save Changes.' },
+        { id: 'manual', label: 'Manual Data/ Override', dataPath: 'E:\\Staging\\SkyrimSE_CleanRoom\\Data', pluginsTxt: '(Cleared — fallback xEdit load-order precedence)', envBadge: 'Manual Override', envNote: 'Default Plugins.txt cleared because Data/ was manually overridden; optional custom Plugins.txt override available.' }
+      ],
+      plugins: [
+        {
+          modKey: 'Skyrim.esm', order: 0, active: true, sizeMb: 249.4, masters: [],
+          protection: { tier: 'hard-blocked', reason: 'Hard-Blocked Master (non-overridable in v1)' },
+          loot: { status: 'Unknown', sub: 'not in LOOT', crc: '0x11A0E422' },
+          sim: null
+        },
+        {
+          modKey: 'Update.esm', order: 1, active: true, sizeMb: 19.2, masters: ['Skyrim.esm'],
+          protection: null,
+          loot: { status: 'KnownDirty', crc: '0x4A9C120E', itm: 334, udr: 92, nav: 0, util: 'SSEEdit v4.1.5s', detail: 'Contains dirty edits (334 ITM, 92 UDR). Clean with Quick Auto Clean.' },
+          sim: {
+            passes: 2, itm: 334, udr: 92, nav: 0, postCrc: '0x81D0449B', postLootClean: true,
+            warnings: [],
+            records: [
+              { formKey: '00000DB1', sig: 'CELL', edid: 'Wilderness (-4, 8)', cat: 'ITM', pass: 1, detail: 'Identical to Skyrim.esm (originating Master)' },
+              { formKey: '0004E218', sig: 'REFR', edid: 'WhiterunBrazierRef02', cat: 'UDR', pass: 1, detail: 'Undeleted, Initially Disabled, Z -> -30000.0, XESP -> PlayerRef (Opposite)' },
+              { formKey: '00091C04', sig: 'ACHR', edid: 'EncBanditGuard03', cat: 'UDR', pass: 1, detail: 'Persistent ref: preserved Master Z = 412.50, Initially Disabled, XESP -> PlayerRef' },
+              { formKey: '000A3112', sig: 'NPC_', edid: 'GuardWhiterunImperial', cat: 'ITM', pass: 2, detail: 'Converged on Pass 2 after parent cell child pruning' }
+            ]
+          }
+        },
+        {
+          modKey: 'Dawnguard.esm', order: 2, active: true, sizeMb: 25.1, masters: ['Skyrim.esm', 'Update.esm'],
+          protection: null,
+          loot: { status: 'KnownDirty', crc: '0x7F2B4110', itm: 619, udr: 82, nav: 57, util: 'SSEEdit v4.1.5s', detail: 'Contains 619 ITMs, 82 UDRs, and 57 deleted navmeshes (navmeshes require manual repair).' },
+          sim: {
+            passes: 3, itm: 619, udr: 82, nav: 57, postCrc: '0x3E11F904', postLootClean: true,
+            warnings: [
+              '57 deleted NAVM records detected — reported only, never auto-repaired.',
+              '1 record (02014F9C) carries unknown subrecord "XUNK" — preserved verbatim and excluded from ITM.'
+            ],
+            records: [
+              { formKey: '020034A1', sig: 'CELL', edid: 'DLC1VampireCastleCourtyard', cat: 'ITM', pass: 1, detail: 'Identical to Skyrim.esm (originating Master)' },
+              { formKey: '020089B2', sig: 'REFR', edid: 'DLC1RuunvaldTorch04', cat: 'UDR', pass: 1, detail: 'Undeleted, Initially Disabled, Z -> -30000.0, XESP -> PlayerRef (Opposite)' },
+              { formKey: '020118D0', sig: 'NAVM', edid: 'DLC1DimhollowNav07', cat: 'NAVM', pass: 1, detail: 'Deleted navmesh — warning only (manual repair required)' },
+              { formKey: '02014F9C', sig: 'REFR', edid: 'DLC1CustomPropRef', cat: 'Warning', pass: 1, detail: 'Unknown subrecord "XUNK" preserved verbatim; excluded from ITM' },
+              { formKey: '02019C20', sig: 'DIAL', edid: 'DLC1VQ02SeranaTopic', cat: 'ITM', pass: 2, detail: 'Parent DIAL became ITM after Pass 1 INFO removal' }
+            ]
+          }
+        },
+        {
+          modKey: 'HearthFires.esm', order: 3, active: true, sizeMb: 3.8, masters: ['Skyrim.esm', 'Update.esm'],
+          protection: null,
+          loot: { status: 'KnownClean', crc: '0x218A9E03', util: 'SSEEdit v4.1.5s', detail: 'Verified clean in LOOT masterlist.' },
+          sim: { passes: 1, itm: 0, udr: 0, nav: 0, postCrc: '0x218A9E03', postLootClean: true, warnings: [], records: [] }
+        },
+        {
+          modKey: 'Dragonborn.esm', order: 4, active: true, sizeMb: 64.5, masters: ['Skyrim.esm', 'Update.esm'],
+          protection: null,
+          loot: { status: 'KnownDirty', crc: '0x93C0D12A', itm: 61, udr: 8, nav: 1, util: 'SSEEdit v4.1.5s', detail: 'Contains 61 ITMs, 8 UDRs, and 1 deleted navmesh.' },
+          sim: {
+            passes: 1, itm: 63, udr: 8, nav: 1, postCrc: '0xC4491F88', postLootClean: false,
+            lootDivergence: 'Actual ITM count (63) differs from LOOT expectation (61).',
+            warnings: ['1 deleted NAVM record detected (04029E11) — reported only.'],
+            records: [
+              { formKey: '04017B02', sig: 'CELL', edid: 'DLC2RavenRock03', cat: 'ITM', pass: 1, detail: 'Identical to Skyrim.esm (originating Master)' },
+              { formKey: '040214AA', sig: 'REFR', edid: 'DLC2AshSpawnMarker09', cat: 'UDR', pass: 1, detail: 'Undeleted, Initially Disabled, Z -> -30000.0, XESP -> PlayerRef (Opposite)' },
+              { formKey: '04029E11', sig: 'NAVM', edid: 'DLC2ApocryphaNav02', cat: 'NAVM', pass: 1, detail: 'Deleted navmesh — warning only' }
+            ]
+          }
+        },
+        {
+          modKey: 'ccBGSSSE001-Fish.esm', order: 5, active: true, sizeMb: 12.1, masters: ['Skyrim.esm', 'Update.esm'],
+          protection: null,
+          loot: { status: 'Unknown', sub: 'not in LOOT', crc: '0x50D23A19' },
+          sim: { passes: 1, itm: 0, udr: 0, nav: 0, postCrc: '0x50D23A19', postLootClean: false, warnings: [], records: [] }
+        },
+        {
+          modKey: 'Unofficial Skyrim Special Edition Patch.esp', order: 6, active: true, sizeMb: 6.9, masters: ['Skyrim.esm', 'Update.esm', 'Dawnguard.esm', 'HearthFires.esm', 'Dragonborn.esm', 'ccBGSSSE001-Fish.esm'],
+          protection: { tier: 'user-skip', match: 'exact', reason: 'Maintained by USSEP team — do not auto-clean' },
+          loot: { status: 'KnownClean', crc: '0x7B91204E', util: 'SSEEdit v4.1.5s', detail: 'Verified clean in LOOT masterlist.' },
+          sim: { passes: 1, itm: 0, udr: 0, nav: 0, postCrc: '0x7B91204E', postLootClean: true, warnings: [], records: [] }
+        },
+        {
+          modKey: 'ImmersiveHoldBorders.esp', order: 7, active: true, sizeMb: 1.4, masters: ['Skyrim.esm', 'Update.esm'],
+          protection: null,
+          loot: { status: 'KnownDirty', crc: '0xD0418A2B', itm: 0, udr: 0, nav: 4, navOnly: true, util: 'SSEEdit v4.1.5s', detail: 'Manual navmesh fix required (0 ITMs / 0 UDRs).' },
+          sim: {
+            passes: 1, itm: 0, udr: 0, nav: 4, postCrc: '0xD0418A2B', postLootClean: false,
+            warnings: ['4 deleted NAVM records detected — 0 ITMs / 0 UDRs; no file write performed.'],
+            records: [
+              { formKey: '07001902', sig: 'NAVM', edid: 'HoldBorderEastmarchNav', cat: 'NAVM', pass: 1, detail: 'Deleted navmesh — manual Creation Kit / xEdit fix required' },
+              { formKey: '07001908', sig: 'NAVM', edid: 'HoldBorderFalkreathNav', cat: 'NAVM', pass: 1, detail: 'Deleted navmesh — manual Creation Kit / xEdit fix required' }
+            ]
+          }
+        },
+        {
+          modKey: 'DawnguardTweaks.esp', order: 8, active: true, sizeMb: 0.9, masters: ['Skyrim.esm', 'Update.esm', 'Dawnguard.esm'],
+          protection: null,
+          loot: { status: 'KnownDirty', crc: '0xB8E40219', itm: 14, udr: 2, nav: 0, util: 'SSEEdit v4.1.5s', detail: 'Contains 14 ITMs and 2 UDRs. Depends on Dawnguard.esm.' },
+          sim: {
+            passes: 1, itm: 14, udr: 2, nav: 0, postCrc: '0x55C71A02', postLootClean: true,
+            warnings: ['1 UDR (08004B12) skipped as un-undeletable: localized REFR.FULL would require allocating a new .STRINGS ID.'],
+            records: [
+              { formKey: '080011A0', sig: 'REFR', edid: 'FortDawnguardChair02', cat: 'UDR', pass: 1, detail: 'Undeleted, Initially Disabled, Z -> -30000.0, XESP -> PlayerRef (Opposite)' },
+              { formKey: '080028C4', sig: 'STAT', edid: 'DLC1BannerStatic', cat: 'ITM', pass: 1, detail: 'Identical to Dawnguard.esm (evaluated against freshly cleaned Dawnguard.esm)' },
+              { formKey: '08004B12', sig: 'REFR', edid: 'DLC1LocalizedSignRef', cat: 'Warning', pass: 1, detail: 'Un-undeletable UDR skipped: localized REFR.FULL guard' }
+            ]
+          }
+        },
+        {
+          modKey: 'BrokenPatch_MissingMaster.esp', order: 9, active: false, sizeMb: 0.3, masters: ['Skyrim.esm', 'LegacyOfTheDragonborn.esm'],
+          missingMasters: ['LegacyOfTheDragonborn.esm'],
+          protection: null,
+          loot: { status: 'Unknown', sub: 'unrecognized CRC — LOOT lists 2 other versions', crc: '0x99F10C3A' },
+          sim: { failReason: 'Missing Master: LegacyOfTheDragonborn.esm (detected during TES4 pre-flight)' }
+        },
+        {
+          modKey: 'BrokenPatch_Addon.esp', order: 10, active: false, sizeMb: 0.1, masters: ['Skyrim.esm', 'BrokenPatch_MissingMaster.esp'],
+          protection: null,
+          loot: { status: 'Unknown', sub: 'not in LOOT', crc: '0x44A018F2' },
+          sim: { passes: 1, itm: 1, udr: 0, nav: 0, postCrc: '0x44A018FF', warnings: [], records: [] }
+        },
+        {
+          modKey: 'MyCustomTweaks.esl', order: 11, active: true, sizeMb: 0.2, masters: ['Skyrim.esm'],
+          protection: null,
+          loot: { status: 'Unknown', sub: 'not in LOOT', crc: '0x2C7F0091' },
+          sim: {
+            passes: 1, itm: 5, udr: 1, nav: 0, postCrc: '0x6A1B904E', postLootClean: false,
+            warnings: [],
+            records: [
+              { formKey: 'FE000801', sig: 'REFR', edid: 'BreezehomeLamp01', cat: 'UDR', pass: 1, detail: 'Undeleted, Initially Disabled, Z -> -30000.0, XESP -> PlayerRef (Opposite)' },
+              { formKey: 'FE000814', sig: 'CELL', edid: 'WhiterunBreezehome', cat: 'ITM', pass: 1, detail: 'Identical to Skyrim.esm (originating Master)' }
+            ]
+          }
+        }
+      ],
+      initialBackups: [
+        {
+          runId: '2026-11-30_19-42-11_a8f3c1',
+          createdAt: '2026-11-30 19:42:11',
+          dataPath: 'C:\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data',
+          sizeMb: 45.2,
+          entries: [
+            { modKey: 'Update.esm', sizeMb: 19.2, preCrc: '0x4A9C120E', postCrc: '0x81D0449B', currentCrc: '0x81D0449B', itm: 334, udr: 92, restoredAt: null, dependentsCleaned: [] },
+            { modKey: 'Dawnguard.esm', sizeMb: 25.1, preCrc: '0x7F2B4110', postCrc: '0x3E11F904', currentCrc: '0x3E11F904', itm: 619, udr: 82, restoredAt: null, dependentsCleaned: ['DawnguardTweaks.esp'] },
+            { modKey: 'DawnguardTweaks.esp', sizeMb: 0.9, preCrc: '0xB8E40219', postCrc: '0x55C71A02', currentCrc: '0xDEADBEEF', itm: 14, udr: 2, restoredAt: null, dependentsCleaned: [], driftNote: 'Current Data\\DawnguardTweaks.esp CRC (0xDEADBEEF) differs from both pre-clean and post-clean CRCs (externally edited).' }
+          ]
+        },
+        {
+          runId: '2026-11-28_14-10-05_7c2e90',
+          createdAt: '2026-11-28 14:10:05',
+          dataPath: 'C:\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data',
+          sizeMb: 64.5,
+          entries: [
+            { modKey: 'Dragonborn.esm', sizeMb: 64.5, preCrc: '0x93C0D12A', postCrc: '0xC4491F88', currentCrc: '0x93C0D12A', itm: 63, udr: 8, restoredAt: '2026-11-29 09:12:00', dependentsCleaned: [] }
+          ]
+        }
+      ]
+    },
+
+    Fallout4: {
+      id: 'Fallout4',
+      displayName: 'Fallout 4',
+      hardBlocked: ['Fallout4.esm'],
+      lootRepo: 'loot/fallout4 (v0.29)',
+      lootSource: 'Managed HTTPS Cache (ETag fresh · 2h ago)',
+      lootUserlistPath: '%LOCALAPPDATA%\\LOOT\\games\\Fallout4\\userlist.yaml',
+      installs: [
+        { id: 'steam-mo2', label: 'Steam (MO2 USVFS detected)', dataPath: 'C:\\Steam\\steamapps\\common\\Fallout 4\\Data', pluginsTxt: '%LOCALAPPDATA%\\Fallout4\\Plugins.txt', envBadge: 'MO2 USVFS', envNote: 'Virtual Data/ detected; copy-first File.Move updates owning mod folders cleanly.' },
+        { id: 'gog', label: 'GOG GOTY (Standalone)', dataPath: 'D:\\Games\\Fallout 4 GOTY\\Data', pluginsTxt: '%LOCALAPPDATA%\\Fallout4\\Plugins.txt', envBadge: 'Standalone', envNote: 'Direct Data/ access; automatic Backups stored outside Data/.' },
+        { id: 'manual', label: 'Manual Data/ Override (v1.10.163)', dataPath: 'E:\\Staging\\FO4_1.10.163\\Data', pluginsTxt: '(Cleared — fallback xEdit load-order precedence)', envBadge: 'Manual Override', envNote: 'Downgraded 1.10.163 Data/ staging directory.' }
+      ],
+      plugins: [
+        { modKey: 'Fallout4.esm', order: 0, active: true, sizeMb: 382.0, masters: [], protection: { tier: 'hard-blocked', reason: 'Hard-Blocked Master (non-overridable in v1)' }, loot: { status: 'Unknown', sub: 'not in LOOT', crc: '0xAA10421F' }, sim: null },
+        { modKey: 'DLCRobot.esm', order: 1, active: true, sizeMb: 15.8, masters: ['Fallout4.esm'], protection: { tier: 'bundled-skip', ruleId: 'fo4-official-dlc', reason: 'Official Fallout 4 DLC — LOOT flags dirty, yet cleaning is not recommended' }, loot: { status: 'KnownDirty', crc: '0x1C88E03B', itm: 124, udr: 5, nav: 0, util: 'FO4Edit v4.1.5s', detail: 'LOOT lists 124 ITMs / 5 UDRs, but AutoQACNative bundles FO4 DLCs on the Skip List by default.' }, sim: { passes: 2, itm: 124, udr: 5, nav: 0, postCrc: '0x9E04AA11', postLootClean: true, warnings: [], records: [{ formKey: '01002A11', sig: 'CELL', edid: 'DLC01MechanistLair01', cat: 'ITM', pass: 1, detail: 'Identical to Fallout4.esm (originating Master)' }, { formKey: '01007C04', sig: 'REFR', edid: 'DLC01RobotBenchRef', cat: 'UDR', pass: 1, detail: 'Undeleted, Initially Disabled, Z -> -30000.0, XESP -> PlayerRef (Opposite)' }] } },
+        { modKey: 'DLCworkshop01.esm', order: 2, active: true, sizeMb: 4.1, masters: ['Fallout4.esm'], protection: { tier: 'bundled-skip', ruleId: 'fo4-official-dlc', reason: 'Official Fallout 4 DLC — cleaning not recommended' }, loot: { status: 'KnownDirty', crc: '0x2D90A441', itm: 37, udr: 0, nav: 0, util: 'FO4Edit v4.1.5s', detail: 'Bundled on Fallout 4 Skip List.' }, sim: { passes: 1, itm: 37, udr: 0, nav: 0, postCrc: '0x710B9102', postLootClean: true, warnings: [], records: [] } },
+        { modKey: 'DLCCoast.esm', order: 3, active: true, sizeMb: 42.3, masters: ['Fallout4.esm'], protection: { tier: 'bundled-skip', ruleId: 'fo4-official-dlc', reason: 'Official Fallout 4 DLC — cleaning not recommended' }, loot: { status: 'KnownDirty', crc: '0x3E11298C', itm: 290, udr: 13, nav: 0, util: 'FO4Edit v4.1.5s', detail: 'Bundled on Fallout 4 Skip List.' }, sim: { passes: 2, itm: 290, udr: 13, nav: 0, postCrc: '0x4B22C801', postLootClean: true, warnings: [], records: [] } },
+        { modKey: 'DLCworkshop02.esm', order: 4, active: true, sizeMb: 2.2, masters: ['Fallout4.esm'], protection: { tier: 'bundled-skip', ruleId: 'fo4-official-dlc', reason: 'Official Fallout 4 DLC — cleaning not recommended' }, loot: { status: 'KnownDirty', crc: '0x4F20911A', itm: 11, udr: 0, nav: 0, util: 'FO4Edit v4.1.5s', detail: 'Bundled on Fallout 4 Skip List.' }, sim: { passes: 1, itm: 11, udr: 0, nav: 0, postCrc: '0x88F012A4', postLootClean: true, warnings: [], records: [] } },
+        { modKey: 'DLCworkshop03.esm', order: 5, active: true, sizeMb: 9.7, masters: ['Fallout4.esm'], protection: { tier: 'bundled-skip', ruleId: 'fo4-official-dlc', reason: 'Official Fallout 4 DLC — cleaning not recommended' }, loot: { status: 'KnownDirty', crc: '0x5A30117E', itm: 44, udr: 2, nav: 0, util: 'FO4Edit v4.1.5s', detail: 'Bundled on Fallout 4 Skip List.' }, sim: { passes: 1, itm: 44, udr: 2, nav: 0, postCrc: '0x19E22C00', postLootClean: true, warnings: [], records: [] } },
+        { modKey: 'DLCNukaWorld.esm', order: 6, active: true, sizeMb: 36.4, masters: ['Fallout4.esm'], protection: { tier: 'bundled-skip', ruleId: 'fo4-official-dlc', reason: 'Official Fallout 4 DLC — cleaning not recommended' }, loot: { status: 'KnownDirty', crc: '0x6B41289D', itm: 152, udr: 8, nav: 0, util: 'FO4Edit v4.1.5s', detail: 'Bundled on Fallout 4 Skip List.' }, sim: { passes: 2, itm: 152, udr: 8, nav: 0, postCrc: '0x2D88A105', postLootClean: true, warnings: [], records: [] } },
+        { modKey: 'DLCUltraHighResolution.esm', order: 7, active: true, sizeMb: 0.4, masters: ['Fallout4.esm'], protection: { tier: 'bundled-skip', ruleId: 'fo4-official-dlc', reason: 'Official Fallout 4 DLC — cleaning not recommended' }, loot: { status: 'Unknown', sub: 'not in LOOT', crc: '0x7C519002' }, sim: { passes: 1, itm: 0, udr: 0, nav: 0, postCrc: '0x7C519002', warnings: [], records: [] } },
+        { modKey: 'ccBGSFO4044-HellfirePowerArmor.esl', order: 8, active: true, sizeMb: 1.9, masters: ['Fallout4.esm'], protection: null, loot: { status: 'Unknown', sub: 'unrecognized CRC — LOOT lists 1 other version', crc: '0x8D6012AA' }, sim: { passes: 1, itm: 0, udr: 0, nav: 0, postCrc: '0x8D6012AA', warnings: [], records: [] } },
+        {
+          modKey: 'BostonFPSFixAIO.esp', order: 9, active: true, sizeMb: 5.4, masters: ['Fallout4.esm', 'DLCRobot.esm'],
+          protection: null,
+          loot: { status: 'KnownDirty', crc: '0x9E7124B0', itm: 28, udr: 4, nav: 1, util: 'FO4Edit v4.1.5s', detail: 'Contains 28 ITMs, 4 UDRs, and 1 deleted navmesh.' },
+          sim: {
+            passes: 2, itm: 28, udr: 4, nav: 1, postCrc: '0x3F0098C1', postLootClean: true,
+            warnings: ['1 deleted NAVM record detected (09004E20) — reported only.'],
+            records: [
+              { formKey: '09001A44', sig: 'CELL', edid: 'BostonCommonExt02', cat: 'ITM', pass: 1, detail: 'Identical to Fallout4.esm (originating Master)' },
+              { formKey: '09003B18', sig: 'REFR', edid: 'DebrisPileRef14', cat: 'UDR', pass: 1, detail: 'Undeleted, Initially Disabled, Z -> -30000.0, XESP -> PlayerRef (Opposite)' },
+              { formKey: '09004E20', sig: 'NAVM', edid: 'BostonAlleyNav04', cat: 'NAVM', pass: 1, detail: 'Deleted navmesh — warning only' }
+            ]
+          }
+        },
+        {
+          modKey: 'WorkshopRearranged.esp', order: 10, active: true, sizeMb: 11.2, masters: ['Fallout4.esm', 'DLCRobot.esm', 'DLCworkshop01.esm'],
+          protection: null,
+          loot: { status: 'KnownDirty', crc: '0xAF82301C', itm: 0, udr: 0, nav: 3, navOnly: true, util: 'FO4Edit v4.1.5s', detail: 'Manual navmesh fix required (0 ITMs / 0 UDRs).' },
+          sim: { passes: 1, itm: 0, udr: 0, nav: 3, postCrc: '0xAF82301C', warnings: ['3 deleted NAVM records detected — 0 ITMs / 0 UDRs; no write performed.'], records: [] }
+        },
+        {
+          modKey: 'DiamondCityExpansion.esp', order: 11, active: true, sizeMb: 3.2, masters: ['Fallout4.esm'],
+          protection: null,
+          loot: { status: 'KnownDirty', crc: '0xBC9104E2', itm: 9, udr: 3, nav: 0, util: 'FO4Edit v4.1.5s', detail: 'Contains 9 ITMs and 3 UDRs.' },
+          sim: {
+            passes: 1, itm: 9, udr: 3, nav: 0, postCrc: '0x771A29D0', postLootClean: true,
+            warnings: [],
+            records: [
+              { formKey: '0B002109', sig: 'REFR', edid: 'DCStandSignRef02', cat: 'UDR', pass: 1, detail: 'Undeleted, Initially Disabled, Z -> -30000.0, XESP -> PlayerRef (Opposite)' },
+              { formKey: '0B00881A', sig: 'QUST', edid: 'DCVendorSceneQuest', cat: 'ITM', pass: 1, detail: 'Identical to Fallout4.esm (FO4 QUST GroupType 10 preserved)' }
+            ]
+          }
+        }
+      ],
+      initialBackups: [
+        {
+          runId: '2026-11-29_21-05-33_9d4a11',
+          createdAt: '2026-11-29 21:05:33',
+          dataPath: 'C:\\Steam\\steamapps\\common\\Fallout 4\\Data',
+          sizeMb: 8.6,
+          entries: [
+            { modKey: 'BostonFPSFixAIO.esp', sizeMb: 5.4, preCrc: '0x9E7124B0', postCrc: '0x3F0098C1', currentCrc: '0x3F0098C1', itm: 28, udr: 4, restoredAt: null, dependentsCleaned: [] },
+            { modKey: 'DiamondCityExpansion.esp', sizeMb: 3.2, preCrc: '0xBC9104E2', postCrc: '0x771A29D0', currentCrc: '0x771A29D0', itm: 9, udr: 3, restoredAt: null, dependentsCleaned: [] }
+          ]
+        }
+      ]
+    }
+  };
+
+  // =========================================================================
+  // 2. SHARED IN-MEMORY PROTOTYPE STATE (PERSISTS ACROSS VARIANT SWITCHES)
+  // =========================================================================
+  function getInitialVariant() {
+    const p = new URLSearchParams(window.location.search).get('variant');
+    const h = (window.location.hash || '').replace(/^#variant=/i, '');
+    const v = (p || h || 'A').toUpperCase();
+    return VARIANTS.some(x => x.key === v) ? v : 'A';
+  }
+
+  const state = {
+    variant: getInitialVariant(),
+    theme: 'dark',
+    gameId: 'SkyrimSE',
+    installByGame: { SkyrimSE: 'steam-mo2', Fallout4: 'steam-mo2' },
+    // Options matching #6, #7, #8, #9
+    outputMode: 'in-place', // 'in-place' | 'alternate'
+    backupEnabled: true,
+    backupRetention: 5,
+    alternateOutputDir: 'D:\\AutoQAC_CleanedOutput',
+    alternateOutputZip: false,
+    skipLootClean: false,
+    stopOnFirstError: false,
+    enableLootUserlist: true,
+    simUserlistCorrupt: false,
+    simLowDiskWarning: false,
+
+    // User Skip List overrides & custom entries (in-memory)
+    userAllows: { SkyrimSE: [], Fallout4: [] }, // array of modKeys overriding bundled skip
+    userSkips: {
+      SkyrimSE: [{ pattern: 'Unofficial Skyrim Special Edition Patch.esp', match: 'exact', reason: 'Maintained by USSEP team — do not auto-clean' }],
+      Fallout4: []
+    },
+    globalSkips: [{ pattern: 'Bashed Patch*.esp', match: 'glob', reason: 'Generated patch — rebuild instead of cleaning' }],
+
+    // Queue selection & UI filters
+    selectedQueue: {
+      SkyrimSE: new Set(['Update.esm', 'DawnguardTweaks.esp', 'Dawnguard.esm', 'Dragonborn.esm', 'BrokenPatch_MissingMaster.esp', 'BrokenPatch_Addon.esp', 'MyCustomTweaks.esl']),
+      Fallout4: new Set(['BostonFPSFixAIO.esp', 'DiamondCityExpansion.esp'])
+    },
+    inspectedPlugin: { SkyrimSE: 'Dawnguard.esm', Fallout4: 'DLCRobot.esm' },
+    searchQuery: '',
+    filterMode: 'all', // 'all' | 'queued' | 'loot-dirty' | 'skipped' | 'issues'
+    inspectorTab: 'summary', // 'summary' | 'records' | 'warnings' | 'loot'
+
+    // Per-variant navigation state
+    vaSection: 'clean', // 'clean' | 'reports' | 'backups' | 'settings'
+    vbStage: 2, // 1=Environment, 2=Queue, 3=Execute, 4=Report
+    vbDrawer: null, // null | 'backups' | 'settings'
+
+    // Run / Report state
+    run: {
+      status: 'idle', // 'idle' | 'running' | 'completed' | 'cancelled'
+      mode: 'live', // 'dry' | 'live'
+      cancelRequested: false,
+      inCommitWindow: false,
+      currentIndex: -1,
+      currentPhase: '',
+      currentPass: 0,
+      currentPct: 0,
+      orderedQueue: [],
+      results: {}, // modKey -> result object
+      runId: null,
+      outputSummary: null, // { mode, path, zipPath }
+      logs: [
+        '[21:12:01] [INF] AutoQACNative ready (net10.0 / Avalonia 12.2 / Mutagen 0.54.4 warmup complete).',
+        '[21:12:02] [INF] Loaded LOOT v0.29 masterlist from managed HTTPS cache (ETag matched).'
+      ]
+    },
+    backups: {
+      SkyrimSE: JSON.parse(JSON.stringify(GAME_DATA.SkyrimSE.initialBackups)),
+      Fallout4: JSON.parse(JSON.stringify(GAME_DATA.Fallout4.initialBackups))
+    },
+    modal: null,
+    toast: null
+  };
+
+  let runTimer = null;
+  let toastTimer = null;
+
+  // =========================================================================
+  // 3. DOMAIN HELPERS (SKIP LIST PRECEDENCE, TOPO SORT, LOOT PRESET)
+  // =========================================================================
+  function currentGame() { return GAME_DATA[state.gameId]; }
+  function currentInstall() {
+    const g = currentGame();
+    return g.installs.find(i => i.id === state.installByGame[state.gameId]) || g.installs[0];
+  }
+  function currentQueueSet() { return state.selectedQueue[state.gameId]; }
+
+  function globMatch(pattern, text) {
+    const esc = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+    return new RegExp('^' + esc + '$', 'i').test(text);
+  }
+
+  // Exact 4-level precedence from #7: Hard-Blocked > User allow > User skip > Bundled skip
+  function evaluateProtection(plugin) {
+    const gId = state.gameId;
+    if (plugin.protection && plugin.protection.tier === 'hard-blocked') {
+      return { blocked: true, tier: 'hard-blocked', label: 'Hard-Blocked Master', reason: plugin.protection.reason, overridable: false };
+    }
+    const isAllowed = state.userAllows[gId].some(m => m.toLowerCase() === plugin.modKey.toLowerCase());
+    if (isAllowed) {
+      return { blocked: false, tier: 'user-allow', label: 'Override Active', reason: 'User allow override (replaces bundled/skip rule)', overridable: true, isBundledOverride: plugin.protection?.tier === 'bundled-skip' };
+    }
+    const gameUserSkip = state.userSkips[gId].find(r => r.match === 'exact' ? r.pattern.toLowerCase() === plugin.modKey.toLowerCase() : globMatch(r.pattern, plugin.modKey));
+    if (gameUserSkip) {
+      return { blocked: true, tier: 'user-skip', label: 'User Skip List', reason: gameUserSkip.reason, overridable: true, rule: gameUserSkip };
+    }
+    const globUserSkip = state.globalSkips.find(r => r.match === 'exact' ? r.pattern.toLowerCase() === plugin.modKey.toLowerCase() : globMatch(r.pattern, plugin.modKey));
+    if (globUserSkip) {
+      return { blocked: true, tier: 'user-skip', label: 'Global Skip List', reason: globUserSkip.reason, overridable: true, rule: globUserSkip };
+    }
+    if (plugin.protection && plugin.protection.tier === 'bundled-skip') {
+      return { blocked: true, tier: 'bundled-skip', label: 'Bundled Skip List', reason: plugin.protection.reason, overridable: true };
+    }
+    return { blocked: false, tier: 'cleanable', label: 'Cleanable', reason: null, overridable: false };
+  }
+
+  // Deterministic topological sort (queued Masters before dependents, preserving load/user order)
+  function computeExecutionOrder() {
+    const g = currentGame();
+    const q = currentQueueSet();
+    const items = g.plugins.filter(p => q.has(p.modKey));
+    const inQueue = new Set(items.map(p => p.modKey));
+    const inDegree = new Map();
+    const adj = new Map();
+    items.forEach(p => { inDegree.set(p.modKey, 0); adj.set(p.modKey, []); });
+    items.forEach(p => {
+      p.masters.forEach(m => {
+        if (inQueue.has(m)) {
+          adj.get(m).push(p.modKey);
+          inDegree.set(p.modKey, inDegree.get(p.modKey) + 1);
+        }
+      });
+    });
+    const orderIdx = new Map(items.map((p, idx) => [p.modKey, idx]));
+    const ready = items.filter(p => inDegree.get(p.modKey) === 0).map(p => p.modKey);
+    const sorted = [];
+    while (ready.length) {
+      ready.sort((a, b) => orderIdx.get(a) - orderIdx.get(b));
+      const next = ready.shift();
+      sorted.push(items.find(p => p.modKey === next));
+      for (const dep of adj.get(next)) {
+        inDegree.set(dep, inDegree.get(dep) - 1);
+        if (inDegree.get(dep) === 0) ready.push(dep);
+      }
+    }
+    return sorted;
+  }
+
+  function preflightWarnings() {
+    const list = [];
+    const ordered = computeExecutionOrder();
+    const missing = ordered.filter(p => p.missingMasters && p.missingMasters.length);
+    if (missing.length) {
+      list.push({ level: 'amber', text: `${missing.length} queued Plugin(s) missing Masters (${missing.map(p => p.modKey).join(', ')}) — will mark Failed & skip dependents.` });
+    }
+    if (state.outputMode === 'in-place' && !state.backupEnabled) {
+      list.push({ level: 'red', text: 'In-place Backups are DISABLED. Cleaned Plugins will overwrite Data\\ with no automatic restore point.' });
+    }
+    if (state.simUserlistCorrupt) {
+      list.push({ level: 'amber', text: 'LOOT userlist.yaml failed YAML parsing (fail-open active: masterlist metadata still loaded, cleaning unblocked).' });
+    }
+    if (state.simLowDiskWarning) {
+      list.push({ level: 'amber', text: 'Low disk space advisory: free space on C:\\ is below worst-case total queued Backup size (per-Plugin checks still enforced).' });
+    }
+    return list;
+  }
+
+  function showToast(msg) {
+    state.toast = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { state.toast = null; render(); }, 3400);
+    render();
+  }
+
+  function addLog(line) {
+    const now = new Date();
+    const ts = now.toTimeString().slice(0, 8);
+    state.run.logs.push(`[${ts}] ${line}`);
+    if (state.run.logs.length > 80) state.run.logs.shift();
+  }
+
+  // =========================================================================
+  // 4. SIMULATED EXECUTION ENGINE (DRY RUN & LIVE CLEAN + CANCEL + BACKUP)
+  // =========================================================================
+  function startRun(mode) {
+    if (state.run.status === 'running') return;
+    const ordered = computeExecutionOrder();
+    if (!ordered.length) {
+      showToast('Select at least one Plugin in the Cleaning Queue first.');
+      return;
+    }
+    clearTimeout(runTimer);
+    const shortId = Math.random().toString(16).slice(2, 8);
+    const stamp = new Date().toISOString().replace('T', '_').slice(0, 19).replace(/:/g, '-');
+    state.run = {
+      status: 'running',
+      mode,
+      cancelRequested: false,
+      inCommitWindow: false,
+      currentIndex: 0,
+      currentPhase: 'Pre-flight TES4 header scan & topological sort',
+      currentPass: 0,
+      currentPct: 5,
+      orderedQueue: ordered.map(p => p.modKey),
+      results: {},
+      runId: `${stamp}_${shortId}`,
+      outputSummary: null,
+      logs: state.run.logs.slice(-6)
+    };
+    ordered.forEach(p => {
+      state.run.results[p.modKey] = { status: 'Pending', itm: 0, udr: 0, nav: 0, passes: 0, warnings: [], records: [] };
+    });
+    if (state.variant === 'B') state.vbStage = 3;
+    addLog(`[INF] Starting ${mode === 'dry' ? 'Dry Run' : 'Live Quick Auto Clean'} for ${currentGame().displayName} (${ordered.length} queued Plugins, topological order frozen).`);
+    render();
+    runTimer = setTimeout(() => stepPlugin(0), 320);
+  }
+
+  function requestCancel() {
+    if (state.run.status !== 'running') return;
+    state.run.cancelRequested = true;
+    addLog('[WRN] Cancellation requested — will stop cooperatively at next safe checkpoint (atomic replace cannot be interrupted).');
+    render();
+  }
+
+  function stepPlugin(idx) {
+    const run = state.run;
+    const g = currentGame();
+    if (idx >= run.orderedQueue.length) {
+      finalizeRun('completed');
+      return;
+    }
+    const modKey = run.orderedQueue[idx];
+    const plugin = g.plugins.find(p => p.modKey === modKey);
+    run.currentIndex = idx;
+    state.inspectedPlugin[state.gameId] = modKey;
+
+    if (run.cancelRequested) {
+      for (let i = idx; i < run.orderedQueue.length; i++) {
+        run.results[run.orderedQueue[i]] = { status: 'NotRun', itm: 0, udr: 0, nav: 0, passes: 0, reason: 'Queue cancelled before start', warnings: [], records: [] };
+      }
+      finalizeRun('cancelled');
+      return;
+    }
+
+    // Check protection / Skip List / LOOT KnownClean skip
+    const prot = evaluateProtection(plugin);
+    if (prot.blocked) {
+      run.results[modKey] = { status: 'Skipped', reason: `${prot.label}: ${prot.reason}`, itm: 0, udr: 0, nav: 0, passes: 0, warnings: [], records: [] };
+      addLog(`[INF] Skipped ${modKey} (${prot.label}).`);
+      render();
+      runTimer = setTimeout(() => stepPlugin(idx + 1), 160);
+      return;
+    }
+    if (state.skipLootClean && plugin.loot.status === 'KnownClean') {
+      run.results[modKey] = { status: 'Skipped', reason: 'LOOT verified clean (setting enabled)', itm: 0, udr: 0, nav: 0, passes: 0, warnings: [], records: [] };
+      addLog(`[INF] Skipped ${modKey} (LOOT verified clean).`);
+      render();
+      runTimer = setTimeout(() => stepPlugin(idx + 1), 160);
+      return;
+    }
+
+    // Check prerequisite Master failure
+    const failedMaster = plugin.masters.find(m => run.results[m] && run.results[m].status === 'Failed');
+    if (failedMaster) {
+      run.results[modKey] = { status: 'Skipped', reason: `Prerequisite Master failed: ${failedMaster}`, itm: 0, udr: 0, nav: 0, passes: 0, warnings: [], records: [] };
+      addLog(`[WRN] Skipped ${modKey} (Prerequisite Master failed: ${failedMaster}).`);
+      render();
+      runTimer = setTimeout(() => stepPlugin(idx + 1), 180);
+      return;
+    }
+
+    // Missing Master / Pre-flight Failure
+    if (plugin.sim && plugin.sim.failReason) {
+      run.results[modKey] = { status: 'Failed', reason: plugin.sim.failReason, itm: 0, udr: 0, nav: 0, passes: 0, warnings: [], records: [] };
+      addLog(`[ERR] Failed ${modKey}: ${plugin.sim.failReason}`);
+      if (state.stopOnFirstError) {
+        for (let i = idx + 1; i < run.orderedQueue.length; i++) {
+          run.results[run.orderedQueue[i]] = { status: 'NotRun', reason: 'Stopped on first error', itm: 0, udr: 0, nav: 0, passes: 0, warnings: [], records: [] };
+        }
+        finalizeRun('completed');
+        return;
+      }
+      render();
+      runTimer = setTimeout(() => stepPlugin(idx + 1), 260);
+      return;
+    }
+
+    // Multi-pass QAC simulation (Pass 1 -> Pass N -> Commit)
+    const sim = plugin.sim || { passes: 1, itm: 0, udr: 0, nav: 0, warnings: [], records: [] };
+    run.results[modKey] = { status: 'Running', itm: 0, udr: 0, nav: 0, passes: 0, warnings: [], records: [] };
+    run.currentPass = 1;
+    run.currentPhase = `Pass 1/${sim.passes}: Loading transitive Masters (${plugin.masters.length}) & scanning UDR/ITM`;
+    run.currentPct = 28;
+    addLog(`[INF] Analyzing ${modKey} (isolated to ${plugin.masters.length} transitive Masters)...`);
+    render();
+
+    runTimer = setTimeout(() => {
+      if (run.cancelRequested) {
+        run.results[modKey] = { status: 'Cancelled', reason: 'Cooperatively cancelled during analysis (original untouched)', itm: 0, udr: 0, nav: 0, passes: 1, warnings: [], records: [] };
+        addLog(`[WRN] Cancelled ${modKey} mid-analysis — original file untouched.`);
+        for (let i = idx + 1; i < run.orderedQueue.length; i++) {
+          run.results[run.orderedQueue[i]] = { status: 'NotRun', reason: 'Queue cancelled', itm: 0, udr: 0, nav: 0, passes: 0, warnings: [], records: [] };
+        }
+        finalizeRun('cancelled');
+        return;
+      }
+
+      const hasChanges = sim.itm > 0 || sim.udr > 0;
+      if (run.mode === 'live' && hasChanges) {
+        run.currentPass = sim.passes;
+        run.currentPct = 82;
+        run.inCommitWindow = true;
+        run.currentPhase = state.outputMode === 'in-place'
+          ? (state.backupEnabled ? 'Copy-first Backup -> atomic File.Move(overwrite: true) [non-cancellable]' : 'Atomic File.Move(overwrite: true) [non-cancellable]')
+          : (state.alternateOutputZip ? 'Staging cleaned Plugin for mod-manager .zip' : 'Writing to Alternate Output Directory');
+        render();
+      }
+
+      runTimer = setTimeout(() => {
+        run.inCommitWindow = false;
+        const finalStatus = !hasChanges ? 'AlreadyClean' : (run.mode === 'dry' ? 'WouldClean' : 'Cleaned');
+        run.results[modKey] = {
+          status: finalStatus,
+          itm: sim.itm, udr: sim.udr, nav: sim.nav, passes: sim.passes,
+          preCrc: plugin.loot.crc,
+          postCrc: finalStatus === 'Cleaned' ? sim.postCrc : plugin.loot.crc,
+          postLootClean: sim.postLootClean,
+          lootDivergence: sim.lootDivergence || null,
+          warnings: sim.warnings || [],
+          records: sim.records || [],
+          overwroteExistingOutput: state.outputMode === 'alternate' && !state.alternateOutputZip && modKey === 'Update.esm'
+        };
+        addLog(`[INF] ${modKey} -> ${finalStatus} (${sim.itm} ITM, ${sim.udr} UDR, ${sim.nav} NAV${sim.warnings?.length ? `, ${sim.warnings.length} warn` : ''}).`);
+        render();
+        runTimer = setTimeout(() => stepPlugin(idx + 1), 220);
+      }, run.mode === 'live' && hasChanges ? 320 : 180);
+    }, 340);
+  }
+
+  function finalizeRun(endState) {
+    const run = state.run;
+    run.status = endState;
+    run.inCommitWindow = false;
+    run.currentPhase = endState === 'cancelled' ? 'Cancelled (partial Cleaning Report preserved)' : 'Complete';
+    run.currentPct = 100;
+
+    const cleanedKeys = run.orderedQueue.filter(k => run.results[k]?.status === 'Cleaned');
+    const g = currentGame();
+    if (run.mode === 'live' && cleanedKeys.length > 0) {
+      if (state.outputMode === 'in-place' && state.backupEnabled) {
+        const entries = cleanedKeys.map(k => {
+          const p = g.plugins.find(x => x.modKey === k);
+          const r = run.results[k];
+          const deps = cleanedKeys.filter(other => {
+            if (other === k) return false;
+            const op = g.plugins.find(x => x.modKey === other);
+            return op && op.masters.includes(k);
+          });
+          return {
+            modKey: k, sizeMb: p.sizeMb, preCrc: r.preCrc, postCrc: r.postCrc, currentCrc: r.postCrc,
+            itm: r.itm, udr: r.udr, restoredAt: null, dependentsCleaned: deps
+          };
+        });
+        state.backups[state.gameId].unshift({
+          runId: run.runId,
+          createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+          dataPath: currentInstall().dataPath,
+          sizeMb: Number(entries.reduce((s, e) => s + e.sizeMb, 0).toFixed(1)),
+          entries
+        });
+        run.outputSummary = { mode: 'in-place-backup', backupRunId: run.runId, path: `%LOCALAPPDATA%\\AutoQACNative\\backups\\${state.gameId}\\${run.runId}` };
+        addLog(`[INF] Saved ${entries.length} Backup(s) + manifest.json to backups\\${state.gameId}\\${run.runId}.`);
+      } else if (state.outputMode === 'alternate') {
+        const zipName = `AutoQACNative_${state.gameId}_${run.runId.slice(0, 19)}.zip`;
+        run.outputSummary = state.alternateOutputZip
+          ? { mode: 'alt-zip', path: state.alternateOutputDir, zipPath: `${state.alternateOutputDir}\\${zipName}` }
+          : { mode: 'alt-loose', path: state.alternateOutputDir };
+        addLog(`[INF] Alternate Output written (${state.alternateOutputZip ? zipName : 'flat loose Plugins'}); Data\\ untouched.`);
+      } else {
+        run.outputSummary = { mode: 'in-place-nobackup', path: currentInstall().dataPath };
+      }
+    }
+    if (state.variant === 'B') state.vbStage = 4;
+    if (state.variant === 'A') state.inspectorTab = 'records';
+    render();
+  }
+
+  // =========================================================================
+  // 5. ACTION HANDLERS (PRESETS, SKIP OVERRIDES, RESTORE MODALS)
+  // =========================================================================
+  function selectLootDirtyPreset() {
+    const g = currentGame();
+    const next = new Set();
+    let excludedNav = 0;
+    let excludedSkip = 0;
+    g.plugins.forEach(p => {
+      const prot = evaluateProtection(p);
+      if (p.loot.status === 'KnownDirty') {
+        if (prot.blocked) { excludedSkip++; return; }
+        if (p.loot.navOnly) { excludedNav++; return; }
+        next.add(p.modKey);
+      }
+    });
+    state.selectedQueue[state.gameId] = next;
+    showToast(`Selected ${next.size} LOOT-dirty Plugin(s) (excluded ${excludedSkip} Skip List / Hard-Blocked, ${excludedNav} nav-only).`);
+  }
+
+  function openOverrideModal(plugin) {
+    const prot = evaluateProtection(plugin);
+    state.modal = {
+      type: 'override-skip',
+      plugin,
+      prot
+    };
+    render();
+  }
+
+  function confirmOverrideSkip(modKey) {
+    const list = state.userAllows[state.gameId];
+    if (!list.includes(modKey)) list.push(modKey);
+    state.selectedQueue[state.gameId].add(modKey);
+    state.modal = null;
+    showToast(`Added user allow override for ${modKey} (persisted to skiplist.json).`);
+  }
+
+  function restoreDefaultSkip(modKey) {
+    state.userAllows[state.gameId] = state.userAllows[state.gameId].filter(m => m !== modKey);
+    state.selectedQueue[state.gameId].delete(modKey);
+    showToast(`Restored default Skip List protection for ${modKey}.`);
+  }
+
+  function openAddSkipModal() {
+    state.modal = { type: 'add-skip', pattern: '', match: 'exact', scope: 'game', reason: '' };
+    render();
+  }
+
+  function openRestoreModal(backupRun, singleEntry) {
+    state.modal = {
+      type: 'restore',
+      backupRun,
+      singleEntry: singleEntry || null,
+      alsoRestoreDependents: true
+    };
+    render();
+  }
+
+  function executeRestore(backupRun, singleEntry, alsoRestoreDeps) {
+    const nowStr = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const targets = singleEntry
+      ? [singleEntry, ...(alsoRestoreDeps ? backupRun.entries.filter(e => singleEntry.dependentsCleaned.includes(e.modKey)) : [])]
+      : backupRun.entries;
+    let restored = 0, noop = 0;
+    targets.forEach(e => {
+      if (e.currentCrc === e.preCrc) { noop++; }
+      else {
+        e.currentCrc = e.preCrc;
+        e.restoredAt = nowStr;
+        e.driftNote = null;
+        restored++;
+      }
+    });
+    state.modal = null;
+    showToast(`Atomic non-destructive restore finished: ${restored} restored, ${noop} already matched pre-clean CRC-32. Backup preserved.`);
+  }
+
+  function setVariant(key) {
+    if (!VARIANTS.some(v => v.key === key)) return;
+    state.variant = key;
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set('variant', key);
+      window.history.replaceState(null, '', u.toString());
+    } catch {
+      window.location.hash = 'variant=' + key;
+    }
+    render();
+  }
+
+  function cycleVariant(delta) {
+    const idx = VARIANTS.findIndex(v => v.key === state.variant);
+    const next = VARIANTS[(idx + delta + VARIANTS.length) % VARIANTS.length];
+    setVariant(next.key);
+  }
+
+  // =========================================================================
+  // 6. SHARED RENDER HELPERS (BADGES, STATUS PILLS, INSPECTOR, MODALS)
+  // =========================================================================
+  function esc(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function renderLootBadge(plugin) {
+    const l = plugin.loot;
+    if (l.status === 'KnownDirty') {
+      if (l.navOnly) {
+        return `<span class="pill pill-purple" title="${esc(l.detail)}">NAVM-only (${l.nav} NAV)</span>`;
+      }
+      return `<span class="pill pill-amber num" title="${esc(l.detail)}">${l.itm} ITM · ${l.udr} UDR${l.nav ? ` · ${l.nav} NAV` : ''}</span>`;
+    }
+    if (l.status === 'KnownClean') {
+      return `<span class="pill pill-green" title="${esc(l.detail)}">KnownClean</span>`;
+    }
+    const isUnrec = l.sub && l.sub.includes('unrecognized');
+    return `<span class="pill ${isUnrec ? 'pill-blue' : 'pill-gray'}" title="CRC ${l.crc} — ${esc(l.sub || 'not in LOOT')}">${isUnrec ? 'Unknown (other CRC)' : 'Unknown'}</span>`;
+  }
+
+  function renderProtectionBadge(plugin, compact = false) {
+    const prot = evaluateProtection(plugin);
+    if (prot.tier === 'hard-blocked') return `<span class="pill pill-red" title="${esc(prot.reason)}">🔒 Hard-Blocked</span>`;
+    if (prot.tier === 'bundled-skip') return `<span class="pill pill-amber" title="${esc(prot.reason)}">Skip (Bundled)</span>`;
+    if (prot.tier === 'user-skip') return `<span class="pill pill-gray" title="${esc(prot.reason)}">Skip (User)</span>`;
+    if (prot.tier === 'user-allow') return `<span class="pill pill-purple" title="${esc(prot.reason)}">⚠ Override Active</span>`;
+    return compact ? '' : `<span class="dim" style="font-size:11.5px;">Cleanable</span>`;
+  }
+
+  function renderStatusBadge(res) {
+    if (!res) return `<span class="dim">—</span>`;
+    const map = {
+      Pending: ['pill-gray', 'Queued'],
+      Running: ['pill-blue', 'Cleaning…'],
+      Cleaned: ['pill-green', 'Cleaned'],
+      WouldClean: ['pill-blue', 'WouldClean'],
+      AlreadyClean: ['pill-green', 'AlreadyClean'],
+      Skipped: ['pill-amber', 'Skipped'],
+      Failed: ['pill-red', 'Failed'],
+      Cancelled: ['pill-red', 'Cancelled'],
+      NotRun: ['pill-gray', 'NotRun']
+    };
+    const [cls, lbl] = map[res.status] || ['pill-gray', res.status];
+    const warn = res.warnings && res.warnings.length ? ` <span class="pill pill-amber" title="${esc(res.warnings.join(' | '))}">⚠ ${res.warnings.length}</span>` : '';
+    return `<span class="pill ${cls}">${lbl}</span>${warn}`;
+  }
+
+  function getFilteredPlugins() {
+    const g = currentGame();
+    const q = state.searchQuery.trim().toLowerCase();
+    const qSet = currentQueueSet();
+    return g.plugins.filter(p => {
+      if (q && !p.modKey.toLowerCase().includes(q)) return false;
+      const prot = evaluateProtection(p);
+      const res = state.run.results[p.modKey];
+      if (state.filterMode === 'queued') return qSet.has(p.modKey);
+      if (state.filterMode === 'loot-dirty') return p.loot.status === 'KnownDirty';
+      if (state.filterMode === 'skipped') return prot.blocked || prot.tier === 'user-allow';
+      if (state.filterMode === 'issues') return (p.missingMasters?.length > 0) || (res && (res.status === 'Failed' || res.warnings?.length > 0 || res.nav > 0));
+      return true;
+    });
+  }
+
+  function computeRunSummary() {
+    const r = state.run;
+    const vals = Object.values(r.results);
+    return {
+      cleaned: vals.filter(x => x.status === 'Cleaned' || x.status === 'WouldClean').length,
+      alreadyClean: vals.filter(x => x.status === 'AlreadyClean').length,
+      skipped: vals.filter(x => x.status === 'Skipped').length,
+      failed: vals.filter(x => x.status === 'Failed' || x.status === 'Cancelled').length,
+      notRun: vals.filter(x => x.status === 'NotRun').length,
+      itm: vals.reduce((s, x) => s + (x.itm || 0), 0),
+      udr: vals.reduce((s, x) => s + (x.udr || 0), 0),
+      nav: vals.reduce((s, x) => s + (x.nav || 0), 0),
+      warnings: vals.reduce((s, x) => s + (x.warnings ? x.warnings.length : 0), 0)
+    };
+  }
+
+  function renderPluginInspector(plugin) {
+    if (!plugin) return `<div class="muted" style="padding:20px;text-align:center;">Select a Plugin to inspect metadata, Skip List rules, and Cleaning Report details.</div>`;
+    const prot = evaluateProtection(plugin);
+    const res = state.run.results[plugin.modKey];
+    const hasResult = res && res.status !== 'Pending' && res.status !== 'Running';
+    const matchingBackupRun = state.backups[state.gameId].find(b => b.entries.some(e => e.modKey === plugin.modKey));
+    const matchingBackupEntry = matchingBackupRun?.entries.find(e => e.modKey === plugin.modKey);
+    const tab = state.inspectorTab;
+
+    return `
+      <div class="flex-between">
+        <div style="min-width:0;">
+          <div style="font-size:14px;font-weight:700;" class="truncate" title="${esc(plugin.modKey)}">${esc(plugin.modKey)}</div>
+          <div class="dim mono" style="margin-top:2px;">Load #${plugin.order} · ${plugin.active ? 'Active (*)' : 'Inactive'} · ${plugin.sizeMb} MB · CRC ${plugin.loot.crc}</div>
+        </div>
+        <div>${hasResult ? renderStatusBadge(res) : renderProtectionBadge(plugin)}</div>
+      </div>
+
+      ${prot.tier === 'bundled-skip' || prot.tier === 'user-skip' ? `
+        <div class="card" style="background:var(--amber-bg);border-color:rgba(245,185,66,0.4);padding:9px 10px;">
+          <div style="font-weight:600;color:var(--amber);margin-bottom:4px;">${esc(prot.label)}</div>
+          <div style="font-size:12px;margin-bottom:8px;">${esc(prot.reason)}</div>
+          <button class="btn btn-sm btn-warn" data-action="open-override" data-mod="${esc(plugin.modKey)}">Override &amp; Allow Cleaning…</button>
+        </div>
+      ` : ''}
+
+      ${prot.tier === 'user-allow' ? `
+        <div class="card" style="background:var(--purple-bg);border-color:rgba(184,140,255,0.4);padding:9px 10px;">
+          <div class="flex-between">
+            <span style="font-weight:600;color:var(--purple);">⚠ User Override Active</span>
+            <button class="btn btn-xs" data-action="restore-default-skip" data-mod="${esc(plugin.modKey)}">Restore default</button>
+          </div>
+          <div class="muted" style="font-size:11.5px;margin-top:4px;">Overrides ${prot.isBundledOverride ? 'bundled safety Skip List rule' : 'user skip rule'} in skiplist.json.</div>
+        </div>
+      ` : ''}
+
+      ${prot.tier === 'hard-blocked' ? `
+        <div class="card" style="background:var(--red-bg);border-color:rgba(255,107,114,0.4);padding:9px 10px;">
+          <div style="font-weight:600;color:var(--red);">🔒 Hard-Blocked Master</div>
+          <div style="font-size:12px;margin-top:3px;">${esc(prot.reason)}</div>
+        </div>
+      ` : ''}
+
+      <div class="tabs" style="margin-bottom:6px;">
+        <button class="tab ${tab === 'summary' ? 'active' : ''}" data-action="inspector-tab" data-tab="summary">Overview</button>
+        <button class="tab ${tab === 'records' ? 'active' : ''}" data-action="inspector-tab" data-tab="records">Records ${hasResult && res.records?.length ? `(${res.records.length})` : ''}</button>
+        <button class="tab ${tab === 'warnings' ? 'active' : ''}" data-action="inspector-tab" data-tab="warnings">Warnings ${hasResult && res.warnings?.length ? `(${res.warnings.length})` : ''}</button>
+        <button class="tab ${tab === 'loot' ? 'active' : ''}" data-action="inspector-tab" data-tab="loot">LOOT Diff</button>
+      </div>
+
+      ${tab === 'summary' ? `
+        <div class="kv">
+          <div class="kv-k">Transitive Masters</div>
+          <div class="mono">${plugin.masters.length ? plugin.masters.map(m => plugin.missingMasters?.includes(m) ? `<span style="color:var(--red);font-weight:700;">${esc(m)} (MISSING)</span>` : esc(m)).join(', ') : '<span class="dim">None (0 Masters)</span>'}</div>
+          <div class="kv-k">LOOT Status</div>
+          <div>${renderLootBadge(plugin)}</div>
+          <div class="kv-k">LOOT Note</div>
+          <div class="muted">${esc(plugin.loot.detail || plugin.loot.sub || 'No LOOT cleaning note.')}</div>
+          ${hasResult ? `
+            <div class="kv-k">Run Outcome</div>
+            <div>${renderStatusBadge(res)} ${res.reason ? `<div class="muted" style="margin-top:3px;">${esc(res.reason)}</div>` : ''}</div>
+            <div class="kv-k">QAC Counts</div>
+            <div class="num"><strong>${res.itm}</strong> ITM · <strong>${res.udr}</strong> UDR · <strong>${res.nav}</strong> Deleted NAVM (${res.passes} pass${res.passes === 1 ? '' : 'es'})</div>
+          ` : ''}
+        </div>
+        ${res?.overwroteExistingOutput ? `<div class="banner banner-blue" style="border-radius:var(--radius);margin-top:8px;">Overwrote existing file in Alternate Output Directory.</div>` : ''}
+      ` : ''}
+
+      ${tab === 'records' ? `
+        ${!hasResult ? `<div class="muted" style="padding:12px 0;">Run a <strong>Dry Run</strong> or <strong>Live Clean</strong> to populate affected ITM, UDR, and NAVM records.</div>`
+          : res.records.length === 0 ? `<div class="muted" style="padding:12px 0;">No affected records for this Plugin (${esc(res.status)}).</div>`
+          : `<div class="grid-wrap" style="max-height:240px;">
+              <table class="datagrid">
+                <thead><tr><th>FormID</th><th>Sig</th><th>Cat</th><th>Pass</th><th>Detail</th></tr></thead>
+                <tbody>
+                  ${res.records.map(rc => `
+                    <tr>
+                      <td class="mono">${esc(rc.formKey)}</td>
+                      <td class="mono">${esc(rc.sig)}</td>
+                      <td><span class="pill ${rc.cat === 'ITM' ? 'pill-blue' : rc.cat === 'UDR' ? 'pill-green' : rc.cat === 'NAVM' ? 'pill-purple' : 'pill-amber'}">${esc(rc.cat)}</span></td>
+                      <td class="num">P${rc.pass}</td>
+                      <td style="font-size:11.5px;"><strong>${esc(rc.edid)}</strong><div class="muted">${esc(rc.detail)}</div></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>`}
+      ` : ''}
+
+      ${tab === 'warnings' ? `
+        ${!hasResult ? `<div class="muted" style="padding:12px 0;">Warnings appear after execution (deleted NAVM, localized REFR.FULL UDR skips, unknown subrecords, single-record parse skips).</div>`
+          : res.warnings.length === 0 ? `<div class="muted" style="padding:12px 0;">No warnings recorded for ${esc(plugin.modKey)}.</div>`
+          : `<div style="display:flex;flex-direction:column;gap:6px;">
+              ${res.warnings.map(w => `<div class="card" style="padding:8px 10px;background:var(--amber-bg);border-color:rgba(245,185,66,0.35);font-size:12px;">⚠ ${esc(w)}</div>`).join('')}
+            </div>`}
+      ` : ''}
+
+      ${tab === 'loot' ? `
+        <div class="kv">
+          <div class="kv-k">Pre-Clean CRC</div><div class="mono">${esc(plugin.loot.crc)}</div>
+          <div class="kv-k">Post-Clean CRC</div><div class="mono">${hasResult && res.status === 'Cleaned' ? esc(res.postCrc) : '<span class="dim">Unmodified</span>'}</div>
+          <div class="kv-k">LOOT Expected</div><div class="num">${plugin.loot.status === 'KnownDirty' ? `${plugin.loot.itm} ITM · ${plugin.loot.udr} UDR · ${plugin.loot.nav} NAV (${esc(plugin.loot.util)})` : esc(plugin.loot.status + (plugin.loot.sub ? ' — ' + plugin.loot.sub : ''))}</div>
+          <div class="kv-k">Actual QAC</div><div class="num">${hasResult ? `${res.itm} ITM · ${res.udr} UDR · ${res.nav} NAV` : '<span class="dim">Not run yet</span>'}</div>
+          <div class="kv-k">Post-Clean Verify</div><div>${hasResult && res.status === 'Cleaned' ? (res.postLootClean ? '<span class="pill pill-green">Matches LOOT clean: CRC</span>' : '<span class="pill pill-gray">Post-clean CRC not in LOOT clean: list</span>') : '<span class="dim">—</span>'}</div>
+        </div>
+        ${hasResult && res.lootDivergence ? `<div class="banner banner-blue" style="border-radius:var(--radius);margin-top:8px;">ℹ ${esc(res.lootDivergence)}</div>` : ''}
+      ` : ''}
+
+      <div class="section-sep"></div>
+      <div class="flex-row wrap">
+        ${state.run.outputSummary && state.run.outputSummary.mode.startsWith('alt-') && hasResult && res.status === 'Cleaned' ? `
+          <button class="btn btn-sm" data-action="toast" data-msg="Opened Alternate Output folder: ${esc(state.run.outputSummary.path)}">📂 Open Output Folder</button>
+          ${state.run.outputSummary.zipPath ? `<button class="btn btn-sm btn-primary" data-action="toast" data-msg="Revealed in Explorer: ${esc(state.run.outputSummary.zipPath)}">🗜 Reveal .zip</button>` : ''}
+        ` : matchingBackupEntry ? `
+          <button class="btn btn-sm" data-action="open-restore-single" data-run="${esc(matchingBackupRun.runId)}" data-mod="${esc(plugin.modKey)}">↩ Restore Backup</button>
+          <button class="btn btn-sm btn-ghost" data-action="toast" data-msg="Opened Backup folder: %LOCALAPPDATA%\\AutoQACNative\\backups\\${state.gameId}\\${matchingBackupRun.runId}">📂 Open Backup Folder</button>
+        ` : `<span class="dim" style="font-size:11.5px;">No Backup exists for this Plugin yet.</span>`}
+      </div>
+    `;
+  }
+
+  function renderBackupsPanel() {
+    const runs = state.backups[state.gameId];
+    const totalMb = runs.reduce((s, r) => s + r.sizeMb, 0).toFixed(1);
+    return `
+      <div class="flex-between wrap" style="margin-bottom:8px;">
+        <div>
+          <div style="font-weight:700;font-size:14px;">Backup History — ${esc(currentGame().displayName)}</div>
+          <div class="muted" style="font-size:12px;">Root: <span class="mono">%LOCALAPPDATA%\\AutoQACNative\\backups\\${state.gameId}\\</span> · Retention: <strong>${state.backupRetention === 0 ? 'Unlimited' : `${state.backupRetention} per Plugin`}</strong> · Total: <strong>${totalMb} MB</strong></div>
+        </div>
+        <div class="flex-row">
+          <button class="btn btn-sm" data-action="toast" data-msg="Opened %LOCALAPPDATA%\\AutoQACNative\\backups\\${state.gameId}\\ in File Explorer">📂 Open Backup Folder</button>
+          <button class="btn btn-sm btn-danger" ${runs.length === 0 ? 'disabled' : ''} data-action="clear-all-backups">🗑 Clear All</button>
+        </div>
+      </div>
+      ${runs.length === 0 ? `<div class="card muted" style="text-align:center;padding:24px;">No Backups stored for ${esc(currentGame().displayName)}.</div>`
+        : runs.map(run => `
+          <div class="card" style="margin-bottom:10px;">
+            <div class="flex-between wrap" style="margin-bottom:8px;">
+              <div>
+                <span class="mono" style="font-weight:700;">${esc(run.runId)}</span>
+                <span class="pill pill-gray num" style="margin-left:6px;">${run.entries.length} Plugin${run.entries.length === 1 ? '' : 's'} · ${run.sizeMb} MB</span>
+                <div class="dim" style="font-size:11.5px;margin-top:2px;">Data/: <span class="mono">${esc(run.dataPath)}</span></div>
+              </div>
+              <div class="flex-row">
+                <button class="btn btn-sm btn-primary" data-action="open-restore-run" data-run="${esc(run.runId)}">↩ Undo Whole Run</button>
+                <button class="btn btn-sm btn-ghost" data-action="delete-backup-run" data-run="${esc(run.runId)}">Delete</button>
+              </div>
+            </div>
+            <table class="datagrid" style="border:1px solid var(--border);">
+              <thead><tr><th>Plugin</th><th>Changes</th><th>Disk CRC Check</th><th></th></tr></thead>
+              <tbody>
+                ${run.entries.map(e => {
+                  const statusPill = e.currentCrc === e.preCrc
+                    ? `<span class="pill pill-green">Matches Pre-Clean</span>`
+                    : e.currentCrc === e.postCrc
+                      ? `<span class="pill pill-blue">Matches Post-Clean</span>`
+                      : `<span class="pill pill-amber" title="${esc(e.driftNote || '')}">⚠ CRC-32 Drift</span>`;
+                  return `
+                    <tr>
+                      <td>
+                        <strong>${esc(e.modKey)}</strong>
+                        ${e.dependentsCleaned.length ? `<div class="dim" style="font-size:11px;">Same-run dependent: ${esc(e.dependentsCleaned.join(', '))}</div>` : ''}
+                        ${e.restoredAt ? `<div class="dim" style="font-size:11px;">Last restored ${esc(e.restoredAt)}</div>` : ''}
+                      </td>
+                      <td class="num">${e.itm} ITM · ${e.udr} UDR</td>
+                      <td>${statusPill}</td>
+                      <td style="text-align:right;"><button class="btn btn-xs" data-action="open-restore-single" data-run="${esc(run.runId)}" data-mod="${esc(e.modKey)}">Restore</button></td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `).join('')}
+    `;
+  }
+
+  function renderSkipAndSettingsPanel() {
+    const g = currentGame();
+    const bundled = g.plugins.filter(p => p.protection?.tier === 'bundled-skip');
+    const userAllows = state.userAllows[state.gameId];
+    const userSkips = state.userSkips[state.gameId];
+    return `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
+        <div class="card">
+          <div class="card-title"><span>Output &amp; Backup Policy</span></div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <label class="flex-row" style="cursor:pointer;">
+              <input type="radio" name="outmode-set" ${state.outputMode === 'in-place' ? 'checked' : ''} data-action="set-output-mode" data-val="in-place" />
+              <span><strong>In-Place (Modify Data/)</strong> — Copy-first Backup + atomic <code>File.Move</code></span>
+            </label>
+            ${state.outputMode === 'in-place' ? `
+              <div style="margin-left:22px;display:flex;flex-direction:column;gap:6px;">
+                <label class="flex-row" style="cursor:pointer;">
+                  <input type="checkbox" ${state.backupEnabled ? 'checked' : ''} data-action="toggle-opt" data-opt="backupEnabled" />
+                  <span>Automatic Backup before overwrite (recommended)</span>
+                </label>
+                <div class="flex-row">
+                  <span class="muted">Per-Plugin retention:</span>
+                  <select data-action="set-retention">
+                    <option value="3" ${state.backupRetention === 3 ? 'selected' : ''}>Keep 3</option>
+                    <option value="5" ${state.backupRetention === 5 ? 'selected' : ''}>Keep 5 (default)</option>
+                    <option value="10" ${state.backupRetention === 10 ? 'selected' : ''}>Keep 10</option>
+                    <option value="0" ${state.backupRetention === 0 ? 'selected' : ''}>Unlimited</option>
+                  </select>
+                </div>
+              </div>
+            ` : ''}
+            <label class="flex-row" style="cursor:pointer;">
+              <input type="radio" name="outmode-set" ${state.outputMode === 'alternate' ? 'checked' : ''} data-action="set-output-mode" data-val="alternate" />
+              <span><strong>Alternate Output Directory</strong> — Keep <code>Data/</code> untouched</span>
+            </label>
+            ${state.outputMode === 'alternate' ? `
+              <div style="margin-left:22px;display:flex;flex-direction:column;gap:6px;">
+                <input type="text" value="${esc(state.alternateOutputDir)}" data-action="set-alt-dir" />
+                <label class="flex-row" style="cursor:pointer;">
+                  <input type="checkbox" ${state.alternateOutputZip ? 'checked' : ''} data-action="toggle-opt" data-opt="alternateOutputZip" />
+                  <span>Package as mod-manager <code>.zip</code> (flat archive root, zip-only)</span>
+                </label>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Execution &amp; LOOT Options</span></div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <label class="flex-row" style="cursor:pointer;">
+              <input type="checkbox" ${state.skipLootClean ? 'checked' : ''} data-action="toggle-opt" data-opt="skipLootClean" />
+              <span>Skip LOOT-verified clean Plugins (<code>KnownClean</code> -> <code>Skipped</code>)</span>
+            </label>
+            <label class="flex-row" style="cursor:pointer;">
+              <input type="checkbox" ${state.stopOnFirstError ? 'checked' : ''} data-action="toggle-opt" data-opt="stopOnFirstError" />
+              <span>Stop Cleaning Queue on first error (default: continue-on-error)</span>
+            </label>
+            <label class="flex-row" style="cursor:pointer;">
+              <input type="checkbox" ${state.enableLootUserlist ? 'checked' : ''} data-action="toggle-opt" data-opt="enableLootUserlist" />
+              <span>Layer read-only LOOT <code>userlist.yaml</code></span>
+            </label>
+            <div class="section-sep"></div>
+            <div class="dim" style="font-size:11px;font-weight:700;text-transform:uppercase;">Prototype Edge-Case Triggers</div>
+            <label class="flex-row" style="cursor:pointer;">
+              <input type="checkbox" ${state.simUserlistCorrupt ? 'checked' : ''} data-action="toggle-opt" data-opt="simUserlistCorrupt" />
+              <span>Simulate corrupt <code>userlist.yaml</code> fail-open banner</span>
+            </label>
+            <label class="flex-row" style="cursor:pointer;">
+              <input type="checkbox" ${state.simLowDiskWarning ? 'checked' : ''} data-action="toggle-opt" data-opt="simLowDiskWarning" />
+              <span>Simulate low disk space pre-flight advisory</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <div class="card-title">
+          <span>Skip List &amp; Hard-Blocked Masters (${esc(g.displayName)})</span>
+          <button class="btn btn-xs btn-primary" data-action="open-add-skip">+ Add Skip Rule</button>
+        </div>
+        <div class="muted" style="font-size:12px;margin-bottom:8px;">Precedence: <strong>1. Hard-Blocked Master</strong> &gt; <strong>2. User allow</strong> &gt; <strong>3. User skip</strong> &gt; <strong>4. Bundled skip</strong> · Stored in <span class="mono">&lt;AppConfigRoot&gt;\skiplist.json</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${g.hardBlocked.map(m => `
+            <div class="flex-between" style="padding:6px 8px;background:var(--red-bg);border-radius:var(--radius);">
+              <div><strong class="mono">${esc(m)}</strong> <span class="pill pill-red">🔒 Hard-Blocked Master</span></div>
+              <span class="dim" style="font-size:11.5px;">Non-overridable</span>
+            </div>
+          `).join('')}
+          ${bundled.map(p => {
+            const overridden = userAllows.includes(p.modKey);
+            return `
+              <div class="flex-between" style="padding:6px 8px;background:var(--bg-surface-2);border-radius:var(--radius);">
+                <div>
+                  <strong class="mono">${esc(p.modKey)}</strong>
+                  ${overridden ? `<span class="pill pill-purple">⚠ Overridden by User Allow</span>` : `<span class="pill pill-amber">Bundled Skip</span>`}
+                  <div class="dim" style="font-size:11.5px;">${esc(p.protection.reason)}</div>
+                </div>
+                ${overridden
+                  ? `<button class="btn btn-xs" data-action="restore-default-skip" data-mod="${esc(p.modKey)}">Restore default</button>`
+                  : `<button class="btn btn-xs btn-warn" data-action="open-override" data-mod="${esc(p.modKey)}">Override…</button>`}
+              </div>
+            `;
+          }).join('')}
+          ${userSkips.map((r, i) => `
+            <div class="flex-between" style="padding:6px 8px;background:var(--bg-surface-2);border-radius:var(--radius);">
+              <div>
+                <strong class="mono">${esc(r.pattern)}</strong> <span class="pill pill-gray">User Skip (${r.match})</span>
+                <div class="dim" style="font-size:11.5px;">${esc(r.reason)}</div>
+              </div>
+              <button class="btn btn-xs btn-ghost" data-action="remove-user-skip" data-idx="${i}">Remove</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 7. VARIANT A — SPLIT WORKBENCH (FluentAvalonia NavigationView + Master-Detail)
+  // =========================================================================
+  function renderVariantA() {
+    const g = currentGame();
+    const inst = currentInstall();
+    const qSet = currentQueueSet();
+    const plugins = getFilteredPlugins();
+    const inspected = g.plugins.find(p => p.modKey === state.inspectedPlugin[state.gameId]) || g.plugins[1];
+    const warnings = preflightWarnings();
+    const summary = computeRunSummary();
+    const totalBackupRuns = state.backups[state.gameId].length;
+    const isRunning = state.run.status === 'running';
+
+    return `
+      <div class="va-shell">
+        <aside class="va-nav">
+          <div style="padding:4px 8px 10px;font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;">Workspace</div>
+          <button class="va-nav-item ${state.vaSection === 'clean' ? 'active' : ''}" data-action="va-section" data-val="clean">
+            <span>🧹 Cleaning Queue</span>
+            <span class="pill pill-blue num">${qSet.size}</span>
+          </button>
+          <button class="va-nav-item ${state.vaSection === 'reports' ? 'active' : ''}" data-action="va-section" data-val="reports">
+            <span>📋 Cleaning Report</span>
+            ${state.run.status !== 'idle' ? `<span class="pill ${summary.failed ? 'pill-red' : 'pill-green'} num">${summary.cleaned}</span>` : ''}
+          </button>
+          <button class="va-nav-item ${state.vaSection === 'backups' ? 'active' : ''}" data-action="va-section" data-val="backups">
+            <span>↩ Backups &amp; Restore</span>
+            <span class="pill pill-gray num">${totalBackupRuns}</span>
+          </button>
+          <button class="va-nav-item ${state.vaSection === 'settings' ? 'active' : ''}" data-action="va-section" data-val="settings">
+            <span>🛡 Skip List &amp; Settings</span>
+          </button>
+
+          <div style="margin-top:auto;padding:10px 8px;border-top:1px solid var(--border);font-size:11.5px;">
+            <div class="dim" style="margin-bottom:4px;">LOOT Masterlist</div>
+            <div style="font-weight:600;">${esc(g.lootRepo)}</div>
+            <div class="muted" style="font-size:11px;margin:2px 0 6px;">${esc(g.lootSource)}</div>
+            <button class="btn btn-xs" style="width:100%;justify-content:center;" data-action="toast" data-msg="Conditional GET (If-None-Match) checked ${g.lootRepo}: 304 Not Modified.">↻ Check LOOT Update</button>
+          </div>
+        </aside>
+
+        <div class="va-main">
+          <!-- Top Target Game & Environment Ribbon -->
+          <div class="va-ribbon">
+            <div class="flex-row">
+              <span class="muted" style="font-weight:600;">Target Game:</span>
+              <select data-action="set-game">
+                <option value="SkyrimSE" ${state.gameId === 'SkyrimSE' ? 'selected' : ''}>Skyrim SE / AE</option>
+                <option value="Fallout4" ${state.gameId === 'Fallout4' ? 'selected' : ''}>Fallout 4</option>
+              </select>
+              <select data-action="set-install" style="max-width:250px;">
+                ${g.installs.map(i => `<option value="${i.id}" ${i.id === inst.id ? 'selected' : ''}>${esc(i.label)}</option>`).join('')}
+              </select>
+              <span class="pill pill-blue">${esc(inst.envBadge)}</span>
+            </div>
+            <div class="flex-row" style="margin-left:auto;">
+              <span class="pill ${state.outputMode === 'in-place' ? (state.backupEnabled ? 'pill-green' : 'pill-red') : 'pill-purple'}" style="cursor:pointer;" data-action="va-section" data-val="settings" title="Click to change Output / Backup mode">
+                ${state.outputMode === 'in-place' ? (state.backupEnabled ? 'In-Place · Backup ON' : 'In-Place · Backup OFF!') : `Alt Output${state.alternateOutputZip ? ' (.zip)' : ' (Loose)'}`}
+              </span>
+              ${isRunning ? `
+                <button class="btn btn-danger" data-action="cancel-run">⏹ Cancel Run</button>
+              ` : `
+                <button class="btn btn-dry" data-action="start-dry">🔍 Dry Run (${qSet.size})</button>
+                <button class="btn btn-primary" data-action="start-live">▶ Clean (${qSet.size})</button>
+              `}
+            </div>
+          </div>
+
+          ${warnings.map(w => `
+            <div class="banner ${w.level === 'red' ? 'banner-red' : 'banner-amber'}">
+              <span>⚠ ${esc(w.text)}</span>
+              <button class="btn btn-xs btn-ghost" data-action="va-section" data-val="settings">Review Settings</button>
+            </div>
+          `).join('')}
+
+          ${isRunning ? `
+            <div class="banner banner-blue">
+              <div style="flex:1;">
+                <div class="flex-between" style="margin-bottom:4px;">
+                  <strong>${state.run.mode === 'dry' ? 'Dry Run' : 'Cleaning'} (${state.run.currentIndex + 1}/${state.run.orderedQueue.length}): ${esc(state.run.orderedQueue[state.run.currentIndex] || '')}</strong>
+                  <span class="mono">${esc(state.run.currentPhase)}</span>
+                </div>
+                <div class="progress-track"><div class="progress-fill ${state.run.inCommitWindow ? 'amber' : ''}" style="width:${Math.round(((state.run.currentIndex + state.run.currentPct / 100) / Math.max(1, state.run.orderedQueue.length)) * 100)}%"></div></div>
+              </div>
+            </div>
+          ` : ''}
+
+          ${state.vaSection === 'clean' ? `
+            <div class="va-content">
+              <div class="va-master">
+                <div class="flex-between wrap">
+                  <div class="flex-row wrap">
+                    <input type="text" placeholder="Filter Plugins…" value="${esc(state.searchQuery)}" data-action="set-search" style="width:190px;" />
+                    <button class="btn btn-sm" data-action="select-loot-dirty">✨ Select LOOT-Dirty Plugins</button>
+                    <button class="btn btn-sm btn-ghost" data-action="select-none">Clear Queue</button>
+                  </div>
+                  <div class="flex-row">
+                    ${[['all','All'],['queued','Queued'],['loot-dirty','LOOT Dirty'],['skipped','Skip List']].map(([k,l]) =>
+                      `<button class="btn btn-xs ${state.filterMode === k ? 'btn-primary' : ''}" data-action="set-filter" data-val="${k}">${l}</button>`
+                    ).join('')}
+                  </div>
+                </div>
+                <div class="dim mono" style="font-size:11px;">Data/: ${esc(inst.dataPath)} · Topo execution order auto-resolves queued Masters first.</div>
+                <div class="grid-wrap">
+                  <table class="datagrid">
+                    <thead>
+                      <tr>
+                        <th style="width:30px;"></th>
+                        <th>Plugin</th>
+                        <th>LOOT Cleaning Status</th>
+                        <th>Protection</th>
+                        <th>Run Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${plugins.map(p => {
+                        const prot = evaluateProtection(p);
+                        const checked = qSet.has(p.modKey);
+                        const res = state.run.results[p.modKey];
+                        const isSel = inspected && inspected.modKey === p.modKey;
+                        return `
+                          <tr class="${isSel ? 'selected' : ''} ${prot.blocked ? 'row-blocked' : ''}" data-action="inspect-plugin" data-mod="${esc(p.modKey)}">
+                            <td><input type="checkbox" ${checked ? 'checked' : ''} ${prot.tier === 'hard-blocked' ? 'disabled' : ''} data-action="toggle-queue" data-mod="${esc(p.modKey)}" /></td>
+                            <td>
+                              <div style="font-weight:600;">${esc(p.modKey)}</div>
+                              <div class="dim mono" style="font-size:11px;">#${p.order} · ${p.active ? 'Active' : 'Inactive'}${p.missingMasters?.length ? ` · <span style="color:var(--red);">Missing Master</span>` : ''}</div>
+                            </td>
+                            <td>${renderLootBadge(p)}</td>
+                            <td>${renderProtectionBadge(p, true) || `<span class="dim">—</span>`}</td>
+                            <td>${renderStatusBadge(res)}</td>
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <aside class="va-inspector">
+                ${renderPluginInspector(inspected)}
+              </aside>
+            </div>
+          ` : ''}
+
+          ${state.vaSection === 'reports' ? `
+            <div class="va-content" style="flex-direction:column;overflow:auto;">
+              ${renderFullReportBody()}
+            </div>
+          ` : ''}
+
+          ${state.vaSection === 'backups' ? `
+            <div class="va-content" style="flex-direction:column;overflow:auto;">
+              ${renderBackupsPanel()}
+            </div>
+          ` : ''}
+
+          ${state.vaSection === 'settings' ? `
+            <div class="va-content" style="flex-direction:column;overflow:auto;">
+              ${renderSkipAndSettingsPanel()}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFullReportBody() {
+    const r = state.run;
+    const g = currentGame();
+    if (r.status === 'idle') {
+      return `<div class="card" style="text-align:center;padding:36px;">
+        <div style="font-size:15px;font-weight:700;margin-bottom:6px;">No Cleaning Report Yet</div>
+        <div class="muted" style="margin-bottom:14px;">Run a <strong>Dry Run</strong> or <strong>Live Clean</strong> to inspect ITM, UDR, deleted NAVM findings, LOOT CRC comparisons, and Backup/Output actions.</div>
+        <div class="flex-row" style="justify-content:center;">
+          <button class="btn btn-dry" data-action="start-dry">🔍 Run Dry Run Now</button>
+          <button class="btn btn-primary" data-action="start-live">▶ Run Live Clean Now</button>
+        </div>
+      </div>`;
+    }
+    const s = computeRunSummary();
+    const inspected = g.plugins.find(p => p.modKey === state.inspectedPlugin[state.gameId]) || g.plugins.find(p => r.results[p.modKey]);
+    return `
+      <div class="flex-between wrap" style="margin-bottom:10px;">
+        <div>
+          <span style="font-size:15px;font-weight:700;">${r.mode === 'dry' ? 'Dry Run Report' : 'Cleaning Report'}</span>
+          <span class="pill ${r.status === 'cancelled' ? 'pill-amber' : 'pill-green'}" style="margin-left:8px;">${r.status === 'cancelled' ? 'Partial (Cancelled)' : 'Completed'}</span>
+          <span class="dim mono" style="margin-left:8px;">Run ${esc(r.runId)}</span>
+        </div>
+        <div class="flex-row">
+          ${r.outputSummary?.mode === 'in-place-backup' ? `
+            <button class="btn btn-sm btn-primary" data-action="open-restore-run" data-run="${esc(r.outputSummary.backupRunId)}">↩ Undo Whole Run</button>
+            <button class="btn btn-sm" data-action="toast" data-msg="Opened Backup folder: ${esc(r.outputSummary.path)}">📂 Open Backup Folder</button>
+          ` : r.outputSummary?.mode?.startsWith('alt-') ? `
+            <button class="btn btn-sm" data-action="toast" data-msg="Opened Alternate Output folder: ${esc(r.outputSummary.path)}">📂 Open Output Folder</button>
+            ${r.outputSummary.zipPath ? `<button class="btn btn-sm btn-primary" data-action="toast" data-msg="Revealed .zip: ${esc(r.outputSummary.zipPath)}">🗜 Reveal .zip</button>` : ''}
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="vb-kpi-row" style="margin-bottom:12px;">
+        <div class="kpi-box"><div class="kpi-val num" style="color:var(--green);">${s.cleaned}</div><div class="kpi-lbl">${r.mode === 'dry' ? 'WouldClean' : 'Cleaned'} Plugins</div></div>
+        <div class="kpi-box"><div class="kpi-val num" style="color:var(--accent);">${s.itm}</div><div class="kpi-lbl">ITMs ${r.mode === 'dry' ? 'Detected' : 'Removed'}</div></div>
+        <div class="kpi-box"><div class="kpi-val num" style="color:var(--green);">${s.udr}</div><div class="kpi-lbl">UDRs ${r.mode === 'dry' ? 'Detected' : 'Repaired'}</div></div>
+        <div class="kpi-box"><div class="kpi-val num" style="color:var(--purple);">${s.nav}</div><div class="kpi-lbl">Deleted NAVM (Warn)</div></div>
+        <div class="kpi-box"><div class="kpi-val num" style="color:${s.failed ? 'var(--red)' : 'var(--text-muted)'};">${s.skipped} / ${s.failed}</div><div class="kpi-lbl">Skipped / Failed</div></div>
+      </div>
+
+      <div style="display:flex;gap:12px;flex:1;min-height:280px;">
+        <div class="grid-wrap" style="flex:1;">
+          <table class="datagrid">
+            <thead><tr><th>Plugin (Topo Order)</th><th>Status</th><th>ITM</th><th>UDR</th><th>NAVM</th><th>Notes / LOOT</th></tr></thead>
+            <tbody>
+              ${r.orderedQueue.map(k => {
+                const res = r.results[k];
+                const isSel = inspected && inspected.modKey === k;
+                return `
+                  <tr class="${isSel ? 'selected' : ''}" data-action="inspect-plugin" data-mod="${esc(k)}">
+                    <td style="font-weight:600;">${esc(k)}</td>
+                    <td>${renderStatusBadge(res)}</td>
+                    <td class="num">${res.itm}</td>
+                    <td class="num">${res.udr}</td>
+                    <td class="num">${res.nav}</td>
+                    <td class="muted" style="font-size:11.5px;">${esc(res.reason || res.lootDivergence || (res.postLootClean ? 'Matches LOOT clean: CRC' : (res.warnings?.[0] || '—')))}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="va-inspector" style="width:410px;flex:0 0 410px;">
+          ${renderPluginInspector(inspected)}
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 8. VARIANT B — GUIDED STAGE PIPELINE (Top 4-Step Flow + Drawers)
+  // =========================================================================
+  function renderVariantB() {
+    const g = currentGame();
+    const inst = currentInstall();
+    const qSet = currentQueueSet();
+    const ordered = computeExecutionOrder();
+    const plugins = getFilteredPlugins();
+    const warnings = preflightWarnings();
+    const totalBackupMb = state.backups[state.gameId].reduce((s, r) => s + r.sizeMb, 0).toFixed(1);
+    const stage = state.vbStage;
+
+    return `
+      <div class="vb-shell">
+        <div class="vb-topbar">
+          <div class="vb-stepper">
+            ${[
+              [1, 'Environment'],
+              [2, `Cleaning Queue (${qSet.size})`],
+              [3, 'Execute'],
+              [4, 'Cleaning Report']
+            ].map(([n, lbl]) => `
+              <button class="vb-step ${stage === n ? 'active' : (n < stage ? 'done' : '')}" data-action="vb-stage" data-val="${n}">
+                <span class="vb-step-num">${n < stage ? '✓' : n}</span>
+                <span>${lbl}</span>
+              </button>
+              ${n < 4 ? `<span class="dim">›</span>` : ''}
+            `).join('')}
+          </div>
+          <div class="flex-row">
+            <span class="pill pill-blue">${esc(g.displayName)} · ${esc(inst.envBadge)}</span>
+            <button class="btn btn-sm" data-action="vb-drawer" data-val="backups">↩ Backups (${state.backups[state.gameId].length} · ${totalBackupMb} MB)</button>
+            <button class="btn btn-sm" data-action="vb-drawer" data-val="settings">🛡 Skip List &amp; Options</button>
+          </div>
+        </div>
+
+        ${warnings.map(w => `
+          <div class="banner ${w.level === 'red' ? 'banner-red' : 'banner-amber'}">
+            <span>⚠ ${esc(w.text)}</span>
+            <button class="btn btn-xs btn-ghost" data-action="vb-drawer" data-val="settings">Configure</button>
+          </div>
+        `).join('')}
+
+        <div class="vb-stage">
+          ${stage === 1 ? `
+            <div style="font-size:16px;font-weight:700;">1. Select Target Game, Environment &amp; Output Destination</div>
+            <div class="vb-game-cards">
+              ${['SkyrimSE', 'Fallout4'].map(gid => {
+                const gd = GAME_DATA[gid];
+                const sel = state.gameId === gid;
+                const dirtyCnt = gd.plugins.filter(p => p.loot.status === 'KnownDirty' && !p.loot.navOnly && !(p.protection?.tier === 'bundled-skip')).length;
+                return `
+                  <div class="vb-game-card ${sel ? 'selected' : ''}" data-action="set-game-card" data-val="${gid}">
+                    <div class="flex-between" style="margin-bottom:6px;">
+                      <strong style="font-size:15px;">${esc(gd.displayName)}</strong>
+                      ${sel ? `<span class="pill pill-blue">Active Target Game</span>` : `<span class="pill pill-gray">Switch</span>`}
+                    </div>
+                    <div class="muted" style="font-size:12px;margin-bottom:8px;">
+                      ${gid === 'SkyrimSE'
+                        ? 'Official DLCs & Update.esm cleanable · Skyrim.esm Hard-Blocked'
+                        : 'Fallout4.esm Hard-Blocked · All 7 official DLCs on bundled Skip List'}
+                    </div>
+                    <div class="flex-row wrap">
+                      <span class="pill pill-amber">${dirtyCnt} LOOT-dirty cleanable</span>
+                      <span class="pill pill-gray">${gd.plugins.length} Plugins in Data/</span>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+              <div class="card">
+                <div class="card-title"><span>Installation &amp; Load Order Source</span><span class="pill pill-blue">${esc(inst.envBadge)}</span></div>
+                <select data-action="set-install" style="width:100%;margin-bottom:8px;">
+                  ${g.installs.map(i => `<option value="${i.id}" ${i.id === inst.id ? 'selected' : ''}>${esc(i.label)}</option>`).join('')}
+                </select>
+                <div class="kv">
+                  <div class="kv-k">Data/ Path</div><div class="mono">${esc(inst.dataPath)}</div>
+                  <div class="kv-k">Plugins.txt</div><div class="mono">${esc(inst.pluginsTxt)}</div>
+                  <div class="kv-k">LOOT Metadata</div><div>${esc(g.lootSource)} <button class="btn btn-xs" style="margin-left:6px;" data-action="toast" data-msg="Refreshed LOOT v0.29 masterlist (ETag 304).">↻ Refresh</button></div>
+                </div>
+                <div class="muted" style="font-size:11.5px;margin-top:8px;">${esc(inst.envNote)}</div>
+              </div>
+
+              <div class="card">
+                <div class="card-title"><span>Write Destination &amp; Backup Policy</span></div>
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                  <label class="flex-row" style="cursor:pointer;">
+                    <input type="radio" name="vb-out" ${state.outputMode === 'in-place' ? 'checked' : ''} data-action="set-output-mode" data-val="in-place" />
+                    <span><strong>In-Place in Data/</strong> (copy-first Backup + atomic replace)</span>
+                  </label>
+                  ${state.outputMode === 'in-place' ? `
+                    <label class="flex-row" style="margin-left:22px;cursor:pointer;">
+                      <input type="checkbox" ${state.backupEnabled ? 'checked' : ''} data-action="toggle-opt" data-opt="backupEnabled" />
+                      <span>Automatic Backup to <code>%LOCALAPPDATA%\\AutoQACNative\\backups\\</code></span>
+                    </label>
+                  ` : ''}
+                  <label class="flex-row" style="cursor:pointer;">
+                    <input type="radio" name="vb-out" ${state.outputMode === 'alternate' ? 'checked' : ''} data-action="set-output-mode" data-val="alternate" />
+                    <span><strong>Alternate Output Directory</strong> (source Data/ strictly untouched)</span>
+                  </label>
+                  ${state.outputMode === 'alternate' ? `
+                    <div style="margin-left:22px;display:flex;flex-direction:column;gap:6px;">
+                      <input type="text" value="${esc(state.alternateOutputDir)}" data-action="set-alt-dir" />
+                      <label class="flex-row" style="cursor:pointer;">
+                        <input type="checkbox" ${state.alternateOutputZip ? 'checked' : ''} data-action="toggle-opt" data-opt="alternateOutputZip" />
+                        <span>Mod-manager archive (<code>.zip</code> flat root, zip-only)</span>
+                      </label>
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            </div>
+          ` : ''}
+
+          ${stage === 2 ? `
+            <div class="flex-between wrap">
+              <div>
+                <div style="font-size:16px;font-weight:700;">2. Triage &amp; Build Cleaning Queue</div>
+                <div class="muted" style="font-size:12px;">Pick one Plugin or many. Queue runs sequentially in dependency-safe topological order.</div>
+              </div>
+              <div class="flex-row wrap">
+                <input type="text" placeholder="Search Plugins…" value="${esc(state.searchQuery)}" data-action="set-search" style="width:190px;" />
+                <button class="btn btn-sm btn-primary" data-action="select-loot-dirty">✨ Select LOOT-Dirty Plugins</button>
+                <button class="btn btn-sm" data-action="select-single-quick">1-Plugin Quick Pick</button>
+                <button class="btn btn-sm btn-ghost" data-action="select-none">Clear</button>
+              </div>
+            </div>
+
+            <div class="grid-wrap" style="min-height:260px;">
+              <table class="datagrid">
+                <thead>
+                  <tr>
+                    <th style="width:32px;"></th>
+                    <th>Plugin</th>
+                    <th>Masters</th>
+                    <th>LOOT Cleaning Status</th>
+                    <th>Skip List / Protection</th>
+                    <th style="text-align:right;">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${plugins.map(p => {
+                    const prot = evaluateProtection(p);
+                    const checked = qSet.has(p.modKey);
+                    return `
+                      <tr class="${prot.blocked ? 'row-blocked' : ''}">
+                        <td><input type="checkbox" ${checked ? 'checked' : ''} ${prot.tier === 'hard-blocked' ? 'disabled' : ''} data-action="toggle-queue" data-mod="${esc(p.modKey)}" /></td>
+                        <td>
+                          <strong>${esc(p.modKey)}</strong>
+                          <span class="dim mono" style="margin-left:6px;">#${p.order} · ${p.active ? 'Active' : 'Inactive'} · ${p.sizeMb} MB</span>
+                          ${p.missingMasters?.length ? `<div style="color:var(--red);font-size:11.5px;">⚠ Missing Master: ${esc(p.missingMasters.join(', '))}</div>` : ''}
+                        </td>
+                        <td class="mono dim" style="font-size:11px;">${p.masters.length ? esc(p.masters.slice(0, 3).join(', ')) + (p.masters.length > 3 ? ` +${p.masters.length - 3}` : '') : '—'}</td>
+                        <td>${renderLootBadge(p)}</td>
+                        <td>${renderProtectionBadge(p)}</td>
+                        <td style="text-align:right;">
+                          ${(prot.tier === 'bundled-skip' || prot.tier === 'user-skip') ? `<button class="btn btn-xs btn-warn" data-action="open-override" data-mod="${esc(p.modKey)}">Override…</button>` : ''}
+                          ${prot.tier === 'user-allow' ? `<button class="btn btn-xs" data-action="restore-default-skip" data-mod="${esc(p.modKey)}">Restore default</button>` : ''}
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : ''}
+
+          ${stage === 3 ? `
+            <div class="flex-between">
+              <div>
+                <div style="font-size:16px;font-weight:700;">3. ${state.run.mode === 'dry' ? 'Executing Dry Run (No Files Modified)' : 'Executing Live Quick Auto Clean'}</div>
+                <div class="muted mono" style="font-size:12px;">${esc(state.run.currentPhase || 'Ready to start')}</div>
+              </div>
+              ${state.run.status === 'running'
+                ? `<button class="btn btn-danger" data-action="cancel-run">⏹ Cancel Run</button>`
+                : `<button class="btn btn-primary" data-action="vb-stage" data-val="4">View Cleaning Report →</button>`}
+            </div>
+            <div class="progress-track" style="height:10px;">
+              <div class="progress-fill ${state.run.inCommitWindow ? 'amber' : (state.run.status === 'completed' ? 'green' : '')}" style="width:${state.run.status === 'completed' ? 100 : Math.round(((Math.max(0, state.run.currentIndex) + state.run.currentPct / 100) / Math.max(1, state.run.orderedQueue.length)) * 100)}%"></div>
+            </div>
+            ${state.run.inCommitWindow ? `<div class="banner banner-amber" style="border-radius:var(--radius);">🔒 Brief non-cancellable atomic commit window (File.Move) — ensuring zero half-written Plugins.</div>` : ''}
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;flex:1;min-height:220px;">
+              <div class="grid-wrap">
+                <table class="datagrid">
+                  <thead><tr><th>#</th><th>Topological Queue</th><th>Status</th><th>Findings</th></tr></thead>
+                  <tbody>
+                    ${state.run.orderedQueue.map((k, idx) => {
+                      const res = state.run.results[k];
+                      return `<tr class="${idx === state.run.currentIndex && state.run.status === 'running' ? 'selected' : ''}">
+                        <td class="num dim">${idx + 1}</td>
+                        <td style="font-weight:600;">${esc(k)}</td>
+                        <td>${renderStatusBadge(res)}</td>
+                        <td class="num muted">${res && (res.itm || res.udr || res.nav) ? `${res.itm} ITM · ${res.udr} UDR${res.nav ? ` · ${res.nav} NAV` : ''}` : '—'}</td>
+                      </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+              <div class="vc-logstrip" style="height:auto;flex:1;">
+                ${state.run.logs.map(l => `<div>${esc(l)}</div>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${stage === 4 ? renderFullReportBody() : ''}
+        </div>
+
+        <!-- Sticky Pre-Flight Readiness & Navigation Footer -->
+        <div class="vb-footer">
+          <div style="min-width:0;">
+            ${stage === 2 ? `
+              <div style="font-weight:600;font-size:12.5px;">Pre-Flight Topological Order (${ordered.length} queued):</div>
+              <div class="dim mono truncate" style="max-width:560px;" title="${esc(ordered.map(p => p.modKey).join(' -> '))}">
+                ${ordered.length ? esc(ordered.map(p => p.modKey).join(' → ')) : 'No Plugins selected'}
+              </div>
+            ` : `<div class="muted" style="font-size:12px;">Destination: <strong>${state.outputMode === 'in-place' ? (state.backupEnabled ? 'In-Place + Automatic Backup' : 'In-Place (Backup OFF)') : `Alternate Output${state.alternateOutputZip ? ' (.zip)' : ''}`}</strong></div>`}
+          </div>
+          <div class="flex-row">
+            ${stage === 1 ? `<button class="btn btn-primary" data-action="vb-stage" data-val="2">Continue to Cleaning Queue →</button>` : ''}
+            ${stage === 2 ? `
+              <button class="btn" data-action="vb-stage" data-val="1">← Environment</button>
+              <button class="btn btn-dry" data-action="start-dry" ${ordered.length === 0 ? 'disabled' : ''}>🔍 Dry Run (${ordered.length})</button>
+              <button class="btn btn-primary" data-action="start-live" ${ordered.length === 0 ? 'disabled' : ''}>▶ Clean (${ordered.length})</button>
+            ` : ''}
+            ${stage === 4 ? `
+              <button class="btn" data-action="vb-stage" data-val="2">← Back to Cleaning Queue</button>
+              <button class="btn btn-dry" data-action="start-dry">↻ Re-run Dry Run</button>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+
+      ${state.vbDrawer ? `
+        <div class="drawer-backdrop" data-action="close-drawer-backdrop">
+          <div class="drawer-panel">
+            <div class="flex-between">
+              <strong style="font-size:15px;">${state.vbDrawer === 'backups' ? 'Backups & Restore' : 'Skip List & Options'}</strong>
+              <button class="btn btn-xs" data-action="vb-drawer" data-val="">✕ Close</button>
+            </div>
+            ${state.vbDrawer === 'backups' ? renderBackupsPanel() : renderSkipAndSettingsPanel()}
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  // =========================================================================
+  // 9. VARIANT C — SINGLE-SCREEN OPERATIONS CONSOLE (3-Pane Live Deck)
+  // =========================================================================
+  function renderVariantC() {
+    const g = currentGame();
+    const inst = currentInstall();
+    const qSet = currentQueueSet();
+    const plugins = getFilteredPlugins();
+    const inspected = g.plugins.find(p => p.modKey === state.inspectedPlugin[state.gameId]) || g.plugins[1];
+    const warnings = preflightWarnings();
+    const isRunning = state.run.status === 'running';
+    const summary = computeRunSummary();
+    const backupRuns = state.backups[state.gameId];
+
+    return `
+      <div class="vc-shell">
+        <div class="vc-cmdbar">
+          <div class="flex-row wrap">
+            <div class="vc-segmented">
+              <button class="vc-seg-btn ${state.gameId === 'SkyrimSE' ? 'active' : ''}" data-action="set-game-card" data-val="SkyrimSE">Skyrim SE/AE</button>
+              <button class="vc-seg-btn ${state.gameId === 'Fallout4' ? 'active' : ''}" data-action="set-game-card" data-val="Fallout4">Fallout 4</button>
+            </div>
+            <select data-action="set-install" style="max-width:225px;">
+              ${g.installs.map(i => `<option value="${i.id}" ${i.id === inst.id ? 'selected' : ''}>${esc(i.label)}</option>`).join('')}
+            </select>
+            <span class="pill pill-blue">${esc(inst.envBadge)}</span>
+            <button class="btn btn-xs" data-action="toast" data-msg="LOOT v0.29 ETag check complete (up to date).">LOOT: ↻ Fresh</button>
+          </div>
+          <div class="flex-row">
+            ${state.run.status !== 'idle' && !isRunning ? `
+              <span class="pill pill-green num">${summary.cleaned} ${state.run.mode === 'dry' ? 'WouldClean' : 'Cleaned'} · ${summary.itm} ITM · ${summary.udr} UDR</span>
+              ${summary.nav ? `<span class="pill pill-purple num">${summary.nav} NAVM</span>` : ''}
+            ` : ''}
+            ${isRunning ? `
+              <span class="pill pill-blue num">${state.run.currentIndex + 1}/${state.run.orderedQueue.length} · ${state.run.inCommitWindow ? '🔒 Committing' : `Pass ${state.run.currentPass}`}</span>
+              <button class="btn btn-danger" data-action="cancel-run">⏹ Cancel</button>
+            ` : `
+              <button class="btn btn-dry" data-action="start-dry">🔍 Dry Run (${qSet.size})</button>
+              <button class="btn btn-primary" data-action="start-live">▶ Clean (${qSet.size})</button>
+            `}
+          </div>
+        </div>
+
+        ${warnings.map(w => `<div class="banner ${w.level === 'red' ? 'banner-red' : 'banner-amber'}"><span>⚠ ${esc(w.text)}</span></div>`).join('')}
+
+        <div class="vc-deck">
+          <!-- LEFT PANE: Environment, Output, Filters & Quick Backups -->
+          <div class="vc-pane">
+            <div class="vc-scroll">
+              <div class="card">
+                <div class="card-title"><span>Output &amp; Safety</span></div>
+                <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;">
+                  <div class="vc-segmented" style="width:100%;">
+                    <button class="vc-seg-btn ${state.outputMode === 'in-place' ? 'active' : ''}" style="flex:1;" data-action="set-output-mode" data-val="in-place">In-Place</button>
+                    <button class="vc-seg-btn ${state.outputMode === 'alternate' ? 'active' : ''}" style="flex:1;" data-action="set-output-mode" data-val="alternate">Alt Output</button>
+                  </div>
+                  ${state.outputMode === 'in-place' ? `
+                    <label class="flex-row" style="cursor:pointer;">
+                      <input type="checkbox" ${state.backupEnabled ? 'checked' : ''} data-action="toggle-opt" data-opt="backupEnabled" />
+                      <span>Copy-first Backup (keep ${state.backupRetention})</span>
+                    </label>
+                  ` : `
+                    <input type="text" value="${esc(state.alternateOutputDir)}" data-action="set-alt-dir" style="width:100%;font-size:11.5px;" />
+                    <label class="flex-row" style="cursor:pointer;">
+                      <input type="checkbox" ${state.alternateOutputZip ? 'checked' : ''} data-action="toggle-opt" data-opt="alternateOutputZip" />
+                      <span>Mod-manager <code>.zip</code> only</span>
+                    </label>
+                  `}
+                  <label class="flex-row" style="cursor:pointer;">
+                    <input type="checkbox" ${state.skipLootClean ? 'checked' : ''} data-action="toggle-opt" data-opt="skipLootClean" />
+                    <span>Skip LOOT <code>KnownClean</code></span>
+                  </label>
+                  <label class="flex-row" style="cursor:pointer;">
+                    <input type="checkbox" ${state.stopOnFirstError ? 'checked' : ''} data-action="toggle-opt" data-opt="stopOnFirstError" />
+                    <span>Stop on first error</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title"><span>Queue Presets &amp; Filters</span></div>
+                <div style="display:flex;flex-direction:column;gap:5px;">
+                  <button class="btn btn-sm btn-primary" style="justify-content:center;" data-action="select-loot-dirty">✨ Select LOOT-Dirty Plugins</button>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+                    ${[['all','All'],['queued','Queued'],['loot-dirty','LOOT Dirty'],['skipped','Skip List'],['issues','Warn / Fail']].map(([k,l]) =>
+                      `<button class="btn btn-xs ${state.filterMode === k ? 'btn-dry' : ''}" style="justify-content:center;" data-action="set-filter" data-val="${k}">${l}</button>`
+                    ).join('')}
+                    <button class="btn btn-xs btn-ghost" style="justify-content:center;" data-action="select-none">Clear Queue</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>Recent Backups (${backupRuns.length})</span>
+                  <button class="btn btn-xs btn-ghost" data-action="toast" data-msg="Opened Backup folder in Explorer">📂 Open</button>
+                </div>
+                ${backupRuns.length === 0 ? `<div class="dim" style="font-size:11.5px;">No Backups yet.</div>`
+                  : backupRuns.slice(0, 3).map(r => `
+                    <div style="padding:6px 0;border-bottom:1px solid var(--border);">
+                      <div class="flex-between">
+                        <span class="mono" style="font-size:11px;font-weight:700;">${esc(r.runId.slice(0, 16))}</span>
+                        <span class="dim num" style="font-size:11px;">${r.entries.length}p · ${r.sizeMb}M</span>
+                      </div>
+                      <div class="flex-between" style="margin-top:4px;">
+                        <span class="dim truncate" style="font-size:11px;max-width:140px;">${esc(r.entries.map(e => e.modKey).join(', '))}</span>
+                        <button class="btn btn-xs" data-action="open-restore-run" data-run="${esc(r.runId)}">↩ Undo</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                ${state.run.outputSummary?.mode?.startsWith('alt-') ? `
+                  <div style="margin-top:8px;display:flex;gap:4px;flex-wrap:wrap;">
+                    <button class="btn btn-xs" data-action="toast" data-msg="Opened Alternate Output folder: ${esc(state.run.outputSummary.path)}">📂 Open Output</button>
+                    ${state.run.outputSummary.zipPath ? `<button class="btn btn-xs btn-primary" data-action="toast" data-msg="Revealed .zip: ${esc(state.run.outputSummary.zipPath)}">🗜 Reveal .zip</button>` : ''}
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="card">
+                <div class="card-title"><span>Skip List Rules</span><button class="btn btn-xs" data-action="open-add-skip">+ Rule</button></div>
+                <div class="dim" style="font-size:11.5px;">Hard-Blocked: <span class="mono">${esc(g.hardBlocked.join(', '))}</span></div>
+                <div class="dim" style="font-size:11.5px;margin-top:3px;">User overrides: <strong>${state.userAllows[state.gameId].length}</strong> · User skips: <strong>${state.userSkips[state.gameId].length}</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- CENTER PANE: Unified Live Queue & Status Matrix + Bottom Log Strip -->
+          <div class="vc-pane">
+            <div class="flex-between">
+              <input type="text" placeholder="Filter Plugins in Data/…" value="${esc(state.searchQuery)}" data-action="set-search" style="flex:1;" />
+              <span class="dim mono" style="font-size:11px;">${plugins.length} shown · ${qSet.size} queued</span>
+            </div>
+            <div class="grid-wrap">
+              <table class="datagrid">
+                <thead>
+                  <tr>
+                    <th style="width:28px;"></th>
+                    <th>Plugin</th>
+                    <th>LOOT / Protection</th>
+                    <th>Status</th>
+                    <th>ITM / UDR</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${plugins.map(p => {
+                    const prot = evaluateProtection(p);
+                    const checked = qSet.has(p.modKey);
+                    const res = state.run.results[p.modKey];
+                    const isSel = inspected && inspected.modKey === p.modKey;
+                    return `
+                      <tr class="${isSel ? 'selected' : ''} ${prot.blocked ? 'row-blocked' : ''}" data-action="inspect-plugin" data-mod="${esc(p.modKey)}">
+                        <td><input type="checkbox" ${checked ? 'checked' : ''} ${prot.tier === 'hard-blocked' ? 'disabled' : ''} data-action="toggle-queue" data-mod="${esc(p.modKey)}" /></td>
+                        <td>
+                          <div style="font-weight:600;">${esc(p.modKey)}</div>
+                          <div class="dim mono" style="font-size:10.5px;">#${p.order} · ${p.active ? 'Active' : 'Inactive'}${p.missingMasters?.length ? ` · <span style="color:var(--red);">Missing Master</span>` : ''}</div>
+                        </td>
+                        <td>
+                          <div class="flex-row wrap" style="gap:4px;">${renderLootBadge(p)} ${renderProtectionBadge(p, true)}</div>
+                        </td>
+                        <td>${renderStatusBadge(res)}</td>
+                        <td class="num">${res && (res.itm || res.udr || res.nav) ? `${res.itm}/${res.udr}${res.nav ? ` (${res.nav}N)` : ''}` : '<span class="dim">—</span>'}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+            <div class="vc-logstrip">
+              ${state.run.logs.map(l => `<div>${esc(l)}</div>`).join('')}
+            </div>
+          </div>
+
+          <!-- RIGHT PANE: Always-On Live Record, LOOT & Restore Inspector -->
+          <div class="vc-pane">
+            <div class="card" style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;">
+              ${renderPluginInspector(inspected)}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 10. INTERACTIVE MODALS (SKIP OVERRIDE, RESTORE + CRC DRIFT + MASTER DEP)
+  // =========================================================================
+  function renderModal() {
+    const m = state.modal;
+    if (!m) return '';
+    if (m.type === 'override-skip') {
+      return `
+        <div class="modal-backdrop">
+          <div class="modal-box">
+            <div class="modal-header"><span>⚠ Override ${esc(m.prot.label)}?</span></div>
+            <p style="margin:6px 0;">You are about to allow automated <strong>Quick Auto Clean</strong> on <code class="mono">${esc(m.plugin.modKey)}</code>.</p>
+            <div class="card" style="background:var(--amber-bg);border-color:rgba(245,185,66,0.4);margin:10px 0;">
+              <strong>Why this Plugin is protected:</strong>
+              <div style="margin-top:4px;">${esc(m.prot.reason)}</div>
+            </div>
+            <p class="muted" style="font-size:12px;">Confirming adds a persisted per-game <code>allow</code> override in <code>skiplist.json</code>, visibly badges this Plugin as overridden, and can be reversed at any time with <strong>Restore default</strong>.</p>
+            <div class="modal-actions">
+              <button class="btn" data-action="close-modal">Cancel</button>
+              <button class="btn btn-warn" data-action="confirm-override-skip" data-mod="${esc(m.plugin.modKey)}">Allow Cleaning &amp; Queue</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (m.type === 'restore') {
+      const run = m.backupRun;
+      const single = m.singleEntry;
+      const targets = single ? [single] : run.entries;
+      const drifted = targets.filter(e => e.currentCrc !== e.preCrc && e.currentCrc !== e.postCrc);
+      const alreadyPre = targets.filter(e => e.currentCrc === e.preCrc);
+      const pathDiffers = run.dataPath !== currentInstall().dataPath;
+      const deps = single ? single.dependentsCleaned : [];
+      return `
+        <div class="modal-backdrop">
+          <div class="modal-box">
+            <div class="modal-header"><span>↩ ${single ? `Restore ${esc(single.modKey)}` : `Undo Whole Run (${run.entries.length} Plugins)`}</span></div>
+            <div class="dim mono" style="margin-bottom:10px;">Backup run: ${esc(run.runId)} · Non-destructive atomic restore (Backup copy preserved)</div>
+
+            <div class="card" style="margin-bottom:8px;background:var(--green-bg);border-color:rgba(82,210,115,0.35);font-size:12px;">
+              ✓ Backup integrity verified: all backed-up files match <code>manifest.preCleanCrc32</code>.
+            </div>
+
+            ${pathDiffers ? `
+              <div class="card" style="margin-bottom:8px;background:var(--amber-bg);border-color:rgba(245,185,66,0.4);font-size:12px;">
+                <strong>⚠ Active Data/ path differs from clean time:</strong>
+                <div class="mono" style="margin-top:3px;">Manifest: ${esc(run.dataPath)}</div>
+                <div class="mono">Current: ${esc(currentInstall().dataPath)}</div>
+              </div>
+            ` : ''}
+
+            ${drifted.length ? `
+              <div class="card" style="margin-bottom:8px;background:var(--amber-bg);border-color:rgba(245,185,66,0.4);font-size:12px;">
+                <strong>⚠ External modification detected (CRC-32 drift):</strong>
+                ${drifted.map(d => `<div style="margin-top:4px;"><strong>${esc(d.modKey)}</strong>: ${esc(d.driftNote || 'Current disk file differs from both pre-clean and post-clean CRC-32.')}</div>`).join('')}
+              </div>
+            ` : ''}
+
+            ${deps.length ? `
+              <div class="card" style="margin-bottom:8px;background:var(--blue-bg);border-color:rgba(76,194,255,0.4);font-size:12px;">
+                <strong>ℹ Master-dependent advisory:</strong>
+                <div style="margin:4px 0 6px;">Dependent Plugin(s) <strong>${esc(deps.join(', '))}</strong> were cleaned after <strong>${esc(single.modKey)}</strong> in this same run.</div>
+                <label class="flex-row" style="cursor:pointer;">
+                  <input type="checkbox" ${m.alsoRestoreDependents ? 'checked' : ''} data-action="toggle-restore-deps" />
+                  <span>Also restore dependent Plugin(s) from this run</span>
+                </label>
+              </div>
+            ` : ''}
+
+            ${alreadyPre.length ? `<div class="muted" style="font-size:12px;margin-top:4px;">ℹ ${alreadyPre.map(x => x.modKey).join(', ')} already matches pre-clean CRC-32 (informational no-op).</div>` : ''}
+
+            <div class="modal-actions">
+              <button class="btn" data-action="close-modal">Cancel</button>
+              <button class="btn btn-primary" data-action="confirm-restore">Confirm Atomic Restore</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (m.type === 'add-skip') {
+      return `
+        <div class="modal-backdrop">
+          <div class="modal-box">
+            <div class="modal-header"><span>Add User Skip List Rule (${esc(currentGame().displayName)})</span></div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <div>
+                <div class="muted" style="margin-bottom:3px;">Plugin filename or glob (* / ?)</div>
+                <input type="text" id="add-skip-pattern" value="${esc(m.pattern)}" placeholder="e.g. MyPatch*.esp" style="width:100%;" />
+              </div>
+              <div class="flex-row">
+                <label><input type="radio" name="skip-match" value="exact" checked /> Exact ModKey</label>
+                <label><input type="radio" name="skip-match" value="glob" /> Filename Glob (* / ?)</label>
+              </div>
+              <div>
+                <div class="muted" style="margin-bottom:3px;">Reason (optional)</div>
+                <input type="text" id="add-skip-reason" value="${esc(m.reason)}" placeholder="e.g. Intentional ITMs required by mod author" style="width:100%;" />
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button class="btn" data-action="close-modal">Cancel</button>
+              <button class="btn btn-primary" data-action="confirm-add-skip">Save to skiplist.json</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    return '';
+  }
+
+  // =========================================================================
+  // 11. MAIN RENDER & EVENT DELEGATION
+  // =========================================================================
+  function render() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    const activeVar = VARIANTS.find(v => v.key === state.variant);
+    const bodyHtml = state.variant === 'A' ? renderVariantA() : state.variant === 'B' ? renderVariantB() : renderVariantC();
+
+    document.getElementById('root').innerHTML = `
+      <div class="window-shell">
+        <header class="titlebar">
+          <div class="titlebar-left">
+            <span class="app-icon">AQ</span>
+            <span>AutoQACNative</span>
+            <span class="dim" style="font-weight:400;">— Quick Auto Clean (${esc(currentGame().displayName)})</span>
+          </div>
+          <div class="titlebar-meta">
+            <button class="btn btn-xs btn-ghost" data-action="toggle-theme" title="Toggle Fluent Dark / Light">${state.theme === 'dark' ? '☀ Light' : '☾ Dark'}</button>
+            <div class="win-controls" aria-hidden="true">
+              <span class="win-dot">—</span><span class="win-dot">▢</span><span class="win-dot">✕</span>
+            </div>
+          </div>
+        </header>
+
+        <main class="app-body">
+          ${bodyHtml}
+        </main>
+      </div>
+
+      ${renderModal()}
+      ${state.toast ? `<div class="toast">${esc(state.toast)}</div>` : ''}
+
+      <!-- Floating Bottom Prototype Switcher (UI.md §4) -->
+      <div class="proto-switcher" role="region" aria-label="Prototype Variant Switcher">
+        <span class="proto-tag">PROTOTYPE</span>
+        <button class="proto-arrow" data-action="prev-variant" title="Previous variant (Left Arrow)">←</button>
+        <span class="proto-label">${activeVar.key} — ${esc(activeVar.name)}</span>
+        <button class="proto-arrow" data-action="next-variant" title="Next variant (Right Arrow)">→</button>
+        <div class="proto-dots">
+          ${VARIANTS.map(v => `<button class="proto-dot ${v.key === state.variant ? 'active' : ''}" data-action="set-variant" data-val="${v.key}" title="${esc(v.name)}: ${esc(v.subtitle)}">${v.key}</button>`).join('')}
+        </div>
+        <span class="proto-divider"></span>
+        <button class="proto-util ${state.simUserlistCorrupt ? 'active' : ''}" data-action="toggle-opt" data-opt="simUserlistCorrupt" title="Toggle simulated corrupt userlist.yaml warning banner">⚠ Fail-Open Banner</button>
+        <button class="proto-util" data-action="reset-run" title="Reset run results to idle">↺ Reset Run</button>
+      </div>
+    `;
+  }
+
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    const act = el.dataset.action;
+    if (act === 'toggle-queue') {
+      e.stopPropagation();
+      const mod = el.dataset.mod;
+      const set = currentQueueSet();
+      if (set.has(mod)) set.delete(mod); else set.add(mod);
+      render();
+      return;
+    }
+    if (act === 'inspect-plugin') { state.inspectedPlugin[state.gameId] = el.dataset.mod; render(); return; }
+    if (act === 'prev-variant') { cycleVariant(-1); return; }
+    if (act === 'next-variant') { cycleVariant(1); return; }
+    if (act === 'set-variant') { setVariant(el.dataset.val); return; }
+    if (act === 'toggle-theme') { state.theme = state.theme === 'dark' ? 'light' : 'dark'; render(); return; }
+    if (act === 'va-section') { state.vaSection = el.dataset.val; render(); return; }
+    if (act === 'vb-stage') { state.vbStage = Number(el.dataset.val); render(); return; }
+    if (act === 'vb-drawer') { state.vbDrawer = el.dataset.val || null; render(); return; }
+    if (act === 'close-drawer-backdrop') { if (e.target === el) { state.vbDrawer = null; render(); } return; }
+    if (act === 'inspector-tab') { state.inspectorTab = el.dataset.tab; render(); return; }
+    if (act === 'set-filter') { state.filterMode = el.dataset.val; render(); return; }
+    if (act === 'set-game-card') {
+      state.gameId = el.dataset.val;
+      state.run.status = 'idle'; state.run.results = {}; state.run.orderedQueue = []; state.run.outputSummary = null;
+      render(); return;
+    }
+    if (act === 'select-loot-dirty') { selectLootDirtyPreset(); return; }
+    if (act === 'select-single-quick') {
+      const firstDirty = currentGame().plugins.find(p => p.loot.status === 'KnownDirty' && !evaluateProtection(p).blocked);
+      if (firstDirty) {
+        state.selectedQueue[state.gameId] = new Set([firstDirty.modKey]);
+        state.inspectedPlugin[state.gameId] = firstDirty.modKey;
+        showToast(`Single-Plugin mode: selected ${firstDirty.modKey}.`);
+      }
+      return;
+    }
+    if (act === 'select-none') { state.selectedQueue[state.gameId] = new Set(); render(); return; }
+    if (act === 'start-dry') { startRun('dry'); return; }
+    if (act === 'start-live') { startRun('live'); return; }
+    if (act === 'cancel-run') { requestCancel(); return; }
+    if (act === 'reset-run') {
+      clearTimeout(runTimer);
+      state.run.status = 'idle'; state.run.results = {}; state.run.orderedQueue = []; state.run.outputSummary = null; state.run.inCommitWindow = false;
+      if (state.variant === 'B' && state.vbStage > 2) state.vbStage = 2;
+      showToast('Run state reset to Idle.');
+      return;
+    }
+    if (act === 'open-override') {
+      e.stopPropagation();
+      const p = currentGame().plugins.find(x => x.modKey === el.dataset.mod);
+      if (p) openOverrideModal(p);
+      return;
+    }
+    if (act === 'confirm-override-skip') { confirmOverrideSkip(el.dataset.mod); return; }
+    if (act === 'restore-default-skip') { e.stopPropagation(); restoreDefaultSkip(el.dataset.mod); return; }
+    if (act === 'open-add-skip') { openAddSkipModal(); return; }
+    if (act === 'confirm-add-skip') {
+      const pat = (document.getElementById('add-skip-pattern')?.value || '').trim();
+      const reason = (document.getElementById('add-skip-reason')?.value || '').trim() || 'User skip rule';
+      const match = document.querySelector('input[name="skip-match"]:checked')?.value || 'exact';
+      if (!pat) { showToast('Enter a filename or glob pattern.'); return; }
+      state.userSkips[state.gameId].push({ pattern: pat, match, reason });
+      state.modal = null;
+      showToast(`Added ${match} Skip List rule "${pat}" to skiplist.json.`);
+      return;
+    }
+    if (act === 'remove-user-skip') {
+      state.userSkips[state.gameId].splice(Number(el.dataset.idx), 1);
+      showToast('Removed user Skip List rule.');
+      return;
+    }
+    if (act === 'open-restore-run') {
+      const run = state.backups[state.gameId].find(r => r.runId === el.dataset.run);
+      if (run) openRestoreModal(run, null);
+      return;
+    }
+    if (act === 'open-restore-single') {
+      const run = state.backups[state.gameId].find(r => r.runId === el.dataset.run);
+      const entry = run?.entries.find(x => x.modKey === el.dataset.mod);
+      if (run && entry) openRestoreModal(run, entry);
+      return;
+    }
+    if (act === 'toggle-restore-deps') {
+      if (state.modal && state.modal.type === 'restore') { state.modal.alsoRestoreDependents = !state.modal.alsoRestoreDependents; render(); }
+      return;
+    }
+    if (act === 'confirm-restore') {
+      if (state.modal && state.modal.type === 'restore') executeRestore(state.modal.backupRun, state.modal.singleEntry, state.modal.alsoRestoreDependents);
+      return;
+    }
+    if (act === 'delete-backup-run') {
+      state.backups[state.gameId] = state.backups[state.gameId].filter(r => r.runId !== el.dataset.run);
+      showToast('Deleted Backup run folder.');
+      return;
+    }
+    if (act === 'clear-all-backups') {
+      state.backups[state.gameId] = [];
+      showToast(`Cleared all Backups for ${currentGame().displayName}.`);
+      return;
+    }
+    if (act === 'close-modal') { state.modal = null; render(); return; }
+    if (act === 'toast') { showToast(el.dataset.msg); return; }
+    if (act === 'set-output-mode') { state.outputMode = el.dataset.val; render(); return; }
+    if (act === 'toggle-opt') {
+      const k = el.dataset.opt;
+      state[k] = !state[k];
+      render();
+      return;
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    const act = el.dataset?.action;
+    if (!act) return;
+    if (act === 'set-game') {
+      state.gameId = el.value;
+      state.run.status = 'idle'; state.run.results = {}; state.run.orderedQueue = []; state.run.outputSummary = null;
+      render();
+    } else if (act === 'set-install') {
+      state.installByGame[state.gameId] = el.value;
+      render();
+    } else if (act === 'set-retention') {
+      state.backupRetention = Number(el.value);
+      render();
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    const act = el.dataset?.action;
+    if (act === 'set-search') {
+      const pos = el.selectionStart;
+      state.searchQuery = el.value;
+      render();
+      const inp = document.querySelector('[data-action="set-search"]');
+      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+    } else if (act === 'set-alt-dir') {
+      state.alternateOutputDir = el.value;
+    }
+  });
+
+  // Keyboard arrow cycling (UI.md §4 — never intercept inside inputs/textareas/selects/contenteditable)
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cycleVariant(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cycleVariant(1); }
+    else if (e.key === 'Escape' && (state.modal || state.vbDrawer)) { state.modal = null; state.vbDrawer = null; render(); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
