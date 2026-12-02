@@ -1,8 +1,10 @@
 using AutoQACNative.App.Composition;
+using AutoQACNative.App.Logging;
 using AutoQACNative.App.ViewModels;
 using AutoQACNative.App.Views;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Domain;
+using AutoQACNative.Core.Runtime;
 using Avalonia.Headless.XUnit;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -10,16 +12,52 @@ using Xunit;
 
 namespace AutoQACNative.App.Tests;
 
-public sealed class CompositionRootTests
+public sealed class CompositionRootTests : IDisposable
 {
-    [Fact]
-    public void BuildServiceProvider_ResolvesGameRegistryWithSkyrimAndFallout4()
+    private readonly string _sandboxRoot;
+    private readonly IAppPaths _appPaths;
+
+    public CompositionRootTests()
     {
-        using var provider = ServiceCompositionRoot.BuildServiceProvider();
+        _sandboxRoot = Path.Combine(Path.GetTempPath(), "AutoQACNative.Tests", $"Composition_{Guid.NewGuid():N}");
+        var appDir = Path.Combine(_sandboxRoot, "app");
+        Directory.CreateDirectory(appDir);
+
+        _appPaths = AppPathsResolver.Resolve(new AppPathResolutionOptions
+        {
+            AppBaseDirectory = appDir,
+            CliConfigDir = Path.Combine(_sandboxRoot, "config"),
+            LocalAppDataDirectory = Path.Combine(_sandboxRoot, "localappdata"),
+            TempDirectory = Path.Combine(_sandboxRoot, "temp")
+        });
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_sandboxRoot))
+        {
+            Directory.Delete(_sandboxRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void BuildServiceProvider_ResolvesGameRegistryAndRuntimeFoundationsAsSingletons()
+    {
+        using var provider = ServiceCompositionRoot.BuildServiceProvider(_appPaths);
 
         var registry = provider.GetRequiredService<IGameRegistry>();
         var engine = provider.GetRequiredService<ICleaningEngine>();
         var shellService = provider.GetRequiredService<IPlatformShellService>();
+        var paths = provider.GetRequiredService<IAppPaths>();
+        var settings = provider.GetRequiredService<ISettingsService>();
+        var lockFactory = provider.GetRequiredService<ISingleInstanceLockFactory>();
+        var tempSweeper = provider.GetRequiredService<ITempSpillDirectorySweeper>();
+        var ringBuffer = provider.GetRequiredService<ILogRingBuffer>();
+        var levelController = provider.GetRequiredService<ILoggingLevelController>();
+        var healthMonitor = provider.GetRequiredService<ILogSinkHealthMonitor>();
+        var loggingHost = provider.GetRequiredService<DiagnosticLoggingHost>();
+        var discovery = provider.GetRequiredService<IGameDiscoveryService>();
+        var envDetector = provider.GetRequiredService<IRuntimeEnvironmentDetector>();
         var mainViewModel = provider.GetRequiredService<MainWindowViewModel>();
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);
@@ -28,6 +66,17 @@ public sealed class CompositionRootTests
 
         engine.ShouldNotBeNull();
         shellService.ShouldNotBeNull();
+        paths.ShouldBeSameAs(_appPaths);
+        settings.ShouldBeSameAs(provider.GetRequiredService<ISettingsService>());
+        lockFactory.ShouldBeSameAs(provider.GetRequiredService<ISingleInstanceLockFactory>());
+        tempSweeper.ShouldBeSameAs(provider.GetRequiredService<ITempSpillDirectorySweeper>());
+        ringBuffer.ShouldBeSameAs(provider.GetRequiredService<ILogRingBuffer>());
+        levelController.ShouldBeSameAs(provider.GetRequiredService<ILoggingLevelController>());
+        healthMonitor.ShouldBeSameAs(provider.GetRequiredService<ILogSinkHealthMonitor>());
+        loggingHost.ShouldBeSameAs(provider.GetRequiredService<DiagnosticLoggingHost>());
+        discovery.ShouldBeSameAs(provider.GetRequiredService<IGameDiscoveryService>());
+        envDetector.ShouldBeSameAs(provider.GetRequiredService<IRuntimeEnvironmentDetector>());
+
         mainViewModel.SupportedGames.Select(static d => d.Game)
             .ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);
         mainViewModel.SelectedGame.ShouldNotBeNull();
@@ -36,7 +85,7 @@ public sealed class CompositionRootTests
     [AvaloniaFact]
     public void MainWindow_OpensInHeadlessAvaloniaWithCompiledBindings()
     {
-        using var provider = ServiceCompositionRoot.BuildServiceProvider();
+        using var provider = ServiceCompositionRoot.BuildServiceProvider(_appPaths);
         var viewModel = provider.GetRequiredService<MainWindowViewModel>();
 
         var window = new MainWindow

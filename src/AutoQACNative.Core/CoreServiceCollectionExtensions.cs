@@ -1,8 +1,12 @@
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Adapters;
+using AutoQACNative.Core.Discovery;
 using AutoQACNative.Core.Domain;
 using AutoQACNative.Core.Engine;
+using AutoQACNative.Core.Logging;
 using AutoQACNative.Core.Registry;
+using AutoQACNative.Core.Runtime;
+using AutoQACNative.Core.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -20,6 +24,19 @@ public static class CoreServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddSingleton(options ?? new CleaningEngineOptions());
+        services.TryAddSingleton(LaunchOptions.Empty);
+        services.TryAddSingleton<IAppPaths>(_ => AppPathsResolver.Resolve());
+        services.TryAddSingleton<ISingleInstanceLockFactory, SingleInstanceLockFactory>();
+        services.TryAddSingleton<IProcessLivenessProbe>(SystemProcessLivenessProbe.Instance);
+        services.TryAddSingleton<ITempSpillDirectorySweeper, TempSpillDirectorySweeper>();
+        services.TryAddSingleton<ISettingsService, JsonSettingsService>();
+        services.TryAddSingleton<ILogRingBuffer, LogRingBuffer>();
+        services.TryAddSingleton<ILogSinkHealthMonitor, LogSinkHealthMonitor>();
+        services.TryAddSingleton<IGameRegistryReader>(WindowsGameRegistryReader.Instance);
+        services.TryAddSingleton<IUsvfsModuleProbe>(WindowsUsvfsModuleProbe.Instance);
+        services.TryAddSingleton<IRuntimeEnvironmentDetector, RuntimeEnvironmentDetector>();
+        services.TryAddSingleton<IGameDiscoveryService, GameDiscoveryService>();
+
         services.TryAddSingleton<IGameRegistry, GameRegistry>();
         services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();
         services.TryAddSingleton<ICleaningEngine, CleaningEngine>();

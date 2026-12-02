@@ -1,4 +1,5 @@
 using AutoQACNative.Core.Abstractions;
+using AutoQACNative.Core.Runtime;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AutoQACNative.App.ViewModels;
@@ -16,11 +17,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private ITargetGameDescriptor? _selectedGame;
 
-    public MainWindowViewModel(IGameRegistry gameRegistry)
+    public MainWindowViewModel(
+        IGameRegistry gameRegistry,
+        ISettingsService settingsService,
+        LaunchOptions launchOptions)
     {
         ArgumentNullException.ThrowIfNull(gameRegistry);
+        ArgumentNullException.ThrowIfNull(settingsService);
+        ArgumentNullException.ThrowIfNull(launchOptions);
 
         SupportedGames = gameRegistry.Descriptors;
-        _selectedGame = SupportedGames.Count > 0 ? SupportedGames[0] : null;
+
+        var preferredGame = launchOptions.InitialGameOverride ?? settingsService.Current.LastSelectedGame;
+        _selectedGame = gameRegistry.TryGetDescriptor(preferredGame, out var descriptor)
+            ? descriptor
+            : (SupportedGames.Count > 0 ? SupportedGames[0] : null);
     }
 }
