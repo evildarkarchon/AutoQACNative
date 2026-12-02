@@ -14,6 +14,7 @@ public sealed record PluginCleaningResult
     public int PassesExecuted { get; init; }
     public uint? PreCleanCrc32 { get; init; }
     public uint? PostCleanCrc32 { get; init; }
+    public bool OverwroteExistingOutput { get; init; }
     public LootCleaningStatus LootStatus { get; init; } = LootCleaningStatus.Unknown;
     public LootCleaningComparison? LootComparison { get; init; }
     public string? SkipReason { get; init; }

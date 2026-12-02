@@ -65,6 +65,11 @@ public sealed class CompositionRootTests : IDisposable
         var lootYamlParser = provider.GetRequiredService<ILootYamlParser>();
         var crcHasher = provider.GetRequiredService<IPluginCrc32Hasher>();
         var lootMetadataService = provider.GetRequiredService<ILootMetadataService>();
+        var diskSpaceProbe = provider.GetRequiredService<IDiskSpaceProbe>();
+        var atomicFileMover = provider.GetRequiredService<IAtomicFileMover>();
+        var backupService = provider.GetRequiredService<IBackupService>();
+        var pluginCommitService = provider.GetRequiredService<IPluginCommitService>();
+        var alternateOutputService = provider.GetRequiredService<IAlternateOutputService>();
         var mainViewModel = provider.GetRequiredService<MainWindowViewModel>();
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);
@@ -90,6 +95,11 @@ public sealed class CompositionRootTests : IDisposable
         lootYamlParser.ShouldBeSameAs(provider.GetRequiredService<ILootYamlParser>());
         crcHasher.ShouldBeSameAs(provider.GetRequiredService<IPluginCrc32Hasher>());
         lootMetadataService.ShouldBeSameAs(provider.GetRequiredService<ILootMetadataService>());
+        diskSpaceProbe.ShouldBeSameAs(provider.GetRequiredService<IDiskSpaceProbe>());
+        atomicFileMover.ShouldBeSameAs(provider.GetRequiredService<IAtomicFileMover>());
+        backupService.ShouldBeSameAs(provider.GetRequiredService<IBackupService>());
+        pluginCommitService.ShouldBeSameAs(provider.GetRequiredService<IPluginCommitService>());
+        alternateOutputService.ShouldBeSameAs(provider.GetRequiredService<IAlternateOutputService>());
 
         mainViewModel.SupportedGames.Select(static d => d.Game)
             .ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);

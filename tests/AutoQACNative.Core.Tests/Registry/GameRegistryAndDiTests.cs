@@ -37,6 +37,11 @@ public sealed class GameRegistryAndDiTests
         var lootYamlParser = provider.GetRequiredService<ILootYamlParser>();
         var crcHasher = provider.GetRequiredService<IPluginCrc32Hasher>();
         var lootMetadataService = provider.GetRequiredService<ILootMetadataService>();
+        var diskSpaceProbe = provider.GetRequiredService<IDiskSpaceProbe>();
+        var atomicFileMover = provider.GetRequiredService<IAtomicFileMover>();
+        var backupService = provider.GetRequiredService<IBackupService>();
+        var pluginCommitService = provider.GetRequiredService<IPluginCommitService>();
+        var alternateOutputService = provider.GetRequiredService<IAlternateOutputService>();
 
         registry.ShouldBeSameAs(provider.GetRequiredService<IGameRegistry>());
         adapterRegistry.ShouldBeSameAs(provider.GetRequiredService<IGameAdapterRegistry>());
@@ -48,6 +53,11 @@ public sealed class GameRegistryAndDiTests
         lootYamlParser.ShouldBeSameAs(provider.GetRequiredService<ILootYamlParser>());
         crcHasher.ShouldBeSameAs(provider.GetRequiredService<IPluginCrc32Hasher>());
         lootMetadataService.ShouldBeSameAs(provider.GetRequiredService<ILootMetadataService>());
+        diskSpaceProbe.ShouldBeSameAs(provider.GetRequiredService<IDiskSpaceProbe>());
+        atomicFileMover.ShouldBeSameAs(provider.GetRequiredService<IAtomicFileMover>());
+        backupService.ShouldBeSameAs(provider.GetRequiredService<IBackupService>());
+        pluginCommitService.ShouldBeSameAs(provider.GetRequiredService<IPluginCommitService>());
+        alternateOutputService.ShouldBeSameAs(provider.GetRequiredService<IAlternateOutputService>());
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE]);
         registry.IsSupported(TargetGame.SkyrimSE).ShouldBeTrue();

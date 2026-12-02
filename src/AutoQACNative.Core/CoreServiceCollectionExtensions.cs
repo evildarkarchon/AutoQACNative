@@ -10,6 +10,7 @@ using AutoQACNative.Core.Registry;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
 using AutoQACNative.Core.SkipList;
+using AutoQACNative.Core.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -48,6 +49,11 @@ public static class CoreServiceCollectionExtensions
         services.TryAddSingleton<ILootMasterlistHttpClient, HttpClientLootMasterlistClient>();
         services.TryAddSingleton<ILootExternalPathsProvider>(LootExternalPathsProvider.Instance);
         services.TryAddSingleton<ILootMetadataService, LootMetadataService>();
+        services.TryAddSingleton<IDiskSpaceProbe>(SystemDiskSpaceProbe.Instance);
+        services.TryAddSingleton<IAtomicFileMover>(SystemAtomicFileMover.Instance);
+        services.TryAddSingleton<IBackupService, BackupService>();
+        services.TryAddSingleton<IPluginCommitService, PluginCommitService>();
+        services.TryAddSingleton<IAlternateOutputService, AlternateOutputService>();
 
         services.TryAddSingleton<IGameRegistry, GameRegistry>();
         services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();
