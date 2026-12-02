@@ -58,6 +58,9 @@ public sealed class CompositionRootTests : IDisposable
         var loggingHost = provider.GetRequiredService<DiagnosticLoggingHost>();
         var discovery = provider.GetRequiredService<IGameDiscoveryService>();
         var envDetector = provider.GetRequiredService<IRuntimeEnvironmentDetector>();
+        var headerInspector = provider.GetRequiredService<IPluginHeaderInspector>();
+        var loadOrderResolver = provider.GetRequiredService<ILoadOrderResolver>();
+        var queueSorter = provider.GetRequiredService<ICleaningQueueSorter>();
         var mainViewModel = provider.GetRequiredService<MainWindowViewModel>();
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);
@@ -76,6 +79,9 @@ public sealed class CompositionRootTests : IDisposable
         loggingHost.ShouldBeSameAs(provider.GetRequiredService<DiagnosticLoggingHost>());
         discovery.ShouldBeSameAs(provider.GetRequiredService<IGameDiscoveryService>());
         envDetector.ShouldBeSameAs(provider.GetRequiredService<IRuntimeEnvironmentDetector>());
+        headerInspector.ShouldBeSameAs(provider.GetRequiredService<IPluginHeaderInspector>());
+        loadOrderResolver.ShouldBeSameAs(provider.GetRequiredService<ILoadOrderResolver>());
+        queueSorter.ShouldBeSameAs(provider.GetRequiredService<ICleaningQueueSorter>());
 
         mainViewModel.SupportedGames.Select(static d => d.Game)
             .ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);

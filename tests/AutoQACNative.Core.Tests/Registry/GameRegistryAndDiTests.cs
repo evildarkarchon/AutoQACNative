@@ -30,10 +30,16 @@ public sealed class GameRegistryAndDiTests
         var registry = provider.GetRequiredService<IGameRegistry>();
         var adapterRegistry = provider.GetRequiredService<IGameAdapterRegistry>();
         var engine = provider.GetRequiredService<ICleaningEngine>();
+        var headerInspector = provider.GetRequiredService<IPluginHeaderInspector>();
+        var loadOrderResolver = provider.GetRequiredService<ILoadOrderResolver>();
+        var queueSorter = provider.GetRequiredService<ICleaningQueueSorter>();
 
         registry.ShouldBeSameAs(provider.GetRequiredService<IGameRegistry>());
         adapterRegistry.ShouldBeSameAs(provider.GetRequiredService<IGameAdapterRegistry>());
         engine.ShouldBeSameAs(provider.GetRequiredService<ICleaningEngine>());
+        headerInspector.ShouldBeSameAs(provider.GetRequiredService<IPluginHeaderInspector>());
+        loadOrderResolver.ShouldBeSameAs(provider.GetRequiredService<ILoadOrderResolver>());
+        queueSorter.ShouldBeSameAs(provider.GetRequiredService<ICleaningQueueSorter>());
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE]);
         registry.IsSupported(TargetGame.SkyrimSE).ShouldBeTrue();

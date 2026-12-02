@@ -3,6 +3,7 @@ using AutoQACNative.Core.Adapters;
 using AutoQACNative.Core.Discovery;
 using AutoQACNative.Core.Domain;
 using AutoQACNative.Core.Engine;
+using AutoQACNative.Core.LoadOrder;
 using AutoQACNative.Core.Logging;
 using AutoQACNative.Core.Registry;
 using AutoQACNative.Core.Runtime;
@@ -36,6 +37,9 @@ public static class CoreServiceCollectionExtensions
         services.TryAddSingleton<IUsvfsModuleProbe>(WindowsUsvfsModuleProbe.Instance);
         services.TryAddSingleton<IRuntimeEnvironmentDetector, RuntimeEnvironmentDetector>();
         services.TryAddSingleton<IGameDiscoveryService, GameDiscoveryService>();
+        services.TryAddSingleton<IPluginHeaderInspector, Tes4HeaderInspector>();
+        services.TryAddSingleton<ILoadOrderResolver, LoadOrderResolver>();
+        services.TryAddSingleton<ICleaningQueueSorter, CleaningQueueSorter>();
 
         services.TryAddSingleton<IGameRegistry, GameRegistry>();
         services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();
