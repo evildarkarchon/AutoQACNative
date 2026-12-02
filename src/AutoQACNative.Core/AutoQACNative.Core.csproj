@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Mutagen.Bethesda.Core" />
+    <PackageReference Include="System.IO.Hashing" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+</Project>

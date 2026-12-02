@@ -1,0 +1,22 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="GLOSSARY.md" />
+    <File Path="LICENSE" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/AutoQACNative.Core/AutoQACNative.Core.csproj" />
+    <Project Path="src/AutoQACNative.Games.Skyrim/AutoQACNative.Games.Skyrim.csproj" />
+    <Project Path="src/AutoQACNative.Games.Fallout4/AutoQACNative.Games.Fallout4.csproj" />
+    <Project Path="src/AutoQACNative.App/AutoQACNative.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AutoQACNative.Core.Tests/AutoQACNative.Core.Tests.csproj" />
+    <Project Path="tests/AutoQACNative.Games.Skyrim.Tests/AutoQACNative.Games.Skyrim.Tests.csproj" />
+    <Project Path="tests/AutoQACNative.Games.Fallout4.Tests/AutoQACNative.Games.Fallout4.Tests.csproj" />
+    <Project Path="tests/AutoQACNative.App.Tests/AutoQACNative.App.Tests.csproj" />
+    <Project Path="tests/AutoQACNative.Parity.Tests/AutoQACNative.Parity.Tests.csproj" />
+  </Folder>
+</Solution>
