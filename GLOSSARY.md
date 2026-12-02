@@ -71,3 +71,7 @@ _Avoid_: Snapshot, archive copy
 **Alternate Output Directory**:
 An optional user-selected directory outside `Data/` where cleaned **Plugins** (or a mod-manager archive of them) are written instead of modifying `Data/` in place.
 _Avoid_: Export folder, staging path, target directory
+
+**Diagnostic Bundle**:
+A shareable troubleshooting archive containing redacted application logs, configuration, environment metadata, and the latest **Cleaning Report**, always excluding **Plugin** binaries and **Backups**.
+_Avoid_: Support zip, log dump, crash archive
