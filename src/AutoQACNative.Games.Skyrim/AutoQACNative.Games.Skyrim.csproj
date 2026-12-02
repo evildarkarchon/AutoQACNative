@@ -6,4 +6,11 @@
   <ItemGroup>
     <PackageReference Include="Mutagen.Bethesda.Skyrim" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\assets\loot\v0.29\skyrimse\masterlist.yaml"
+             Link="assets\loot\v0.29\skyrimse\masterlist.yaml"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

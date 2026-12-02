@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "masterlistBranch": "v0.29",
+  "license": "CC0-1.0",
+  "snapshots": [
+    {
+      "repository": "loot/skyrimse",
+      "repositoryName": "skyrimse",
+      "branch": "v0.29",
+      "commitSha": "8374f45853188f9fcb2e45c5059ac93386ec5466",
+      "commitDateUtc": "2026-11-13T01:56:58Z",
+      "fetchedAtUtc": "2026-12-02T19:55:30Z",
+      "relativePath": "assets/loot/v0.29/skyrimse/masterlist.yaml",
+      "sha256": "567e3cc3aff2d596b37f67dbdac61f10031821f0fdd303f4cd38622d76cefbe2",
+      "license": "CC0-1.0"
+    },
+    {
+      "repository": "loot/fallout4",
+      "repositoryName": "fallout4",
+      "branch": "v0.29",
+      "commitSha": "4c7858a84bc65b34904b53c5e6252d3f6f9b1247",
+      "commitDateUtc": "2026-11-01T11:31:15Z",
+      "fetchedAtUtc": "2026-12-02T19:55:30Z",
+      "relativePath": "assets/loot/v0.29/fallout4/masterlist.yaml",
+      "sha256": "1173d1e8b427466a40759fc8f45a1e32e257cfe65d08b75263ebb84e8c0cf98e",
+      "license": "CC0-1.0"
+    }
+  ]
+}

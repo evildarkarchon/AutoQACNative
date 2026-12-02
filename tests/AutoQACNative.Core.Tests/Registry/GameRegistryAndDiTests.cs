@@ -33,6 +33,10 @@ public sealed class GameRegistryAndDiTests
         var headerInspector = provider.GetRequiredService<IPluginHeaderInspector>();
         var loadOrderResolver = provider.GetRequiredService<ILoadOrderResolver>();
         var queueSorter = provider.GetRequiredService<ICleaningQueueSorter>();
+        var skipListService = provider.GetRequiredService<ISkipListService>();
+        var lootYamlParser = provider.GetRequiredService<ILootYamlParser>();
+        var crcHasher = provider.GetRequiredService<IPluginCrc32Hasher>();
+        var lootMetadataService = provider.GetRequiredService<ILootMetadataService>();
 
         registry.ShouldBeSameAs(provider.GetRequiredService<IGameRegistry>());
         adapterRegistry.ShouldBeSameAs(provider.GetRequiredService<IGameAdapterRegistry>());
@@ -40,6 +44,10 @@ public sealed class GameRegistryAndDiTests
         headerInspector.ShouldBeSameAs(provider.GetRequiredService<IPluginHeaderInspector>());
         loadOrderResolver.ShouldBeSameAs(provider.GetRequiredService<ILoadOrderResolver>());
         queueSorter.ShouldBeSameAs(provider.GetRequiredService<ICleaningQueueSorter>());
+        skipListService.ShouldBeSameAs(provider.GetRequiredService<ISkipListService>());
+        lootYamlParser.ShouldBeSameAs(provider.GetRequiredService<ILootYamlParser>());
+        crcHasher.ShouldBeSameAs(provider.GetRequiredService<IPluginCrc32Hasher>());
+        lootMetadataService.ShouldBeSameAs(provider.GetRequiredService<ILootMetadataService>());
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE]);
         registry.IsSupported(TargetGame.SkyrimSE).ShouldBeTrue();

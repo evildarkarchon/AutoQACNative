@@ -63,6 +63,9 @@ public sealed class Fallout4TargetGameDescriptor : ITargetGameDescriptor
     public IReadOnlyList<PluginKey> OfficialImplicitMasters => OfficialMasters;
     public string CreationClubFileName => "Fallout4.ccc";
     public IReadOnlyList<PluginKey> BundledSkipListPlugins => OfficialDlcs;
+    public string BundledSkipListRationale =>
+        "Fallout 4 official DLCs are default-skipped because cleaning them is generally not recommended across 1.10.163 and 1.11.221 installations. "
+        + "You can explicitly allow this Plugin if you intend to clean it.";
     public LootGameCoordinates LootCoordinates => Loot;
     public OnamPolicy OnamPolicy => OnamPolicy.Always;
     public bool SupportsOrphanedQuestChildrenGroups => true;

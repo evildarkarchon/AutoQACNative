@@ -5,9 +5,11 @@ using AutoQACNative.Core.Domain;
 using AutoQACNative.Core.Engine;
 using AutoQACNative.Core.LoadOrder;
 using AutoQACNative.Core.Logging;
+using AutoQACNative.Core.Loot;
 using AutoQACNative.Core.Registry;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
+using AutoQACNative.Core.SkipList;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -40,6 +42,12 @@ public static class CoreServiceCollectionExtensions
         services.TryAddSingleton<IPluginHeaderInspector, Tes4HeaderInspector>();
         services.TryAddSingleton<ILoadOrderResolver, LoadOrderResolver>();
         services.TryAddSingleton<ICleaningQueueSorter, CleaningQueueSorter>();
+        services.TryAddSingleton<ISkipListService, SkipListService>();
+        services.TryAddSingleton<ILootYamlParser, LootYamlParser>();
+        services.TryAddSingleton<IPluginCrc32Hasher, PluginCrc32Hasher>();
+        services.TryAddSingleton<ILootMasterlistHttpClient, HttpClientLootMasterlistClient>();
+        services.TryAddSingleton<ILootExternalPathsProvider>(LootExternalPathsProvider.Instance);
+        services.TryAddSingleton<ILootMetadataService, LootMetadataService>();
 
         services.TryAddSingleton<IGameRegistry, GameRegistry>();
         services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();

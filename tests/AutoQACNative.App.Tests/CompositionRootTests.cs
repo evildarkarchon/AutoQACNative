@@ -61,6 +61,10 @@ public sealed class CompositionRootTests : IDisposable
         var headerInspector = provider.GetRequiredService<IPluginHeaderInspector>();
         var loadOrderResolver = provider.GetRequiredService<ILoadOrderResolver>();
         var queueSorter = provider.GetRequiredService<ICleaningQueueSorter>();
+        var skipListService = provider.GetRequiredService<ISkipListService>();
+        var lootYamlParser = provider.GetRequiredService<ILootYamlParser>();
+        var crcHasher = provider.GetRequiredService<IPluginCrc32Hasher>();
+        var lootMetadataService = provider.GetRequiredService<ILootMetadataService>();
         var mainViewModel = provider.GetRequiredService<MainWindowViewModel>();
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);
@@ -82,6 +86,10 @@ public sealed class CompositionRootTests : IDisposable
         headerInspector.ShouldBeSameAs(provider.GetRequiredService<IPluginHeaderInspector>());
         loadOrderResolver.ShouldBeSameAs(provider.GetRequiredService<ILoadOrderResolver>());
         queueSorter.ShouldBeSameAs(provider.GetRequiredService<ICleaningQueueSorter>());
+        skipListService.ShouldBeSameAs(provider.GetRequiredService<ISkipListService>());
+        lootYamlParser.ShouldBeSameAs(provider.GetRequiredService<ILootYamlParser>());
+        crcHasher.ShouldBeSameAs(provider.GetRequiredService<IPluginCrc32Hasher>());
+        lootMetadataService.ShouldBeSameAs(provider.GetRequiredService<ILootMetadataService>());
 
         mainViewModel.SupportedGames.Select(static d => d.Game)
             .ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);

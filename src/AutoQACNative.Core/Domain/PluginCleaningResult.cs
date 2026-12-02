@@ -15,6 +15,7 @@ public sealed record PluginCleaningResult
     public uint? PreCleanCrc32 { get; init; }
     public uint? PostCleanCrc32 { get; init; }
     public LootCleaningStatus LootStatus { get; init; } = LootCleaningStatus.Unknown;
+    public LootCleaningComparison? LootComparison { get; init; }
     public string? SkipReason { get; init; }
     public string? ErrorMessage { get; init; }
     public TimeSpan Duration { get; init; }

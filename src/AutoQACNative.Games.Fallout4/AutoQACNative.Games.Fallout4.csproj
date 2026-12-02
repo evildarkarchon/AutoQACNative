@@ -6,4 +6,11 @@
   <ItemGroup>
     <PackageReference Include="Mutagen.Bethesda.Fallout4" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\assets\loot\v0.29\fallout4\masterlist.yaml"
+             Link="assets\loot\v0.29\fallout4\masterlist.yaml"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -6,4 +6,11 @@
     <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\assets\loot\v0.29\snapshots.json"
+             Link="assets\loot\v0.29\snapshots.json"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

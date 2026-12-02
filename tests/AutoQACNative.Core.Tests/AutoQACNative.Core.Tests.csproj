@@ -14,4 +14,13 @@
     <PackageReference Include="Shouldly" />
     <PackageReference Include="xunit.v3.mtp-v2" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\assets\loot\v0.29\skyrimse\masterlist.yaml"
+             Link="assets\loot\v0.29\skyrimse\masterlist.yaml"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\loot\v0.29\fallout4\masterlist.yaml"
+             Link="assets\loot\v0.29\fallout4\masterlist.yaml"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

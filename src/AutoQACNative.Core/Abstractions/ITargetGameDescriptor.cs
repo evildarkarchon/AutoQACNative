@@ -14,6 +14,7 @@ public interface ITargetGameDescriptor
     IReadOnlyList<PluginKey> OfficialImplicitMasters { get; }
     string CreationClubFileName { get; }
     IReadOnlyList<PluginKey> BundledSkipListPlugins { get; }
+    string? BundledSkipListRationale => null;
     LootGameCoordinates LootCoordinates { get; }
     OnamPolicy OnamPolicy { get; }
     bool SupportsOrphanedQuestChildrenGroups { get; }
