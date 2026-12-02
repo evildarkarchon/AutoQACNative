@@ -1,0 +1,15 @@
+# Parse LOOT `v0.29` YAML Directly in Pure C# Instead of Wrapping `libloot`
+
+AutoQACNative parses LOOT `v0.29` `masterlist.yaml` and `userlist.yaml` files directly in pure C# using `YamlDotNet` (`MergingParser`) and computes checksums with `System.IO.Hashing.Crc32` (`GetCurrentHashAsUInt32()`), rather than integrating upstream `libloot` or `loot-condition-interpreter`. In v1, AutoQACNative uses each masterlist's embedded English `prelude:` block and limits LOOT integration to `dirty`/`clean` metadata and `dirty.detail` cleaning messages, omitting general `msg:` notices and LOOT's condition evaluator.
+
+## Considered Options
+
+- **Custom Rust `cdylib` C-FFI wrapper around `libloot` (or sidecar CLI)**: Gives full LOOT fidelity including condition evaluation and general `msg:` entries, but rejected because upstream `loot/libloot` (`v0.28+`, rewritten in Rust) exports only a C++17 `cxx` class API with no public C ABI and no maintained .NET bindings (`loot/loot-api-c` was archived in 2018). Adopting it would require building and maintaining a custom Rust/C++ native shim, shipping x64 native binaries + MSVC runtime dependencies, and pulling `GPL-3.0-or-later` copyleft (`libloot`) — or transitive `GPL-3.0` (`Ortham/esplugin`) via `loot-condition-interpreter` — into the LOOT metadata layer.
+- **Direct pure-C# YAML parsing (`YamlDotNet` + `System.IO.Hashing.Crc32`)**: Chosen. Official LOOT masterlists (`loot/skyrimse`, `loot/fallout4`) are dedicated to the public domain (`CC0-1.0`), both libraries are MIT-licensed and fully managed (Native AOT-compatible), and empirical analysis of live `v0.29` masterlists shows 100% of `dirty` entries rely on YAML 1.1 merge keys (`<<: *quickClean` / `*reqManualFix`, supported natively by `YamlDotNet`'s `MergingParser`) while 0% of `dirty`/`clean` entries use `condition:`.
+
+## Consequences
+
+- **Zero native toolchain or FFI maintenance**: LOOT metadata loading stays 100% managed C# with plain HTTPS `ETag` caching against `raw.githubusercontent.com/loot/<repo>/v0.29/masterlist.yaml` and clean cross-platform support.
+- **Focused cleaning-only LOOT scope in v1**: General compatibility `msg:` notices (including conditional messages such as `Dawnguard.esm`'s post-QAC wild-edits note) are omitted in v1; `dirty.detail`, `util`, `itm`/`udr`/`nav`, and `*reqManualFix` / `nav > 0` flags cover **Quick Auto Clean (QAC)** guidance.
+- **Conservative handling of future conditional `dirty`/`clean` entries**: Because LOOT metadata syntax `v0.29` added an optional `condition:` key on `dirty`/`clean` structs, AutoQACNative ignores any conditional `dirty`/`clean` entry with a diagnostic log (rather than evaluating it as `true`) until a pure-C# condition evaluator is added if masterlists begin using it.
+- **Self-owned Skip List required**: Neither `libloot` nor the YAML masterlists provide structured "Do Not Clean" fields for Skyrim SE/AE or Fallout 4 (those appear only as YAML comments), so AutoQACNative owns its own **Hard-Blocked Master** protections and clean-slate JSON **Skip List**.

@@ -1,0 +1,16 @@
+# Encapsulate Mutagen Behind Per-Game Adapter Projects and a Domain-Native Engine Boundary
+
+AutoQACNative splits its solution into a game-agnostic `AutoQACNative.Core` library (referencing only `Mutagen.Bethesda.Core`), separate per-game adapter projects (`AutoQACNative.Games.Skyrim` referencing `Mutagen.Bethesda.Skyrim` and `AutoQACNative.Games.Fallout4` referencing `Mutagen.Bethesda.Fallout4`), and an Avalonia desktop shell (`AutoQACNative.App`). The public consumer API of `AutoQACNative.Core` exposes AutoQACNative's own lightweight domain types (`TargetGame`, `PluginKey`, `RecordIdentity`, `CleaningQueueRequest`, `CleaningRunReport`), encapsulating Mutagen types (`ModKey`, `FormKey`, `GameRelease`, overlays) behind an adapter SPI namespace (`AutoQACNative.Core.Adapters`).
+
+## Considered Options
+
+- **Monolithic engine referencing the `Mutagen.Bethesda` umbrella package and exposing Mutagen types to the UI**: Fewest projects and no boundary type mapping, but rejected because the `Mutagen.Bethesda` umbrella pulls every Mutagen game assembly (Oblivion, Fallout 3/NV, Starfield, etc.) into every consumer, leaks Mutagen's `GameRelease` split (`SkyrimSE` vs. `SkyrimSEGog`) into UI/settings/backup contracts that treat each **Target Game** as a unified identity, and couples Avalonia ViewModels and UI tests directly to Mutagen's runtime types.
+- **Extra `AutoQACNative.Abstractions` project with zero Mutagen dependencies**: Provides compiler-enforced isolation from `Mutagen.Bethesda.Core` in the UI project, but rejected as unnecessary `.csproj` ceremony because `AutoQACNative.App`'s composition root must reference the game adapter projects at startup anyway and an automated architecture test enforces the same UI decoupling boundary.
+- **Granular per-game adapter projects + Mutagen-encapsulated public engine API**: Chosen. Consumers link only `AutoQACNative.Core` plus the game adapter packages they need, `AutoQACNative.App` remains cleanly decoupled from Mutagen outside its DI composition root, and `TargetGame` maps cleanly across Steam/GOG/manual installations.
+
+## Consequences
+
+- **Lean, extensible multi-game footprint**: Adding a future Mutagen-supported game (e.g., Oblivion, Fallout 3/NV, Starfield) adds one new `AutoQACNative.Games.<Game>` project implementing `ITargetGameDescriptor` and `IGameCleaningAdapter` plus one DI registration call (`AddAutoQAC<Game>()`), without bloating existing consumers.
+- **Unified `TargetGame` identity across store editions**: `SkyrimSE` (Steam) and `SkyrimSEGog` (GOG) share one canonical **Target Game** key in `settings.json`, `skiplist.json`, `backups\<TargetGame>\`, and LOOT lookups while installation discovery resolves store-specific `Data/` and `Plugins.txt` paths.
+- **Test-enforced UI decoupling**: Because `AutoQACNative.App` transitively references `Mutagen.Bethesda.Core` through `Core` and the game adapters, an architecture unit test guards against `Mutagen.*` or `AutoQACNative.Core.Adapters` imports leaking into Views or ViewModels.
+- **CoreCLR JIT deployment baseline**: Because `Mutagen.Bethesda.*` depends on Loqui reflection and internal accessors, the engine and desktop app explicitly target standard CoreCLR JIT (`PublishAot=false`, `PublishTrimmed=false`).
