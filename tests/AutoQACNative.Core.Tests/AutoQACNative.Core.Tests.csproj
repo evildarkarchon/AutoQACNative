@@ -6,6 +6,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AutoQACNative.Core\AutoQACNative.Core.csproj" />
+    <ProjectReference Include="..\..\src\AutoQACNative.Games.Skyrim\AutoQACNative.Games.Skyrim.csproj" />
+    <ProjectReference Include="..\..\src\AutoQACNative.Games.Fallout4\AutoQACNative.Games.Fallout4.csproj" />
   </ItemGroup>
 
   <ItemGroup>

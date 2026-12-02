@@ -42,6 +42,11 @@ public sealed class GameRegistryAndDiTests
         var backupService = provider.GetRequiredService<IBackupService>();
         var pluginCommitService = provider.GetRequiredService<IPluginCommitService>();
         var alternateOutputService = provider.GetRequiredService<IAlternateOutputService>();
+        var binaryRangePatcher = provider.GetRequiredService<IBinaryRangePatcher>();
+        var spillStreamFactory = provider.GetRequiredService<ISpillFileStreamFactory>();
+        var spillBufferManagerFactory = provider.GetRequiredService<ISpillBufferManagerFactory>();
+        var frameScanner = provider.GetRequiredService<IPluginFrameScanner>();
+        var surgicalPatcher = provider.GetRequiredService<ISurgicalPluginPatcher>();
 
         registry.ShouldBeSameAs(provider.GetRequiredService<IGameRegistry>());
         adapterRegistry.ShouldBeSameAs(provider.GetRequiredService<IGameAdapterRegistry>());
@@ -58,6 +63,11 @@ public sealed class GameRegistryAndDiTests
         backupService.ShouldBeSameAs(provider.GetRequiredService<IBackupService>());
         pluginCommitService.ShouldBeSameAs(provider.GetRequiredService<IPluginCommitService>());
         alternateOutputService.ShouldBeSameAs(provider.GetRequiredService<IAlternateOutputService>());
+        binaryRangePatcher.ShouldBeSameAs(provider.GetRequiredService<IBinaryRangePatcher>());
+        spillStreamFactory.ShouldBeSameAs(provider.GetRequiredService<ISpillFileStreamFactory>());
+        spillBufferManagerFactory.ShouldBeSameAs(provider.GetRequiredService<ISpillBufferManagerFactory>());
+        frameScanner.ShouldBeSameAs(provider.GetRequiredService<IPluginFrameScanner>());
+        surgicalPatcher.ShouldBeSameAs(provider.GetRequiredService<ISurgicalPluginPatcher>());
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE]);
         registry.IsSupported(TargetGame.SkyrimSE).ShouldBeTrue();

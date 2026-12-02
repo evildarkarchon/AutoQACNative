@@ -70,6 +70,10 @@ public sealed class CompositionRootTests : IDisposable
         var backupService = provider.GetRequiredService<IBackupService>();
         var pluginCommitService = provider.GetRequiredService<IPluginCommitService>();
         var alternateOutputService = provider.GetRequiredService<IAlternateOutputService>();
+        var binaryRangePatcher = provider.GetRequiredService<IBinaryRangePatcher>();
+        var spillBufferManagerFactory = provider.GetRequiredService<ISpillBufferManagerFactory>();
+        var frameScanner = provider.GetRequiredService<IPluginFrameScanner>();
+        var surgicalPatcher = provider.GetRequiredService<ISurgicalPluginPatcher>();
         var mainViewModel = provider.GetRequiredService<MainWindowViewModel>();
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);
@@ -100,6 +104,10 @@ public sealed class CompositionRootTests : IDisposable
         backupService.ShouldBeSameAs(provider.GetRequiredService<IBackupService>());
         pluginCommitService.ShouldBeSameAs(provider.GetRequiredService<IPluginCommitService>());
         alternateOutputService.ShouldBeSameAs(provider.GetRequiredService<IAlternateOutputService>());
+        binaryRangePatcher.ShouldBeSameAs(provider.GetRequiredService<IBinaryRangePatcher>());
+        spillBufferManagerFactory.ShouldBeSameAs(provider.GetRequiredService<ISpillBufferManagerFactory>());
+        frameScanner.ShouldBeSameAs(provider.GetRequiredService<IPluginFrameScanner>());
+        surgicalPatcher.ShouldBeSameAs(provider.GetRequiredService<ISurgicalPluginPatcher>());
 
         mainViewModel.SupportedGames.Select(static d => d.Game)
             .ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);

@@ -17,6 +17,7 @@ public interface ITargetGameDescriptor
     string? BundledSkipListRationale => null;
     LootGameCoordinates LootCoordinates { get; }
     OnamPolicy OnamPolicy { get; }
+    IReadOnlySet<string> OnamEligibleSignatures { get; }
     bool SupportsOrphanedQuestChildrenGroups { get; }
     IReadOnlyList<GameStoreDiscoverySpec> StoreDiscoverySpecs { get; }
 }

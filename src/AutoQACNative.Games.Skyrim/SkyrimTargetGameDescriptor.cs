@@ -48,6 +48,13 @@ public sealed class SkyrimTargetGameDescriptor : ITargetGameDescriptor
         BundledRelativePath: "assets/loot/v0.29/skyrimse/masterlist.yaml",
         LootAppDataFolderName: "Skyrim Special Edition");
 
+    private static readonly IReadOnlySet<string> OnamSignatures = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "NAVM", "LAND", "REFR", "PGRE", "PMIS", "ACHR", "ACRE",
+        "PARW", "PBEA", "PFLA", "PCON", "PBAR", "PHZD",
+        "SCEN", "DLBR", "DIAL", "INFO"
+    };
+
     public TargetGame Game => TargetGame.SkyrimSE;
     public string DisplayName => "Skyrim Special Edition / AE";
     public PluginKey GameMasterPlugin => SkyrimMaster;
@@ -57,6 +64,7 @@ public sealed class SkyrimTargetGameDescriptor : ITargetGameDescriptor
     public IReadOnlyList<PluginKey> BundledSkipListPlugins => Array.Empty<PluginKey>();
     public LootGameCoordinates LootCoordinates => Loot;
     public OnamPolicy OnamPolicy => OnamPolicy.EsmAndEslOnly;
+    public IReadOnlySet<string> OnamEligibleSignatures => OnamSignatures;
     public bool SupportsOrphanedQuestChildrenGroups => false;
     public IReadOnlyList<GameStoreDiscoverySpec> StoreDiscoverySpecs => DiscoverySpecs;
 }

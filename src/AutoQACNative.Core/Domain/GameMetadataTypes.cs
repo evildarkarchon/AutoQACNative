@@ -6,7 +6,8 @@ namespace AutoQACNative.Core.Domain;
 public enum OnamPolicy
 {
     /// <summary>
-    /// Maintain ONAM only for ESM and ESL flagged plugins (Skyrim SE/AE rule).
+    /// Maintain ONAM only for master-tier plugins (.esm, .esl, and ESM-flagged .esp; Skyrim SE/AE xEdit rule).
+    /// Plain .esp and ESL-only .esp without the ESM flag omit ONAM.
     /// </summary>
     EsmAndEslOnly = 0,
 

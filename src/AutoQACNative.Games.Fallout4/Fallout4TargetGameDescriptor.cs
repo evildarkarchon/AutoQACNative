@@ -56,6 +56,13 @@ public sealed class Fallout4TargetGameDescriptor : ITargetGameDescriptor
         BundledRelativePath: "assets/loot/v0.29/fallout4/masterlist.yaml",
         LootAppDataFolderName: "Fallout4");
 
+    private static readonly IReadOnlySet<string> OnamSignatures = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "NAVM", "LAND", "REFR", "PGRE", "PMIS", "ACHR", "ACRE",
+        "PARW", "PBEA", "PFLA", "PCON", "PBAR", "PHZD",
+        "SCEN", "DLBR", "DIAL", "INFO"
+    };
+
     public TargetGame Game => TargetGame.Fallout4;
     public string DisplayName => "Fallout 4";
     public PluginKey GameMasterPlugin => Fallout4Master;
@@ -68,6 +75,7 @@ public sealed class Fallout4TargetGameDescriptor : ITargetGameDescriptor
         + "You can explicitly allow this Plugin if you intend to clean it.";
     public LootGameCoordinates LootCoordinates => Loot;
     public OnamPolicy OnamPolicy => OnamPolicy.Always;
+    public IReadOnlySet<string> OnamEligibleSignatures => OnamSignatures;
     public bool SupportsOrphanedQuestChildrenGroups => true;
     public IReadOnlyList<GameStoreDiscoverySpec> StoreDiscoverySpecs => DiscoverySpecs;
 }

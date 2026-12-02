@@ -6,6 +6,7 @@ using AutoQACNative.Core.Engine;
 using AutoQACNative.Core.LoadOrder;
 using AutoQACNative.Core.Logging;
 using AutoQACNative.Core.Loot;
+using AutoQACNative.Core.Patching;
 using AutoQACNative.Core.Registry;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
@@ -54,6 +55,11 @@ public static class CoreServiceCollectionExtensions
         services.TryAddSingleton<IBackupService, BackupService>();
         services.TryAddSingleton<IPluginCommitService, PluginCommitService>();
         services.TryAddSingleton<IAlternateOutputService, AlternateOutputService>();
+        services.TryAddSingleton<IBinaryRangePatcher, SortedRangePatcher>();
+        services.TryAddSingleton<ISpillFileStreamFactory>(SystemSpillFileStreamFactory.Instance);
+        services.TryAddSingleton<ISpillBufferManagerFactory, SpillBufferManagerFactory>();
+        services.TryAddSingleton<IPluginFrameScanner, RecordLocatorFrameScanner>();
+        services.TryAddSingleton<ISurgicalPluginPatcher, SurgicalPluginPatcher>();
 
         services.TryAddSingleton<IGameRegistry, GameRegistry>();
         services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();
