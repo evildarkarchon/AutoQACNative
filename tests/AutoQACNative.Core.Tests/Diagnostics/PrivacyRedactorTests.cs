@@ -173,27 +173,34 @@ public sealed class PrivacyRedactorTests
     }
 
     [Fact]
-    public void Redact_PreservesSpacedPluginFilenames_WhenMachineNameMatchesInternalWord()
+    public void Redact_PreservesDelimitedSpacedPluginFilenames_WhileRedactingMachineNameInUnquotedProse()
     {
-        var context = CreateContext() with { MachineName = "Skyrim" };
-        var redactor = new PrivacyRedactor(context);
+        var skyrimRedactor = new PrivacyRedactor(CreateContext() with { MachineName = "Skyrim" });
 
         var input = string.Join(
             Environment.NewLine,
             @"""plugin"": ""Unofficial Skyrim Patch.esp""",
             @"- name: 'Unofficial Skyrim Special Edition Patch.esp'",
             @"C:\Users\Alice\Mods\Unofficial Skyrim Patch.esp",
-            @"Cleaned Unofficial Skyrim Patch.esp on host Skyrim",
-            @"Host=Skyrim cleaned 'MyMod.esp' on Skyrim");
+            @"C:\Game\Data\Unofficial Skyrim Patch.esp",
+            @"Cleaned 'Unofficial Skyrim Patch.esp' on host Skyrim",
+            @"Host=Skyrim cleaned MyMod.esp",
+            @"Host Skyrim cleaned 'MyMod.esp' on Skyrim");
 
-        var redacted = redactor.Redact(input);
+        var redacted = skyrimRedactor.Redact(input);
 
         redacted.ShouldBe(string.Join(
             Environment.NewLine,
             @"""plugin"": ""Unofficial Skyrim Patch.esp""",
             @"- name: 'Unofficial Skyrim Special Edition Patch.esp'",
             @"<USERPROFILE>\Mods\Unofficial Skyrim Patch.esp",
-            @"Cleaned Unofficial Skyrim Patch.esp on host <MACHINE>",
-            @"Host=<MACHINE> cleaned 'MyMod.esp' on <MACHINE>"));
+            @"C:\Game\Data\Unofficial Skyrim Patch.esp",
+            @"Cleaned 'Unofficial Skyrim Patch.esp' on host <MACHINE>",
+            @"Host=<MACHINE> cleaned MyMod.esp",
+            @"Host <MACHINE> cleaned 'MyMod.esp' on <MACHINE>"));
+
+        var desktopRedactor = new PrivacyRedactor(CreateContext() with { MachineName = "DESKTOP-XYZ" });
+        desktopRedactor.Redact("Host DESKTOP-XYZ cleaning MyMod.esp")
+            .ShouldBe("Host <MACHINE> cleaning MyMod.esp");
     }
 }

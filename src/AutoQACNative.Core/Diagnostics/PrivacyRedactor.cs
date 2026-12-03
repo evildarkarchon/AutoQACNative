@@ -124,42 +124,73 @@ public sealed class PrivacyRedactor : IPrivacyRedactor
             return true;
         }
 
-        // Handle spaced Plugin filenames (e.g., "Unofficial Skyrim Patch.esp") within the same
-        // structural segment (single spaces allowed; stops at newlines/tabs/double-spaces/delimiters).
-        var cursor = tokenEnd;
-        while (cursor < source.Length)
+        // Only allow space-spanning Plugin filename detection inside explicit filename contexts:
+        // (1) inside matching quotes ("..." or '...'), or
+        // (2) inside the leaf segment immediately following a path separator (\ or /).
+        // Never span spaces across arbitrary unquoted prose.
+        var segmentStart = tokenStart;
+        while (segmentStart > 0 && !IsStructuralDelimiter(source[segmentStart - 1]))
         {
-            var ch = source[cursor];
-            if (IsStructuralDelimiter(ch))
+            segmentStart--;
+        }
+
+        if (segmentStart == 0 || segmentStart >= source.Length || char.IsWhiteSpace(source[segmentStart]))
+        {
+            return false;
+        }
+
+        var leftDelimiter = source[segmentStart - 1];
+        if (leftDelimiter is '"' or '\'')
+        {
+            // Ensure this is an opening quote rather than the closing quote of an earlier string.
+            if (segmentStart >= 2 && IsWordCharacter(source[segmentStart - 2]))
             {
-                break;
+                return false;
             }
 
-            if (ch == ' ')
+            var segmentEnd = tokenEnd;
+            while (segmentEnd < source.Length)
             {
-                if (cursor + 1 < source.Length && source[cursor + 1] == ' ')
+                var ch = source[segmentEnd];
+                if (ch == leftDelimiter)
+                {
+                    var quotedSpan = source.AsSpan(segmentStart, segmentEnd - segmentStart).TrimEnd('.');
+                    return EndsWithPluginExtension(quotedSpan);
+                }
+
+                if (ch is '\r' or '\n' or '\t' or '\\' or '/')
+                {
+                    return false;
+                }
+
+                segmentEnd++;
+            }
+
+            return false;
+        }
+
+        if (leftDelimiter is '\\' or '/')
+        {
+            var segmentEnd = tokenEnd;
+            while (segmentEnd < source.Length && !IsStructuralDelimiter(source[segmentEnd]))
+            {
+                if (source[segmentEnd] == ' ' && segmentEnd + 1 < source.Length && source[segmentEnd + 1] == ' ')
                 {
                     break;
                 }
 
-                cursor++;
-                continue;
+                segmentEnd++;
             }
 
-            var wordStart = cursor;
-            while (cursor < source.Length && !IsPathOrTextDelimiter(source[cursor]))
-            {
-                cursor++;
-            }
-
-            if (EndsWithPluginExtension(source.AsSpan(wordStart, cursor - wordStart).TrimEnd('.')))
-            {
-                return true;
-            }
+            var leafSpan = source.AsSpan(segmentStart, segmentEnd - segmentStart).Trim().TrimEnd('.');
+            return EndsWithPluginExtension(leafSpan);
         }
 
         return false;
     }
+
+    private static bool IsWordCharacter(char ch)
+        => char.IsLetterOrDigit(ch) || ch is '_' or '-' or '.';
 
     private static bool EndsWithPluginExtension(ReadOnlySpan<char> token)
         => token.EndsWith(".esm", StringComparison.OrdinalIgnoreCase)
