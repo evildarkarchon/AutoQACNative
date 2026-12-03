@@ -13,4 +13,8 @@
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AutoQACNative.Games.Fallout4.Tests" />
+  </ItemGroup>
 </Project>

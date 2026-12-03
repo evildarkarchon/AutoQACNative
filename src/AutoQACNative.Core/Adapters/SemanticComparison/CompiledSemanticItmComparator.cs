@@ -211,7 +211,10 @@ public sealed class CompiledSemanticItmComparator : ISemanticItmComparator
         var context = new SemanticEvaluationContext(
             entry.SourceModKey,
             entry.MasterReferences,
-            scopedLinkCache);
+            scopedLinkCache,
+            entry.Record,
+            entry.ValidationSlice,
+            entry.ParentRecord);
 
         return new CompiledObjectSlot(
             Instance: entry.Record,
