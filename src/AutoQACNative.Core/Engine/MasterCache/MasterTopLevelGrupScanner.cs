@@ -246,7 +246,7 @@ public static class MasterTopLevelGrupScanner
                     Offset: position,
                     Length: (int)totalLengthLong,
                     RecordType: sig,
-                    InWorldspace: isWorldspaceTopGrup);
+                    InWorldspace: isWorldspaceTopGrup && sig != WrldType);
 
                 position += totalLengthLong;
             }

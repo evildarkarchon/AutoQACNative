@@ -136,7 +136,12 @@ public sealed class MasterRunCache : IMasterRunCache
     private readonly Dictionary<PluginKey, CachedMasterSlot> _entries = [];
     private readonly Dictionary<PluginKey, int> _pinCounts = [];
     private readonly Dictionary<int, IReadOnlyList<PluginKey>> _activePinsByExecutionIndex = [];
+    private readonly Dictionary<int, ILinkCache> _activeScopedLinkCachesByExecutionIndex = [];
+    private readonly LiveMasterOverlayLinkCache _liveOverlayLinkCache;
     private readonly object _syncLock = new();
+
+    private ILinkCache? _currentLiveScopedLinkCache;
+    private ILinkCache? _openingFallbackLinkCache;
 
     private long _accessSequence;
     private long _estimatedMemoryBytes;
@@ -179,6 +184,7 @@ public sealed class MasterRunCache : IMasterRunCache
         _entryOpener = entryOpener ?? MutagenMasterEntryOpener.Instance;
         _logger = logger ?? NullLogger<MasterRunCache>.Instance;
         _gameCategory = _adapter.DefaultGameRelease.ToCategory();
+        _liveOverlayLinkCache = new LiveMasterOverlayLinkCache(this);
 
         _officialBaseMasters = BuildOfficialBaseMasterSet(adapter, officialBaseMasters);
 
@@ -297,19 +303,43 @@ public sealed class MasterRunCache : IMasterRunCache
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var resolvedPath = _masterPathResolver?.Invoke(masterKey) ?? masterLoEntry.FilePath;
-                ILinkCache? precedingLinkCache = scopeEntries.Count > 0
-                    ? new ScopedMastersLinkCache(_gameCategory, scopeEntries)
-                    : null;
+                ILinkCache? overlayLinkCache = null;
+                if (scopeEntries.Count > 0)
+                {
+                    // Provide a temporary opening fallback ONLY for the synchronous OpenMasterOverlay call,
+                    // while storing the non-retaining _liveOverlayLinkCache on the overlay itself so evicted/invalidated
+                    // Masters are never strongly retained by later cached Masters.
+                    lock (_syncLock)
+                    {
+                        _openingFallbackLinkCache = new ScopedMastersLinkCache(_gameCategory, scopeEntries);
+                    }
 
-                var openedEntry = _entryOpener.OpenMaster(
-                    masterKey,
-                    resolvedPath,
-                    _adapter,
-                    _fileSystem,
-                    _masterFlagsLookup,
-                    precedingLinkCache,
-                    OnEntryMemoryDelta,
-                    cancellationToken);
+                    overlayLinkCache = _liveOverlayLinkCache;
+                }
+
+                MasterCacheEntry openedEntry;
+                try
+                {
+                    openedEntry = _entryOpener.OpenMaster(
+                        masterKey,
+                        resolvedPath,
+                        _adapter,
+                        _fileSystem,
+                        _masterFlagsLookup,
+                        overlayLinkCache,
+                        OnEntryMemoryDelta,
+                        cancellationToken);
+                }
+                finally
+                {
+                    if (overlayLinkCache is not null)
+                    {
+                        lock (_syncLock)
+                        {
+                            _openingFallbackLinkCache = null;
+                        }
+                    }
+                }
 
                 var installed = false;
                 try
@@ -342,6 +372,12 @@ public sealed class MasterRunCache : IMasterRunCache
             }
 
             var scopedLinkCache = new ScopedMastersLinkCache(_gameCategory, scopeEntries);
+            lock (_syncLock)
+            {
+                _activeScopedLinkCachesByExecutionIndex[executionIndex] = scopedLinkCache;
+                _currentLiveScopedLinkCache = scopedLinkCache;
+            }
+
             var scope = new PluginMasterScope(this, executionIndex, scopeEntries, scopedLinkCache);
             openedOk = true;
             return scope;
@@ -409,6 +445,9 @@ public sealed class MasterRunCache : IMasterRunCache
             _entries.Clear();
             _pinCounts.Clear();
             _activePinsByExecutionIndex.Clear();
+            _activeScopedLinkCachesByExecutionIndex.Clear();
+            _currentLiveScopedLinkCache = null;
+            _openingFallbackLinkCache = null;
             _estimatedMemoryBytes = 0;
             _pressureReclaimedBytes = 0;
             _oomFlushes++;
@@ -440,6 +479,9 @@ public sealed class MasterRunCache : IMasterRunCache
             _entries.Clear();
             _pinCounts.Clear();
             _activePinsByExecutionIndex.Clear();
+            _activeScopedLinkCachesByExecutionIndex.Clear();
+            _currentLiveScopedLinkCache = null;
+            _openingFallbackLinkCache = null;
             _estimatedMemoryBytes = 0;
             _pressureReclaimedBytes = 0;
 
@@ -501,6 +543,19 @@ public sealed class MasterRunCache : IMasterRunCache
         }
     }
 
+    internal ILinkCache? GetCurrentLiveScopedLinkCache()
+    {
+        lock (_syncLock)
+        {
+            if (_disposed)
+            {
+                return null;
+            }
+
+            return _openingFallbackLinkCache ?? _currentLiveScopedLinkCache;
+        }
+    }
+
     internal void ReleaseScopePins(int executionIndex, IReadOnlyList<PluginKey> pinnedKeys)
         => ReleaseExecutionPins(executionIndex, pinnedKeys);
 
@@ -508,26 +563,7 @@ public sealed class MasterRunCache : IMasterRunCache
     {
         lock (_syncLock)
         {
-            if (!_activePinsByExecutionIndex.Remove(executionIndex))
-            {
-                return;
-            }
-
-            for (var i = 0; i < pinnedKeys.Count; i++)
-            {
-                var key = pinnedKeys[i];
-                if (_pinCounts.TryGetValue(key, out var count))
-                {
-                    if (count <= 1)
-                    {
-                        _pinCounts.Remove(key);
-                    }
-                    else
-                    {
-                        _pinCounts[key] = count - 1;
-                    }
-                }
-            }
+            ReleaseExecutionPinsLocked(executionIndex, pinnedKeys);
         }
     }
 
@@ -613,6 +649,16 @@ public sealed class MasterRunCache : IMasterRunCache
 
     private void ReleaseExecutionPinsLocked(int executionIndex, IReadOnlyList<PluginKey> pinnedKeys)
     {
+        if (_activeScopedLinkCachesByExecutionIndex.Remove(executionIndex, out var removedLinkCache)
+            && ReferenceEquals(_currentLiveScopedLinkCache, removedLinkCache))
+        {
+            _currentLiveScopedLinkCache = null;
+            foreach (var remaining in _activeScopedLinkCachesByExecutionIndex.Values)
+            {
+                _currentLiveScopedLinkCache = remaining;
+            }
+        }
+
         if (!_activePinsByExecutionIndex.Remove(executionIndex))
         {
             return;

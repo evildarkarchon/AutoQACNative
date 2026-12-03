@@ -125,7 +125,7 @@ public sealed class MasterTopLevelGrupScannerTests
 
         index.ShouldContainKey(wrldKey);
         index[wrldKey].RecordType.ShouldBe(new RecordType("WRLD"));
-        index[wrldKey].InWorldspace.ShouldBeTrue();
+        index[wrldKey].InWorldspace.ShouldBeFalse();
         index[wrldKey].Length.ShouldBe(wrldRec.Length);
 
         index.ShouldContainKey(cellKey);

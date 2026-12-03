@@ -217,6 +217,111 @@ public sealed class MasterRunCacheIntegrationTests : IDisposable
         materialized.EditorID.ShouldBe("TestWorldNavm");
     }
 
+    [Fact]
+    public void CachedMasterCoedLookup_AfterPrecedingMasterInvalidation_ResolvesAgainstLiveRefreshedMasterWithoutRetainingOldOverlay()
+    {
+        var m1Key = PluginKey.Parse("CoedBaseM1.esm");
+        var m2Key = PluginKey.Parse("CoedChildM2.esp");
+
+        var m1Mod = new SkyrimMod(m1Key.ToModKey(), SkyrimRelease.SkyrimSE);
+        var faction = m1Mod.Factions.AddNew("FactionBeforeClean");
+        var weapon = m1Mod.Weapons.AddNew("TestSword");
+        var m1Path = WriteMod(m1Mod);
+
+        var m2Mod = new SkyrimMod(m2Key.ToModKey(), SkyrimRelease.SkyrimSE);
+        var container = m2Mod.Containers.AddNew("FactionOwnedMasterChest");
+        container.Items =
+        [
+            new ContainerEntry
+            {
+                Item = new ContainerItem
+                {
+                    Item = weapon.ToLink(),
+                    Count = 1
+                },
+                Data = new ExtraData
+                {
+                    Owner = new FactionOwner
+                    {
+                        Faction = faction.ToLink(),
+                        RequiredRank = 4
+                    }
+                }
+            }
+        ];
+        var m2Path = WriteMod(m2Mod);
+
+        // Queue:
+        // 0: Plugin0.esp uses [M1, M2] -> opens and caches both M1 and M2
+        // 1: Plugin1.esp uses [M1, M2] -> runs AFTER M1 is invalidated and rewritten while M2 stays cached!
+        var plan = BuildPlan(
+            ("Plugin0.esp", [(m1Key, m1Path), (m2Key, m2Path)]),
+            ("Plugin1.esp", [(m1Key, m1Path), (m2Key, m2Path)]));
+
+        var adapter = ResolveSkyrimAdapter();
+        var factory = new MasterRunCacheFactory();
+        using var cache = factory.CreateRunCache(adapter, new FileSystem(), plan, new CleaningEngineOptions());
+
+        // Acquire scope 0 in a separate non-inlined helper so stack locals don't root M1's old overlay
+        var oldM1WeakRef = AcquireStep0AndCaptureM1WeakRef(cache, m1Key, TestContext.Current.CancellationToken);
+        cache.MarkPluginCompleted(0);
+
+        // Invalidate M1 while keeping M2 cached
+        cache.InvalidateMaster(m1Key);
+        cache.GetStats().CachedMasterCount.ShouldBe(1);
+
+        // Force GC and verify M2's cached overlay does NOT strongly retain evicted/invalidated M1
+        for (var i = 0; i < 3 && oldM1WeakRef.IsAlive; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+
+        oldM1WeakRef.IsAlive.ShouldBeFalse();
+
+        // Rewrite M1 on disk (simulating a cleaned Master)
+        var cleanedM1Mod = new SkyrimMod(m1Key.ToModKey(), SkyrimRelease.SkyrimSE);
+        var cleanedFaction = new Faction(faction.FormKey, SkyrimRelease.SkyrimSE) { EditorID = "FactionAfterClean" };
+        cleanedM1Mod.Factions.Add(cleanedFaction);
+        var cleanedWeapon = new Weapon(weapon.FormKey, SkyrimRelease.SkyrimSE) { EditorID = "TestSword" };
+        cleanedM1Mod.Weapons.Add(cleanedWeapon);
+        cleanedM1Mod.WriteToBinary(m1Path);
+
+        // Step 1: M2 is a CACHE HIT (same overlay opened during Step 0), M1 is freshly re-opened!
+        using (var scope1 = cache.AcquirePluginScope(1, cancellationToken: TestContext.Current.CancellationToken))
+        {
+            cache.GetStats().CacheHits.ShouldBe(1); // M2 reused from Step 0!
+            scope1.TryGetMasterOverlay(m2Key, out var cachedM2Overlay).ShouldBeTrue();
+            var m2Skyrim = cachedM2Overlay.ShouldBeAssignableTo<ISkyrimModGetter>();
+            var loadedContainer = m2Skyrim.Containers.ShouldHaveSingleItem();
+            loadedContainer.Items.ShouldNotBeNull();
+
+            // Reading M2's COED ExtraData.Owner now triggers M2's BinaryReadParameters.LinkCache ->
+            // LiveMasterOverlayLinkCache -> scope1's live ScopedMastersLinkCache -> refreshed M1!
+            var owner = loadedContainer.Items[0].Data?.Owner.ShouldBeAssignableTo<IFactionOwnerGetter>();
+            owner.ShouldNotBeNull();
+            owner.Faction.FormKey.ShouldBe(faction.FormKey);
+            owner.RequiredRank.ShouldBe(4);
+
+            // Confirm live scope resolves the refreshed M1 faction
+            scope1.ScopedLinkCache.TryResolve<IFactionGetter>(faction.FormKey, out var liveFaction).ShouldBeTrue();
+            liveFaction.EditorID.ShouldBe("FactionAfterClean");
+        }
+
+        cache.MarkPluginCompleted(1);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference AcquireStep0AndCaptureM1WeakRef(
+        IMasterRunCache cache,
+        PluginKey m1Key,
+        CancellationToken cancellationToken)
+    {
+        using var scope0 = cache.AcquirePluginScope(0, cancellationToken: cancellationToken);
+        scope0.TryGetMasterOverlay(m1Key, out var oldM1Overlay).ShouldBeTrue();
+        return new WeakReference(oldM1Overlay);
+    }
+
     private static IGameCleaningAdapter ResolveSkyrimAdapter()
     {
         var services = new ServiceCollection();

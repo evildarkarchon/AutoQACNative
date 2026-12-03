@@ -2,7 +2,6 @@ using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Masters;
 using Mutagen.Bethesda.Plugins.Records;
-using Mutagen.Bethesda.Strings;
 
 namespace AutoQACNative.Core.Adapters.MasterCache;
 
@@ -71,18 +70,3 @@ public sealed class MasterFileHeaderInfo
         return total;
     }
 }
-
-/// <summary>
-/// Raw un-decompressed major record bytes sliced from a cached Master along with the
-/// parsing metadata required for isolated single-record deserialization (NAVM or ThrowOnUnknown validation).
-/// </summary>
-public sealed record MasterRawRecordSlice(
-    ModKey SourceModKey,
-    FormKey FormKey,
-    RecordType RecordType,
-    ReadOnlyMemory<byte> RawRecordBytes,
-    GameRelease Release,
-    IReadOnlySeparatedMasterPackage MasterReferences,
-    IStringsFolderLookup? StringsLookup,
-    float? ModHeaderVersion,
-    bool InWorldspace);
