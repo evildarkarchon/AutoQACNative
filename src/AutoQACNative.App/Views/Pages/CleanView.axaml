@@ -7,18 +7,23 @@
              x:Class="AutoQACNative.App.Views.Pages.CleanView"
              x:DataType="pages:CleanViewModel">
   <UserControl.Styles>
-    <Style Selector="Button.filter-chip">
+    <Style Selector="ToggleButton.filter-chip">
       <Setter Property="Padding" Value="10,4" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
       <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceCardBrush}" />
       <Setter Property="CornerRadius" Value="16" />
     </Style>
-    <Style Selector="Button.filter-chip.active">
+    <Style Selector="ToggleButton.filter-chip:checked">
       <Setter Property="BorderBrush" Value="{DynamicResource StatusHighlightBorderBrush}" />
       <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ToggleButton.filter-chip:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusHighlightBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
     </Style>
     <Style Selector="Button.row-action-button">
       <Setter Property="Background" Value="Transparent" />
@@ -99,12 +104,13 @@
                    ItemSpacing="6"
                    LineSpacing="6"
                    VerticalAlignment="Center">
-          <Button x:Name="FilterAllChip"
-                  Classes="hit-target filter-chip"
-                  Classes.active="{Binding IsAllFilterSelected}"
-                  Command="{Binding SetFilterCommand}"
-                  CommandParameter="{x:Static pages:CleanQueueFilterKind.All}"
-                  AutomationProperties.Name="Filter: All Plugins">
+          <ToggleButton x:Name="FilterAllChip"
+                        Classes="hit-target filter-chip"
+                        Classes.active="{Binding IsAllFilterSelected}"
+                        IsChecked="{Binding IsAllFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:CleanQueueFilterKind.All}"
+                        AutomationProperties.Name="Filter: All Plugins">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <TextBlock Text="All" VerticalAlignment="Center" />
               <TextBlock Text="{Binding AllPluginCount}"
@@ -112,14 +118,15 @@
                          FontSize="12"
                          VerticalAlignment="Center" />
             </StackPanel>
-          </Button>
+          </ToggleButton>
 
-          <Button x:Name="FilterQueuedChip"
-                  Classes="hit-target filter-chip"
-                  Classes.active="{Binding IsQueuedFilterSelected}"
-                  Command="{Binding SetFilterCommand}"
-                  CommandParameter="{x:Static pages:CleanQueueFilterKind.Queued}"
-                  AutomationProperties.Name="Filter: Queued Plugins">
+          <ToggleButton x:Name="FilterQueuedChip"
+                        Classes="hit-target filter-chip"
+                        Classes.active="{Binding IsQueuedFilterSelected}"
+                        IsChecked="{Binding IsQueuedFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:CleanQueueFilterKind.Queued}"
+                        AutomationProperties.Name="Filter: Queued Plugins">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <TextBlock Text="Queued" VerticalAlignment="Center" />
               <TextBlock Text="{Binding QueuedPluginCount}"
@@ -127,14 +134,15 @@
                          FontSize="12"
                          VerticalAlignment="Center" />
             </StackPanel>
-          </Button>
+          </ToggleButton>
 
-          <Button x:Name="FilterLootDirtyChip"
-                  Classes="hit-target filter-chip"
-                  Classes.active="{Binding IsLootDirtyFilterSelected}"
-                  Command="{Binding SetFilterCommand}"
-                  CommandParameter="{x:Static pages:CleanQueueFilterKind.LootDirty}"
-                  AutomationProperties.Name="Filter: LOOT Dirty Plugins">
+          <ToggleButton x:Name="FilterLootDirtyChip"
+                        Classes="hit-target filter-chip"
+                        Classes.active="{Binding IsLootDirtyFilterSelected}"
+                        IsChecked="{Binding IsLootDirtyFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:CleanQueueFilterKind.LootDirty}"
+                        AutomationProperties.Name="Filter: LOOT Dirty Plugins">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <TextBlock Text="LOOT Dirty" VerticalAlignment="Center" />
               <TextBlock Text="{Binding LootDirtyCount}"
@@ -142,14 +150,15 @@
                          FontSize="12"
                          VerticalAlignment="Center" />
             </StackPanel>
-          </Button>
+          </ToggleButton>
 
-          <Button x:Name="FilterSkipListChip"
-                  Classes="hit-target filter-chip"
-                  Classes.active="{Binding IsSkipListFilterSelected}"
-                  Command="{Binding SetFilterCommand}"
-                  CommandParameter="{x:Static pages:CleanQueueFilterKind.SkipList}"
-                  AutomationProperties.Name="Filter: Skip List Plugins">
+          <ToggleButton x:Name="FilterSkipListChip"
+                        Classes="hit-target filter-chip"
+                        Classes.active="{Binding IsSkipListFilterSelected}"
+                        IsChecked="{Binding IsSkipListFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:CleanQueueFilterKind.SkipList}"
+                        AutomationProperties.Name="Filter: Skip List Plugins">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <TextBlock Text="Skip List" VerticalAlignment="Center" />
               <TextBlock Text="{Binding SkipListCount}"
@@ -157,14 +166,15 @@
                          FontSize="12"
                          VerticalAlignment="Center" />
             </StackPanel>
-          </Button>
+          </ToggleButton>
 
-          <Button x:Name="FilterIssuesChip"
-                  Classes="hit-target filter-chip"
-                  Classes.active="{Binding IsIssuesFilterSelected}"
-                  Command="{Binding SetFilterCommand}"
-                  CommandParameter="{x:Static pages:CleanQueueFilterKind.Issues}"
-                  AutomationProperties.Name="Filter: Plugins with Issues">
+          <ToggleButton x:Name="FilterIssuesChip"
+                        Classes="hit-target filter-chip"
+                        Classes.active="{Binding IsIssuesFilterSelected}"
+                        IsChecked="{Binding IsIssuesFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:CleanQueueFilterKind.Issues}"
+                        AutomationProperties.Name="Filter: Plugins with Issues">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <TextBlock Text="Issues" VerticalAlignment="Center" />
               <TextBlock Text="{Binding IssuesCount}"
@@ -172,7 +182,7 @@
                          FontSize="12"
                          VerticalAlignment="Center" />
             </StackPanel>
-          </Button>
+          </ToggleButton>
         </WrapPanel>
 
         <Button x:Name="SelectLootDirtyButton"
@@ -285,7 +295,7 @@
                     Command="{Binding ExecutionStatus.CancelRunCommand}"
                     IsEnabled="{Binding ExecutionStatus.CanCancelRun}"
                     ToolTip.Tip="Cancel after the current safe checkpoint (never interrupts atomic commit)"
-                    AutomationProperties.Name="Cancel Run" />
+                    AutomationProperties.Name="{Binding ExecutionStatus.CancelButtonLabel}" />
           </Grid>
 
           <ProgressBar x:Name="ExecutionBatchProgressBar"
@@ -294,7 +304,7 @@
                        Maximum="100"
                        Height="6"
                        Value="{Binding ExecutionStatus.ProgressPercent}"
-                       IsIndeterminate="{Binding ExecutionStatus.IsIndeterminate}"
+                       IsIndeterminate="{Binding ExecutionStatus.EffectiveIsIndeterminate}"
                        AutomationProperties.Name="Cleaning batch progress" />
 
           <!-- Distinct non-cancellable atomic commit lock indicator -->

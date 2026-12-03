@@ -284,6 +284,40 @@ public sealed class CoalescedCleaningProgressAdapterTests
     }
 
     [Fact]
+    public void Flush_SynchronouslyDrainsQueuedEventsInFifoOrderBeforeDispose_AndQueuedDispatcherCallbackBecomesNoOp()
+    {
+        var dispatcher = new ManualUiDispatcher();
+        var delivered = new List<CleaningProgressEvent>();
+        using var adapter = new CoalescedCleaningProgressAdapter(delivered.Add, dispatcher);
+
+        var started = CreatePluginStarted(PluginA, 0, totalPlugins: 2);
+        var tick1 = CreatePhaseEvent(PluginA, 0, CleaningPhase.AnalyzingPass, passNumber: 1, processed: 10, total: 100, totalPlugins: 2);
+        var tick2 = CreatePhaseEvent(PluginA, 0, CleaningPhase.AnalyzingPass, passNumber: 1, processed: 50, total: 100, totalPlugins: 2);
+        var completed = CreatePluginCompleted(PluginA, 0, completedPlugins: 1, totalPlugins: 2);
+        var nextStarted = CreatePluginStarted(PluginB, 1, totalPlugins: 2);
+
+        adapter.Report(started);
+        adapter.Report(tick1);
+        adapter.Report(tick2);
+        adapter.Report(completed);
+        adapter.Report(nextStarted);
+
+        // Background-priority callback is still queued on the dispatcher and has not run yet.
+        dispatcher.PendingCount.ShouldBe(1);
+        delivered.ShouldBeEmpty();
+
+        // Synchronous UI-thread Flush delivers all pending events in strict FIFO order before Dispose.
+        adapter.Flush();
+        adapter.Dispose();
+
+        delivered.ShouldBe([started, tick2, completed, nextStarted]);
+
+        // When the queued background dispatcher callback finally executes, it is a safe no-op.
+        dispatcher.FlushAll();
+        delivered.Count.ShouldBe(4);
+    }
+
+    [Fact]
     public void Dispose_ClearsPendingEventsAndIgnoresPostDisposeReports()
     {
         var dispatcher = new ManualUiDispatcher();

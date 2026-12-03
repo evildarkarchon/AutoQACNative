@@ -34,6 +34,8 @@ public partial class MainWindow : FAAppWindow
     private WindowBoundsSettings? _lastNormalBounds;
     private bool _wasMaximizedBeforeMinimize;
     private bool _isSyncingNavigationSelection;
+    private bool _isCloseGuardModalOpen;
+    private bool _isCleanPageModalOpen;
     private bool _isModalDialogOpen;
     private bool _initializedOnOpen;
 
@@ -75,6 +77,11 @@ public partial class MainWindow : FAAppWindow
         TryLoadAppIcon();
 
         AddHandler(KeyDownEvent, OnWindowTunnelKeyDown, RoutingStrategies.Tunnel);
+
+        if (CleanPageView is not null)
+        {
+            CleanPageView.ModalDialogStateChanged += OnCleanPageModalDialogStateChanged;
+        }
 
         Opened += OnWindowOpened;
         Closing += OnWindowClosing;
@@ -226,6 +233,15 @@ public partial class MainWindow : FAAppWindow
         Closed -= OnWindowClosed;
         RemoveHandler(KeyDownEvent, OnWindowTunnelKeyDown);
 
+        if (CleanPageView is not null)
+        {
+            CleanPageView.ModalDialogStateChanged -= OnCleanPageModalDialogStateChanged;
+        }
+
+        _isCloseGuardModalOpen = false;
+        _isCleanPageModalOpen = false;
+        _isModalDialogOpen = false;
+
         _closeGuardAttachment?.Dispose();
         _closeGuardAttachment = null;
 
@@ -291,18 +307,18 @@ public partial class MainWindow : FAAppWindow
     {
         if (CloseConfirmationHandler is { } customHandler)
         {
-            SetModalDialogOpen(true);
+            SetCloseGuardModalOpen(true);
             try
             {
                 return await customHandler(prompt);
             }
             finally
             {
-                SetModalDialogOpen(false);
+                SetCloseGuardModalOpen(false);
             }
         }
 
-        SetModalDialogOpen(true);
+        SetCloseGuardModalOpen(true);
         try
         {
             var dialog = new FAContentDialog
@@ -319,16 +335,28 @@ public partial class MainWindow : FAAppWindow
         }
         finally
         {
-            SetModalDialogOpen(false);
+            SetCloseGuardModalOpen(false);
         }
     }
 
-    private void SetModalDialogOpen(bool isOpen)
+    private void OnCleanPageModalDialogStateChanged(object? sender, bool isOpen)
     {
-        _isModalDialogOpen = isOpen;
+        _isCleanPageModalOpen = isOpen;
+        SyncModalDialogState();
+    }
+
+    private void SetCloseGuardModalOpen(bool isOpen)
+    {
+        _isCloseGuardModalOpen = isOpen;
+        SyncModalDialogState();
+    }
+
+    private void SyncModalDialogState()
+    {
+        _isModalDialogOpen = _isCloseGuardModalOpen || _isCleanPageModalOpen;
         if (_attachedViewModel is not null)
         {
-            _attachedViewModel.IsModalDialogOpen = isOpen;
+            _attachedViewModel.IsModalDialogOpen = _isModalDialogOpen;
         }
     }
 
@@ -475,11 +503,14 @@ public partial class MainWindow : FAAppWindow
         var hasClearableSearch = !string.IsNullOrWhiteSpace(vm.CurrentPageViewModel.SearchQuery)
             || (vm.LiveLogDrawer is not null && !string.IsNullOrWhiteSpace(vm.LiveLogDrawer.SearchQuery));
 
+        var isCleanRowContextMenuOpen = CleanPageView?.ActiveRowContextMenu?.IsOpen == true;
+        var isPopoverOpen = vm.EnvironmentRibbon.IsOutputPopoverOpen || isCleanRowContextMenuOpen;
+
         var context = new KeyboardShortcutContext
         {
             IsRunActive = vm.IsRunActive,
             CanStartDryRun = vm.EnvironmentRibbon.DryRunCommand.CanExecute(null),
-            IsPopoverOpen = vm.EnvironmentRibbon.IsOutputPopoverOpen,
+            IsPopoverOpen = isPopoverOpen,
             IsModalDialogOpen = _isModalDialogOpen,
             IsDrawerOrInspectorDismissible = vm.IsLogDrawerExpanded,
             HasClearableSearchOrSelection = hasClearableSearch,
@@ -522,7 +553,16 @@ public partial class MainWindow : FAAppWindow
 
                 return false;
             },
-            ClosePopover = vm.TryDismissOpenPopover,
+            ClosePopover = () =>
+            {
+                if (CleanPageView?.ActiveRowContextMenu is { IsOpen: true } rowContextMenu)
+                {
+                    rowContextMenu.Close();
+                    return true;
+                }
+
+                return vm.TryDismissOpenPopover();
+            },
             CloseDrawerOrInspector = () =>
             {
                 if (vm.IsLogDrawerExpanded)

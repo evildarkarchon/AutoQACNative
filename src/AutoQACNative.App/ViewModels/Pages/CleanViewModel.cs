@@ -52,6 +52,7 @@ public sealed partial class CleanViewModel : PageViewModelBase
     private bool _suppressFilterSync;
     private bool _isBatchUpdatingQueue;
     private int _ownSettingsUpdateDepth;
+    private int _activeQueueLoads;
 
     public CleanViewModel()
         : this(
@@ -169,6 +170,9 @@ public sealed partial class CleanViewModel : PageViewModelBase
     private bool _isSkipListCorrupt;
 
     [ObservableProperty]
+    private bool _isReducedMotionEnabled;
+
+    [ObservableProperty]
     private string? _statusMessage;
 
     [ObservableProperty]
@@ -215,6 +219,12 @@ public sealed partial class CleanViewModel : PageViewModelBase
     public void ApplyResponsiveInspectorCollapse(bool collapsedByWidth)
     {
         IsInspectorCollapsedByWidth = collapsedByWidth;
+    }
+
+    public void ApplyReducedMotion(bool isReducedMotionEnabled)
+    {
+        IsReducedMotionEnabled = isReducedMotionEnabled;
+        ExecutionStatus.IsReducedMotionEnabled = isReducedMotionEnabled;
     }
 
     public void ApplyUiPreferences(UiPreferences preferences)
@@ -322,25 +332,48 @@ public sealed partial class CleanViewModel : PageViewModelBase
             return;
         }
 
+        _activeQueueLoads++;
         IsLoadingQueue = true;
         try
         {
-            var loadOrder = _loadOrderResolver.Resolve(new LoadOrderResolutionRequest
-            {
-                TargetGame = game,
-                DataDirectory = dataDirectory,
-                PluginsTxtPath = pluginsTxtPath
-            });
+            var loadOrderResolver = _loadOrderResolver;
+            var resolvedData = await Task.Run(
+                () =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var resolvedLoadOrder = loadOrderResolver.Resolve(new LoadOrderResolutionRequest
+                    {
+                        TargetGame = game,
+                        DataDirectory = dataDirectory,
+                        PluginsTxtPath = pluginsTxtPath
+                    });
+
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var resolvedEntries = new List<(ResolvedLoadOrderEntry Entry, TransitiveMasterClosure Closure, IReadOnlyList<PluginMasterEntryViewModel> Masters)>(
+                        resolvedLoadOrder.Plugins.Count);
+
+                    foreach (var entry in resolvedLoadOrder.Plugins)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var closure = loadOrderResolver.ResolveTransitiveMasters(resolvedLoadOrder, entry.Plugin);
+                        var masters = BuildMasterEntries(entry.Header.DeclaredMasters, closure);
+                        resolvedEntries.Add((entry, closure, masters));
+                    }
+
+                    return (LoadOrder: resolvedLoadOrder, Entries: resolvedEntries);
+                },
+                cancellationToken);
 
             cancellationToken.ThrowIfCancellationRequested();
 
+            var loadOrder = resolvedData.LoadOrder;
             CurrentLoadOrder = loadOrder;
-            var rows = new List<CleanQueuePluginRowViewModel>(loadOrder.Plugins.Count + loadOrder.UnreadablePlugins.Count);
+            var rows = new List<CleanQueuePluginRowViewModel>(resolvedData.Entries.Count + loadOrder.UnreadablePlugins.Count);
 
-            foreach (var entry in loadOrder.Plugins)
+            foreach (var (entry, closure, masters) in resolvedData.Entries)
             {
-                var closure = _loadOrderResolver.ResolveTransitiveMasters(loadOrder, entry.Plugin);
-                var masters = BuildMasterEntries(entry.Header.DeclaredMasters, closure);
                 var row = new CleanQueuePluginRowViewModel(
                     plugin: entry.Plugin,
                     filePath: entry.FilePath,
@@ -441,7 +474,8 @@ public sealed partial class CleanViewModel : PageViewModelBase
         }
         finally
         {
-            IsLoadingQueue = false;
+            _activeQueueLoads = Math.Max(0, _activeQueueLoads - 1);
+            IsLoadingQueue = _activeQueueLoads > 0;
         }
     }
 
@@ -457,7 +491,12 @@ public sealed partial class CleanViewModel : PageViewModelBase
 
         await ApplyLootMetadataToRowsAsync(AllPlugins, lootSnapshot, cancellationToken);
         UpdateFilterCounts();
-        RebuildVisiblePlugins();
+        if (SelectedFilterKind == CleanQueueFilterKind.LootDirty
+            || !string.IsNullOrWhiteSpace(SearchQuery))
+        {
+            RebuildVisiblePlugins();
+        }
+
         NotifyAllCommandsCanExecuteChanged();
     }
 
@@ -488,7 +527,12 @@ public sealed partial class CleanViewModel : PageViewModelBase
 
         Inspector.UpdateExecutionGuards(IsRunActive, IsSkipListCorrupt);
         RecomputeQueuePlanAndMetrics();
-        RebuildVisiblePlugins();
+        if (SelectedFilterKind is CleanQueueFilterKind.SkipList or CleanQueueFilterKind.Queued
+            || !string.IsNullOrWhiteSpace(SearchQuery))
+        {
+            RebuildVisiblePlugins();
+        }
+
         NotifyAllCommandsCanExecuteChanged();
     }
 
@@ -548,7 +592,10 @@ public sealed partial class CleanViewModel : PageViewModelBase
             }
 
             RecomputeQueuePlanAndMetrics();
-            RebuildVisiblePlugins();
+            if (SelectedFilterKind == CleanQueueFilterKind.Queued)
+            {
+                RebuildVisiblePlugins();
+            }
         }
 
         if (skippedProtectedCount > 0)
@@ -791,6 +838,17 @@ public sealed partial class CleanViewModel : PageViewModelBase
     [RelayCommand]
     private void SetFilter(CleanQueueFilterKind filterKind)
     {
+        if (SelectedFilterKind == filterKind)
+        {
+            // Re-assert ToggleButton.IsChecked if the user clicks the already-active filter chip.
+            OnPropertyChanged(nameof(IsAllFilterSelected));
+            OnPropertyChanged(nameof(IsQueuedFilterSelected));
+            OnPropertyChanged(nameof(IsLootDirtyFilterSelected));
+            OnPropertyChanged(nameof(IsSkipListFilterSelected));
+            OnPropertyChanged(nameof(IsIssuesFilterSelected));
+            return;
+        }
+
         SelectedFilterKind = filterKind;
     }
 
@@ -856,7 +914,10 @@ public sealed partial class CleanViewModel : PageViewModelBase
         }
 
         RecomputeQueuePlanAndMetrics();
-        RebuildVisiblePlugins();
+        if (SelectedFilterKind == CleanQueueFilterKind.Queued)
+        {
+            RebuildVisiblePlugins();
+        }
 
         var summary = FormatLootDirtySelectionSummary(result);
         StatusMessage = summary;
@@ -981,6 +1042,11 @@ public sealed partial class CleanViewModel : PageViewModelBase
         }
     }
 
+    partial void OnIsReducedMotionEnabledChanged(bool value)
+    {
+        ExecutionStatus.IsReducedMotionEnabled = value;
+    }
+
     partial void OnSelectedFilterKindChanged(CleanQueueFilterKind value)
     {
         if (!_suppressFilterSync)
@@ -1090,8 +1156,10 @@ public sealed partial class CleanViewModel : PageViewModelBase
             var plan = _cleaningQueueSorter.Sort(CurrentLoadOrder, _queuedSelectionOrder);
             CurrentQueuePlan = plan;
             PlannedExecutionOrder = plan.ExecutionOrder.Select(static e => e.Plugin).ToArray();
-            ShowTopologicalOrderPreview = plan.IsReordered;
-            TopologicalOrderSummary = plan.IsReordered
+            var hasQueuedMasterDependentOrdering = plan.IsReordered
+                || plan.ExecutionOrder.Any(static e => e.QueuedDependents.Count > 0);
+            ShowTopologicalOrderPreview = hasQueuedMasterDependentOrdering;
+            TopologicalOrderSummary = hasQueuedMasterDependentOrdering
                 ? FormatTopologicalOrderSummary(plan)
                 : string.Empty;
 
@@ -1497,7 +1565,7 @@ public sealed partial class CleanViewModel : PageViewModelBase
             chain = $"{chain} → +{plan.ExecutionOrder.Count - maxListed} more";
         }
 
-        return $"Masters will execute ahead of dependent Plugins: {chain}";
+        return $"Masters execute before dependent Plugins (reloaded from disk/output in live Clean; chained in-memory in Dry Run): {chain}";
     }
 
     private static string FormatLootDirtySelectionSummary(SelectLootDirtyResult result)

@@ -159,10 +159,15 @@ public sealed class CleanViewHeadlessTests : IDisposable
             grid.SelectedItems.Add(fixture.DawnguardRow);   // Cleanable
             grid.SelectedItems.Add(fixture.DependentRow);   // Cleanable
 
+            var visibleRebuilds = 0;
+            fixture.ViewModel.VisiblePlugins.CollectionChanged += (_, _) => visibleRebuilds++;
+
             var args = RaiseKeyDown(grid, Key.Space, KeyModifiers.None);
             FlushLayout(window);
 
             args.Handled.ShouldBeTrue();
+            visibleRebuilds.ShouldBe(0);
+            grid.SelectedItems.Count.ShouldBe(4);
             fixture.DawnguardRow.IsQueued.ShouldBeTrue();
             fixture.DependentRow.IsQueued.ShouldBeTrue();
             fixture.SkyrimRow.IsQueued.ShouldBeFalse();
@@ -171,6 +176,17 @@ public sealed class CleanViewHeadlessTests : IDisposable
 
             fixture.Uia.CurrentPoliteText.ShouldNotBeNullOrWhiteSpace();
             fixture.Uia.CurrentPoliteText!.ShouldContain("Skipped 2");
+
+            // Pressing Space a second time toggles the same preserved multi-row selection OFF.
+            var secondArgs = RaiseKeyDown(grid, Key.Space, KeyModifiers.None);
+            FlushLayout(window);
+
+            secondArgs.Handled.ShouldBeTrue();
+            visibleRebuilds.ShouldBe(0);
+            grid.SelectedItems.Count.ShouldBe(4);
+            fixture.DawnguardRow.IsQueued.ShouldBeFalse();
+            fixture.DependentRow.IsQueued.ShouldBeFalse();
+            fixture.ViewModel.QueuedPluginCount.ShouldBe(0);
         }
         finally
         {
@@ -349,6 +365,24 @@ public sealed class CleanViewHeadlessTests : IDisposable
 
             previewStrip.IsVisible.ShouldBeTrue();
             summaryText.Text.ShouldNotBeNull();
+            summaryText.Text!.ShouldContain("Dawnguard.esm");
+            summaryText.Text!.ShouldContain("DependentMod.esp");
+            summaryText.Text!.ShouldContain("live Clean");
+            summaryText.Text!.ShouldContain("Dry Run");
+
+            // Reset and queue in top-to-bottom Load Order (Master first, then Dependent):
+            // preview strip must STILL show even when IsReordered == false.
+            fixture.DependentRow.IsQueued = false;
+            fixture.DawnguardRow.IsQueued = false;
+            FlushLayout(window);
+            previewStrip.IsVisible.ShouldBeFalse();
+
+            fixture.DawnguardRow.IsQueued = true;
+            fixture.DependentRow.IsQueued = true;
+            FlushLayout(window);
+
+            fixture.ViewModel.CurrentQueuePlan!.IsReordered.ShouldBeFalse();
+            previewStrip.IsVisible.ShouldBeTrue();
             summaryText.Text!.ShouldContain("Dawnguard.esm");
             summaryText.Text!.ShouldContain("DependentMod.esp");
         }
@@ -608,8 +642,9 @@ public sealed class CleanViewHeadlessTests : IDisposable
             commitLock.IsVisible.ShouldBeFalse();
             cancelButton.IsEnabled.ShouldBeTrue();
             cancelButton.Content.ShouldBe("Cancel Run");
+            AutomationProperties.GetName(cancelButton).ShouldBe("Cancel Run");
 
-            // Loading Masters -> indeterminate progress.
+            // Loading Masters -> indeterminate progress (unless Reduced Motion / High Contrast is active).
             fixture.ViewModel.ApplyProgressEvent(new PluginPhaseProgressEvent
             {
                 RunId = runId,
@@ -629,7 +664,18 @@ public sealed class CleanViewHeadlessTests : IDisposable
             progressBar.IsIndeterminate.ShouldBeTrue();
             phaseText.Text.ShouldBe("Loading Masters");
 
-            // Analyzing Pass 2 -> determinate progress + Pass 2 of 3.
+            // Enabling Reduced Motion suppresses indeterminate animation while preserving deterministic value & status text.
+            fixture.ViewModel.ApplyReducedMotion(true);
+            FlushLayout(window);
+            progressBar.IsIndeterminate.ShouldBeFalse();
+            progressBar.Value.ShouldBe(10.0, tolerance: 0.01);
+            phaseText.Text.ShouldBe("Loading Masters");
+
+            fixture.ViewModel.ApplyReducedMotion(false);
+            FlushLayout(window);
+            progressBar.IsIndeterminate.ShouldBeTrue();
+
+            // Analyzing Pass 2 -> determinate progress + Pass 2/3.
             fixture.ViewModel.ApplyProgressEvent(new PluginPhaseProgressEvent
             {
                 RunId = runId,
@@ -649,7 +695,7 @@ public sealed class CleanViewHeadlessTests : IDisposable
             progressBar.IsIndeterminate.ShouldBeFalse();
             progressBar.Value.ShouldBe(35.0, tolerance: 0.01);
             passText.IsVisible.ShouldBeTrue();
-            passText.Text.ShouldBe("Pass 2 of 3");
+            passText.Text.ShouldBe("Pass 2/3");
 
             // Committing -> non-cancellable atomic commit lock indicator appears.
             fixture.ViewModel.ApplyProgressEvent(new PluginPhaseProgressEvent
@@ -671,6 +717,7 @@ public sealed class CleanViewHeadlessTests : IDisposable
             commitNotice.Text.ShouldNotBeNullOrWhiteSpace();
             commitNotice.Text!.ShouldContain("Committing");
             cancelButton.Content.ShouldBe("Committing…");
+            AutomationProperties.GetName(cancelButton).ShouldBe("Committing…");
 
             // Moving to second plugin + cooperative Cancel Run -> disabled "Cancelling…".
             fixture.ViewModel.ApplyProgressEvent(new PluginStartedProgressEvent
@@ -696,6 +743,7 @@ public sealed class CleanViewHeadlessTests : IDisposable
             cancelRequestedCount.ShouldBe(1);
             cancelButton.IsEnabled.ShouldBeFalse();
             cancelButton.Content.ShouldBe("Cancelling…");
+            AutomationProperties.GetName(cancelButton).ShouldBe("Cancelling…");
 
             // Complete run -> progress bar hides while inline per-row results remain visible.
             fixture.ViewModel.CompleteRun(new CleaningRunReport
@@ -731,6 +779,64 @@ public sealed class CleanViewHeadlessTests : IDisposable
             fixture.DawnguardRow.RunStatus.ShouldBe(CleaningStatus.Cleaned);
             fixture.DawnguardRow.WarningCount.ShouldBe(1);
             fixture.DependentRow.RunStatus.ShouldBe(CleaningStatus.Cancelled);
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task CleanView_FilterChipsExposeUiaToggleState_AndInspectorAvoidsRedundantProtectionLabel()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var fixture = await CreatePopulatedCleanFixtureAsync(ct);
+
+        var (window, view) = CreateHostWindow(fixture.ViewModel);
+        window.Show();
+        try
+        {
+            FlushLayout(window);
+
+            var allChip = view.FindControl<ToggleButton>("FilterAllChip")!;
+            var queuedChip = view.FindControl<ToggleButton>("FilterQueuedChip")!;
+
+            allChip.IsChecked.ShouldBe(true);
+            queuedChip.IsChecked.ShouldBe(false);
+
+            var allPeer = ControlAutomationPeer.CreatePeerForElement(allChip).ShouldBeAssignableTo<Avalonia.Automation.Provider.IToggleProvider>()!;
+            var queuedPeer = ControlAutomationPeer.CreatePeerForElement(queuedChip).ShouldBeAssignableTo<Avalonia.Automation.Provider.IToggleProvider>()!;
+            allPeer.ToggleState.ShouldBe(Avalonia.Automation.Provider.ToggleState.On);
+            queuedPeer.ToggleState.ShouldBe(Avalonia.Automation.Provider.ToggleState.Off);
+
+            // Clicking the already-active filter chip keeps it checked (ToggleState.On).
+            allChip.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            FlushLayout(window);
+            allChip.IsChecked.ShouldBe(true);
+            allPeer.ToggleState.ShouldBe(Avalonia.Automation.Provider.ToggleState.On);
+
+            // Selecting Queued switches ToggleState cleanly.
+            fixture.ViewModel.SetFilterCommand.Execute(CleanQueueFilterKind.Queued);
+            FlushLayout(window);
+            allPeer.ToggleState.ShouldBe(Avalonia.Automation.Provider.ToggleState.Off);
+            queuedPeer.ToggleState.ShouldBe(Avalonia.Automation.Provider.ToggleState.On);
+
+            // PluginInspector avoids duplicating ProtectionBadge label with adjacent TextBlock.
+            var inspectorView = view.FindControl<PluginInspectorView>("PluginInspectorContent")!;
+            var badge = inspectorView.FindControl<ProtectionBadge>("InspectorProtectionBadge")!;
+            var cleanableLabel = inspectorView.FindControl<TextBlock>("InspectorCleanableStatusText")!;
+
+            fixture.ViewModel.SelectedPlugin = fixture.BundledSkipRow;
+            FlushLayout(window);
+            badge.IsVisible.ShouldBeTrue();
+            cleanableLabel.IsVisible.ShouldBeFalse();
+
+            fixture.ViewModel.SelectedPlugin = fixture.DawnguardRow;
+            FlushLayout(window);
+            badge.IsVisible.ShouldBeFalse();
+            cleanableLabel.IsVisible.ShouldBeTrue();
+            cleanableLabel.Text.ShouldBe("Cleanable");
         }
         finally
         {

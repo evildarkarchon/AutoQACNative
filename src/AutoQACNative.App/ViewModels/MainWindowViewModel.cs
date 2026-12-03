@@ -246,6 +246,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         IsLogDrawerExpanded = false;
         IsReducedMotionEnabled = _reducedMotionService?.IsReducedMotionEnabled ?? false;
+        CleanPage.ApplyReducedMotion(IsReducedMotionEnabled);
 
         // Wire inter-ViewModel synchronization.
         EnvironmentRibbon.GameSelectionChanged += OnRibbonGameSelectionChanged;
@@ -679,10 +680,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 ? CleaningRunFormatting.FormatRunOutcomeUiaSummary(report, gameLabel)
                 : $"{(completedMode == CleaningMode.DryRun ? "Dry Run" : "Quick Auto Clean")} finished for {gameLabel}. Showing Cleaning Report.";
 
-            _uiaAnnouncements.AnnouncePolite(
-                summary,
-                category: "run-complete",
-                bypassThrottle: true);
+            if (report is not null && !string.IsNullOrWhiteSpace(report.FatalError))
+            {
+                _uiaAnnouncements.AnnounceAssertive(
+                    summary,
+                    category: "run-error");
+            }
+            else
+            {
+                _uiaAnnouncements.AnnouncePolite(
+                    summary,
+                    category: "run-complete",
+                    bypassThrottle: true);
+            }
         }
     }
 
@@ -729,6 +739,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             LiveLogDrawer.DrawerHeight = value;
         }
+    }
+
+    partial void OnIsReducedMotionEnabledChanged(bool value)
+    {
+        CleanPage.ApplyReducedMotion(value);
     }
 
     partial void OnSelectedSectionChanged(NavigationSection value)
@@ -1119,9 +1134,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             AlternateOutputAsZip = gameSettings.AlternateOutputEnabled && gameSettings.AlternateOutputZip
         };
 
-        var plannedPlugins = !isSinglePluginQuickRun && CleanPage.PlannedExecutionOrder.Count > 0
-            ? CleanPage.PlannedExecutionOrder
-            : targetPlugins;
+        var plannedPlugins = BuildRunPreparationOrder(targetPlugins, isSinglePluginQuickRun);
 
         var startedAtUtc = _timeProvider.GetUtcNow();
         var fallbackRunId = Guid.NewGuid();
@@ -1140,6 +1153,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             var report = await _cleaningEngine.ExecuteAsync(request, progressAdapter, runCts.Token);
+            progressAdapter.Flush();
             progressAdapter.Dispose();
 
             var (persistedReport, recentCount) = await TryFetchPersistedReportAsync(report);
@@ -1150,6 +1164,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException)
         {
+            progressAdapter.Flush();
             progressAdapter.Dispose();
 
             var cancelledReport = BuildPartialCancelledReport(
@@ -1166,6 +1181,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
+            progressAdapter.Flush();
             progressAdapter.Dispose();
 
             var fatalReport = BuildFatalErrorReport(
@@ -1197,6 +1213,38 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _completedResultsDuringRun.Clear();
             runCompletionTcs.TrySetResult();
         }
+    }
+
+    private IReadOnlyList<PluginKey> BuildRunPreparationOrder(
+        IReadOnlyList<PluginKey> targetPlugins,
+        bool isSinglePluginQuickRun)
+    {
+        if (isSinglePluginQuickRun || CleanPage.PlannedExecutionOrder.Count == 0)
+        {
+            return targetPlugins;
+        }
+
+        var ordered = new List<PluginKey>(targetPlugins.Count);
+        var seen = new HashSet<PluginKey>();
+        var targetSet = new HashSet<PluginKey>(targetPlugins);
+
+        foreach (var planned in CleanPage.PlannedExecutionOrder)
+        {
+            if (targetSet.Contains(planned) && seen.Add(planned))
+            {
+                ordered.Add(planned);
+            }
+        }
+
+        foreach (var target in targetPlugins)
+        {
+            if (seen.Add(target))
+            {
+                ordered.Add(target);
+            }
+        }
+
+        return ordered;
     }
 
     private void OnCoalescedProgressEvent(CleaningProgressEvent progressEvent)

@@ -247,23 +247,29 @@ public sealed partial class CleanQueuePluginRowViewModel : ObservableObject
     {
         get
         {
+            var notes = new List<string>(2);
+
             if (IsNavOnly)
             {
-                return SelectLootDirtyResult.NavOnlyExclusionMessage;
+                notes.Add(SelectLootDirtyResult.NavOnlyExclusionMessage);
             }
-
-            if (HasDeletedNavmeshWarning && LootNavCount is { } navCount)
+            else if (HasDeletedNavmeshWarning && LootNavCount is { } navCount)
             {
                 var noun = navCount == 1 ? "deleted navmesh" : "deleted navmeshes";
-                return $"LOOT reports {navCount} {noun} (reported as warnings; never modified automatically).";
+                notes.Add($"LOOT reports {navCount} {noun} (reported as warnings; never modified automatically).");
             }
 
             if (LootEvaluation?.RequiresManualFix == true)
             {
-                return "LOOT notes manual fixing is required for this Plugin.";
+                notes.Add("LOOT notes manual fixing is required for this Plugin.");
             }
 
-            return null;
+            return notes.Count switch
+            {
+                0 => null,
+                1 => notes[0],
+                _ => string.Join(" ", notes)
+            };
         }
     }
 

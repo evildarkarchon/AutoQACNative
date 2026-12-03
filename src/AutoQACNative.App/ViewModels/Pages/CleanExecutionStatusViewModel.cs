@@ -1,3 +1,4 @@
+using AutoQACNative.App.Execution;
 using AutoQACNative.Core.Domain;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -67,9 +68,16 @@ public sealed partial class CleanExecutionStatusViewModel : ObservableObject
     private double _overallProgress;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EffectiveIsIndeterminate))]
     private bool _isIndeterminate;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EffectiveIsIndeterminate))]
+    private bool _isReducedMotionEnabled;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PhaseLabel))]
+    [NotifyPropertyChangedFor(nameof(StatusHeadline))]
     [NotifyPropertyChangedFor(nameof(NonCancellableNotice))]
     [NotifyPropertyChangedFor(nameof(CancelButtonLabel))]
     private bool _isNonCancellable;
@@ -81,28 +89,24 @@ public sealed partial class CleanExecutionStatusViewModel : ObservableObject
 
     public double ProgressPercent => OverallProgress * 100.0;
 
-    public string ModeLabel => Mode == CleaningMode.DryRun ? "Dry Run" : "Cleaning";
+    /// <summary>
+    /// True only when the active phase is indeterminate AND Reduced Motion / High Contrast is off.
+    /// Keeps a deterministic progress bar and status text when Reduced Motion or High Contrast is enabled.
+    /// </summary>
+    public bool EffectiveIsIndeterminate => IsIndeterminate && !IsReducedMotionEnabled;
 
-    public string CounterText => TotalPlugins > 0
-        ? $"{CurrentPluginNumber} / {TotalPlugins}"
-        : "0 / 0";
+    public string ModeLabel => Mode is { } activeMode
+        ? CleaningRunFormatting.FormatLiveModeLabel(activeMode)
+        : "Cleaning";
 
-    public string PhaseLabel => Phase switch
-    {
-        CleaningPhase.PreFlight => "Pre-flight checks",
-        CleaningPhase.ScanningFrame => "Scanning Plugin frame",
-        CleaningPhase.LoadingMasters => "Loading Masters",
-        CleaningPhase.AnalyzingPass => PassNumber is > 0
-            ? $"Pass {PassNumber} / 3 — Analyzing"
-            : "Analyzing",
-        CleaningPhase.Patching => "Patching Plugin",
-        CleaningPhase.BackingUp => "Creating Backup",
-        CleaningPhase.Committing => "Committing… (non-cancellable)",
-        CleaningPhase.Completed => "Completed",
-        _ => Phase.ToString()
-    };
+    public string CounterText => CleaningRunFormatting.FormatBatchCounter(CurrentPluginNumber, TotalPlugins);
 
-    public string PassDisplayText => PassNumber is > 0 ? $"Pass {PassNumber} of 3" : string.Empty;
+    public string PhaseLabel => CleaningRunFormatting.FormatPhaseLabel(
+        Phase,
+        PassNumber is > 0 ? PassNumber : null,
+        IsNonCancellable);
+
+    public string PassDisplayText => CleaningRunFormatting.FormatPassLabel(PassNumber is > 0 ? PassNumber : null);
 
     public bool HasPassNumber => PassNumber is > 0;
 
@@ -169,9 +173,7 @@ public sealed partial class CleanExecutionStatusViewModel : ObservableObject
 
         TotalPlugins = progressEvent.TotalPlugins;
         CompletedPlugins = progressEvent.CompletedPlugins;
-        OverallProgress = double.IsFinite(progressEvent.OverallProgress)
-            ? Math.Clamp(progressEvent.OverallProgress, 0.0, 1.0)
-            : 0.0;
+        OverallProgress = CleaningRunFormatting.ClampProgressFraction(progressEvent.OverallProgress);
         Phase = progressEvent.Phase;
         IsIndeterminate = progressEvent.IsIndeterminate;
         IsNonCancellable = progressEvent.IsNonCancellable || progressEvent.Phase == CleaningPhase.Committing;

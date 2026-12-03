@@ -168,6 +168,8 @@ public sealed partial class PluginInspectorViewModel : ObservableObject
 
     public SkipListDecision ProtectionDecision => _selectedPlugin?.ProtectionDecision ?? SkipListDecision.Cleanable;
 
+    public bool ShowCleanableProtectionLabel => HasSelection && ProtectionDecision == SkipListDecision.Cleanable;
+
     public string ProtectionStatusLabel => _selectedPlugin?.ProtectionLabel ?? string.Empty;
 
     public string ProtectionPrecedenceNote

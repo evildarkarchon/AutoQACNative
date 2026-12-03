@@ -775,6 +775,331 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task MainWindow_CleanPageModalDialog_TrapsGlobalShortcutsSyncsVmStateAndLetsEscPassThrough()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bundledMod = PluginKey.Parse("BundledProtected.esp");
+        var cleanMod = PluginKey.Parse("CleanMod.esp");
+        var loadOrderResolver = CreateMultiPluginLoadOrderResolver(
+            TargetGame.SkyrimSE,
+            @"C:\Games\SkyrimSE\Data",
+            [bundledMod, cleanMod]);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+
+        var bundledRule = new BundledSkipRule("bundled:test", TargetGame.SkyrimSE, bundledMod, "Excluded by bundled default.");
+        var skipList = Substitute.For<ISkipListService>();
+        skipList.CurrentDocument.Returns(UserSkipListDocument.Empty);
+        skipList.GetHardBlockedMasters(Arg.Any<TargetGame>()).Returns([PluginKey.Parse("Skyrim.esm")]);
+        skipList.GetBundledRules(Arg.Any<TargetGame>()).Returns([bundledRule]);
+        skipList.LoadAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SkipListLoadResult(true, UserSkipListDocument.Empty)));
+        skipList.Evaluate(TargetGame.SkyrimSE, bundledMod)
+            .Returns(new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = bundledMod,
+                Decision = SkipListDecision.SkippedByBundledRule,
+                Reason = bundledRule.Reason,
+                MatchedBundledRule = bundledRule
+            });
+        skipList.Evaluate(TargetGame.SkyrimSE, cleanMod)
+            .Returns(new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = cleanMod,
+                Decision = SkipListDecision.Cleanable
+            });
+
+        var harness = CreateMockedWindow(
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter,
+            skipListService: skipList);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        var modalOpenedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var modalDecisionTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleanView = window.FindControl<Views.Pages.CleanView>("CleanPageView")!;
+        cleanView.OverrideConfirmationPresenter = _ =>
+        {
+            modalOpenedTcs.TrySetResult();
+            return modalDecisionTcs.Task;
+        };
+
+        var dryRunCount = 0;
+        var refreshCount = 0;
+        vm.EnvironmentRibbon.DryRunRequested += (_, _) => dryRunCount++;
+        vm.CleanPage.RefreshRequested += (_, _) => refreshCount++;
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(ct);
+            Dispatcher.UIThread.RunJobs();
+
+            var cleanRow = vm.CleanPage.AllPlugins.Single(r => r.Plugin == cleanMod);
+            var bundledRow = vm.CleanPage.AllPlugins.Single(r => r.Plugin == bundledMod);
+            cleanRow.IsQueued = true;
+            vm.CleanPage.SelectedPlugin = bundledRow;
+            vm.IsLogDrawerExpanded = true;
+            vm.CleanPage.SearchQuery = "Bundled";
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            // Open Skip List override confirmation modal from CleanView.
+            vm.CleanPage.RequestOverrideCommand.Execute(bundledRow);
+            await modalOpenedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.IsModalDialogOpen.ShouldBeTrue();
+
+            // Global shortcuts must ALL be blocked while CleanView's modal dialog is open.
+            RaiseTunnelKey(window, Key.D2, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Clean);
+
+            RaiseTunnelKey(window, Key.L, KeyModifiers.Control);
+            vm.IsLogDrawerExpanded.ShouldBeTrue();
+
+            RaiseTunnelKey(window, Key.F5, KeyModifiers.None);
+            refreshCount.ShouldBe(0);
+
+            RaiseTunnelKey(window, Key.D, KeyModifiers.Control | KeyModifiers.Shift);
+            dryRunCount.ShouldBe(0);
+
+            // Esc must NOT collapse the Live Log Drawer or clear search; it must remain unhandled so FAContentDialog receives it.
+            var escArgs = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            escArgs.Handled.ShouldBeFalse();
+            vm.IsLogDrawerExpanded.ShouldBeTrue();
+            vm.CleanPage.SearchQuery.ShouldBe("Bundled");
+
+            // Dismiss modal -> vm.IsModalDialogOpen resets and global shortcuts resume.
+            modalDecisionTcs.TrySetResult(false);
+            await Task.Delay(30, ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.IsModalDialogOpen.ShouldBeFalse();
+            RaiseTunnelKey(window, Key.D2, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Report);
+        }
+        finally
+        {
+            modalDecisionTcs.TrySetResult(false);
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_OpenCleanRowContextMenu_EscDismissesMenuBeforeDrawerOrSearch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var loadOrderResolver = CreateSinglePluginLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", modA);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+
+        var harness = CreateMockedWindow(
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(ct);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var cleanView = window.FindControl<Views.Pages.CleanView>("CleanPageView")!;
+            var grid = cleanView.FindControl<DataGrid>("CleaningQueueDataGrid")!;
+            var rowA = vm.CleanPage.AllPlugins.Single(r => r.Plugin == modA);
+
+            vm.IsLogDrawerExpanded = true;
+            vm.CleanPage.SearchQuery = "ModA";
+            grid.SelectedItem = rowA;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            // Open row context menu via Shift+F10 on the DataGrid.
+            var shiftF10 = new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.F10,
+                KeyModifiers = KeyModifiers.Shift,
+                Source = grid
+            };
+            grid.RaiseEvent(shiftF10);
+            Dispatcher.UIThread.RunJobs();
+
+            cleanView.ActiveRowContextMenu.ShouldNotBeNull();
+            cleanView.ActiveRowContextMenu!.IsOpen.ShouldBeTrue();
+
+            // 1st Esc: dismisses the open row ContextMenu FIRST; drawer and search remain intact.
+            var esc1 = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            esc1.Handled.ShouldBeTrue();
+            cleanView.ActiveRowContextMenu.IsOpen.ShouldBeFalse();
+            vm.IsLogDrawerExpanded.ShouldBeTrue();
+            vm.CleanPage.SearchQuery.ShouldBe("ModA");
+
+            // 2nd Esc: collapses the Live Log Drawer; search still intact.
+            var esc2 = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            esc2.Handled.ShouldBeTrue();
+            vm.IsLogDrawerExpanded.ShouldBeFalse();
+            vm.CleanPage.SearchQuery.ShouldBe("ModA");
+
+            // 3rd Esc: clears search.
+            var esc3 = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            esc3.Handled.ShouldBeTrue();
+            vm.CleanPage.SearchQuery.ShouldBeEmpty();
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_PopulatedCleanViewAndInspector_PassesVisualTreeAccessibilityAudit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var skyrim = PluginKey.Parse("Skyrim.esm");
+        var dawnguard = PluginKey.Parse("Dawnguard.esm");
+        var bundled = PluginKey.Parse("BundledProtected.esp");
+        var dependent = PluginKey.Parse("DependentMod.esp");
+
+        var loadOrderResolver = CreateMultiPluginLoadOrderResolver(
+            TargetGame.SkyrimSE,
+            @"C:\Games\SkyrimSE\Data",
+            [skyrim, dawnguard, bundled, dependent],
+            declaredMastersByPlugin: new Dictionary<PluginKey, IReadOnlyList<PluginKey>>
+            {
+                [dawnguard] = [skyrim],
+                [bundled] = [skyrim],
+                [dependent] = [skyrim, dawnguard]
+            });
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+
+        var bundledRule = new BundledSkipRule("bundled:audit", TargetGame.SkyrimSE, bundled, "Excluded by bundled default.");
+        var skipList = Substitute.For<ISkipListService>();
+        skipList.CurrentDocument.Returns(UserSkipListDocument.Empty);
+        skipList.GetHardBlockedMasters(Arg.Any<TargetGame>()).Returns([skyrim]);
+        skipList.GetBundledRules(Arg.Any<TargetGame>()).Returns([bundledRule]);
+        skipList.LoadAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SkipListLoadResult(true, UserSkipListDocument.Empty)));
+        skipList.Evaluate(TargetGame.SkyrimSE, skyrim)
+            .Returns(new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = skyrim,
+                Decision = SkipListDecision.HardBlockedMaster,
+                Reason = SkipListEvaluation.HardBlockedMasterReason
+            });
+        skipList.Evaluate(TargetGame.SkyrimSE, bundled)
+            .Returns(new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = bundled,
+                Decision = SkipListDecision.SkippedByBundledRule,
+                Reason = bundledRule.Reason,
+                MatchedBundledRule = bundledRule
+            });
+        skipList.Evaluate(TargetGame.SkyrimSE, dawnguard)
+            .Returns(new SkipListEvaluation { TargetGame = TargetGame.SkyrimSE, Plugin = dawnguard, Decision = SkipListDecision.Cleanable });
+        skipList.Evaluate(TargetGame.SkyrimSE, dependent)
+            .Returns(new SkipListEvaluation { TargetGame = TargetGame.SkyrimSE, Plugin = dependent, Decision = SkipListDecision.Cleanable });
+
+        var harness = CreateMockedWindow(
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter,
+            skipListService: skipList);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(ct);
+            Dispatcher.UIThread.RunJobs();
+
+            var dawnguardRow = vm.CleanPage.AllPlugins.Single(r => r.Plugin == dawnguard);
+            var dependentRow = vm.CleanPage.AllPlugins.Single(r => r.Plugin == dependent);
+            var bundledRow = vm.CleanPage.AllPlugins.Single(r => r.Plugin == bundled);
+
+            // Populate inspector, topological preview strip, live progress bar + commit lock, and log drawer simultaneously.
+            vm.CleanPage.SelectedPlugin = bundledRow;
+            dawnguardRow.IsQueued = true;
+            dependentRow.IsQueued = true;
+            vm.CleanPage.ShowTopologicalOrderPreview.ShouldBeTrue();
+            vm.IsLogDrawerExpanded = true;
+
+            var runId = Guid.NewGuid();
+            vm.BeginRun(CleaningMode.LiveClean, totalPlugins: 2);
+            vm.CleanPage.BeginRun(CleaningMode.LiveClean, [dawnguard, dependent]);
+            vm.ApplyProgressEvent(new PluginPhaseProgressEvent
+            {
+                RunId = runId,
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = dawnguard,
+                PluginIndex = 0,
+                Phase = CleaningPhase.Committing,
+                IsNonCancellable = true,
+                CompletedPlugins = 0,
+                TotalPlugins = 2,
+                OverallProgress = 0.45,
+                TimestampUtc = DateTimeOffset.UtcNow
+            });
+
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            var cleanView = window.FindControl<Views.Pages.CleanView>("CleanPageView")!;
+            var grid = cleanView.FindControl<DataGrid>("CleaningQueueDataGrid")!;
+            grid.GetVisualDescendants().OfType<DataGridRow>().Count().ShouldBeGreaterThan(0);
+
+            foreach (var descendant in window.GetVisualDescendants())
+            {
+                if (descendant is SymbolIcon icon)
+                {
+                    AutomationProperties.GetAccessibilityView(icon).ShouldBe(
+                        AccessibilityView.Raw,
+                        $"Decorative SymbolIcon ({icon.Symbol}) must use AccessibilityView.Raw.");
+                }
+
+                if (descendant is Button button && button.IsVisible && button.IsEffectivelyVisible && button.Focusable)
+                {
+                    var hasVisibleText = button.Content is string s && !string.IsNullOrWhiteSpace(s)
+                        || button.GetVisualDescendants().OfType<TextBlock>().Any(static tb => tb.IsVisible && !string.IsNullOrWhiteSpace(tb.Text));
+                    var autoName = AutomationProperties.GetName(button);
+                    var labeledBy = AutomationProperties.GetLabeledBy(button);
+
+                    if (!hasVisibleText)
+                    {
+                        (string.IsNullOrWhiteSpace(autoName) && labeledBy is null)
+                            .ShouldBeFalse($"Icon-only {button.GetType().Name} '{button.Name ?? "(unnamed)"}' must expose AutomationProperties.Name or LabeledBy.");
+                    }
+                }
+
+                if (descendant is TextBox textBox && textBox.IsVisible)
+                {
+                    var autoName = AutomationProperties.GetName(textBox);
+                    var labeledBy = AutomationProperties.GetLabeledBy(textBox);
+                    (string.IsNullOrWhiteSpace(autoName) && labeledBy is null)
+                        .ShouldBeFalse($"TextBox '{textBox.Name ?? "(unnamed)"}' must expose AutomationProperties.Name or LabeledBy.");
+                }
+            }
+
+            vm.CompleteRun(autoSwitchToReport: false);
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
     private static MainWindow CreateDiMainWindow(IServiceProvider provider)
         => new(
             provider.GetRequiredService<MainWindowViewModel>(),
@@ -791,7 +1116,8 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         ISettingsService? settingsService = null,
         ICleaningEngine? cleaningEngine = null,
         ILoadOrderResolver? loadOrderResolver = null,
-        ICleaningQueueSorter? cleaningQueueSorter = null)
+        ICleaningQueueSorter? cleaningQueueSorter = null,
+        ISkipListService? skipListService = null)
     {
         var registry = ViewModelTestHarness.CreateGameRegistry(out _, out _);
         var settings = settingsService ?? new InMemorySettingsService();
@@ -801,19 +1127,7 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         discovery.ResolveEnvironment(TargetGame.Fallout4, Arg.Any<TargetGameSettings?>())
             .Returns(_ => ViewModelTestHarness.CreateEnvironment(TargetGame.Fallout4, RuntimeEnvironmentKind.VortexDeployed));
 
-        var skipList = Substitute.For<ISkipListService>();
-        skipList.CurrentDocument.Returns(UserSkipListDocument.Empty);
-        skipList.GetHardBlockedMasters(Arg.Any<TargetGame>()).Returns([PluginKey.Parse("Skyrim.esm")]);
-        skipList.GetBundledRules(Arg.Any<TargetGame>()).Returns(Array.Empty<BundledSkipRule>());
-        skipList.LoadAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new SkipListLoadResult(true, UserSkipListDocument.Empty)));
-        skipList.Evaluate(Arg.Any<TargetGame>(), Arg.Any<PluginKey>())
-            .Returns(call => new SkipListEvaluation
-            {
-                TargetGame = call.ArgAt<TargetGame>(0),
-                Plugin = call.ArgAt<PluginKey>(1),
-                Decision = SkipListDecision.Cleanable
-            });
+        var skipList = skipListService ?? CreateDefaultCleanableSkipListService();
 
         var loot = Substitute.For<ILootMetadataService>();
         if (lootSnapshot is not null)
@@ -871,38 +1185,72 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         return (window, vm);
     }
 
+    private static ISkipListService CreateDefaultCleanableSkipListService()
+    {
+        var skipList = Substitute.For<ISkipListService>();
+        skipList.CurrentDocument.Returns(UserSkipListDocument.Empty);
+        skipList.GetHardBlockedMasters(Arg.Any<TargetGame>()).Returns([PluginKey.Parse("Skyrim.esm")]);
+        skipList.GetBundledRules(Arg.Any<TargetGame>()).Returns(Array.Empty<BundledSkipRule>());
+        skipList.LoadAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SkipListLoadResult(true, UserSkipListDocument.Empty)));
+        skipList.Evaluate(Arg.Any<TargetGame>(), Arg.Any<PluginKey>())
+            .Returns(call => new SkipListEvaluation
+            {
+                TargetGame = call.ArgAt<TargetGame>(0),
+                Plugin = call.ArgAt<PluginKey>(1),
+                Decision = SkipListDecision.Cleanable
+            });
+        return skipList;
+    }
+
     private static ILoadOrderResolver CreateSinglePluginLoadOrderResolver(
         TargetGame game,
         string dataDirectory,
         PluginKey plugin)
+        => CreateMultiPluginLoadOrderResolver(game, dataDirectory, [plugin]);
+
+    private static ILoadOrderResolver CreateMultiPluginLoadOrderResolver(
+        TargetGame game,
+        string dataDirectory,
+        IReadOnlyList<PluginKey> plugins,
+        IReadOnlyDictionary<PluginKey, IReadOnlyList<PluginKey>>? declaredMastersByPlugin = null)
     {
-        var filePath = Path.Combine(dataDirectory, plugin.FileName);
-        var header = new PluginHeaderInfo(
-            Plugin: plugin,
-            FilePath: filePath,
-            RawFlags: plugin.Type == PluginType.Master ? 0x0000_0001u : 0u,
-            HasEsmFlag: plugin.Type == PluginType.Master,
-            HasEslFlag: plugin.Type == PluginType.Light,
-            IsLocalized: false,
-            HeaderVersion: 1.7f,
-            FormVersion: 44,
-            DeclaredMasters: Array.Empty<PluginKey>(),
-            LastWriteTimeUtc: DateTimeOffset.UtcNow);
-        var entry = new ResolvedLoadOrderEntry(
-            Plugin: plugin,
-            FilePath: filePath,
-            GlobalLoadOrderIndex: 0,
-            Header: header,
-            ActivationState: PluginActivationState.Active,
-            OfficialIndex: null,
-            CreationClubIndex: null,
-            PluginsTxtIndex: 0);
+        var entries = new List<ResolvedLoadOrderEntry>(plugins.Count);
+        for (var i = 0; i < plugins.Count; i++)
+        {
+            var plugin = plugins[i];
+            var filePath = Path.Combine(dataDirectory, plugin.FileName);
+            var masters = declaredMastersByPlugin is not null && declaredMastersByPlugin.TryGetValue(plugin, out var list)
+                ? list
+                : Array.Empty<PluginKey>();
+            var header = new PluginHeaderInfo(
+                Plugin: plugin,
+                FilePath: filePath,
+                RawFlags: plugin.Type == PluginType.Master ? 0x0000_0001u : 0u,
+                HasEsmFlag: plugin.Type == PluginType.Master,
+                HasEslFlag: plugin.Type == PluginType.Light,
+                IsLocalized: false,
+                HeaderVersion: 1.7f,
+                FormVersion: 44,
+                DeclaredMasters: masters,
+                LastWriteTimeUtc: DateTimeOffset.UtcNow);
+            entries.Add(new ResolvedLoadOrderEntry(
+                Plugin: plugin,
+                FilePath: filePath,
+                GlobalLoadOrderIndex: i,
+                Header: header,
+                ActivationState: PluginActivationState.Active,
+                OfficialIndex: null,
+                CreationClubIndex: null,
+                PluginsTxtIndex: i));
+        }
+
         var loadOrder = new ResolvedLoadOrder(
             game,
             dataDirectory,
             null,
             null,
-            [entry],
+            entries,
             Array.Empty<UnreadablePluginDiagnostic>());
 
         var resolver = Substitute.For<ILoadOrderResolver>();
@@ -911,14 +1259,27 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
             .Returns(call =>
             {
                 var target = call.ArgAt<PluginKey>(1);
-                return loadOrder.TryGetPlugin(target, out var resolved)
-                    ? TransitiveMasterClosure.Success(target, Array.Empty<ResolvedLoadOrderEntry>(), [resolved])
-                    : TransitiveMasterClosure.TargetMissing(target, dataDirectory);
+                if (!loadOrder.TryGetPlugin(target, out var resolved))
+                {
+                    return TransitiveMasterClosure.TargetMissing(target, dataDirectory);
+                }
+
+                var orderedMasters = new List<ResolvedLoadOrderEntry>();
+                foreach (var masterKey in resolved.Header.DeclaredMasters)
+                {
+                    if (loadOrder.TryGetPlugin(masterKey, out var masterEntry))
+                    {
+                        orderedMasters.Add(masterEntry);
+                    }
+                }
+
+                var closureEntries = new List<ResolvedLoadOrderEntry>(orderedMasters) { resolved };
+                return TransitiveMasterClosure.Success(target, orderedMasters, closureEntries);
             });
         return resolver;
     }
 
-    private static void RaiseTunnelKey(Window window, Key key, KeyModifiers modifiers)
+    private static KeyEventArgs RaiseTunnelKey(Window window, Key key, KeyModifiers modifiers)
     {
         var args = new KeyEventArgs
         {
@@ -930,6 +1291,7 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
 
         window.RaiseEvent(args);
         Dispatcher.UIThread.RunJobs();
+        return args;
     }
 
     private sealed class FakeThemePlatformProbe : IThemePlatformProbe

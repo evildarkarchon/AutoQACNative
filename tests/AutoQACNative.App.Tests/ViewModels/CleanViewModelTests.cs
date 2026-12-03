@@ -850,7 +850,7 @@ public sealed class CleanViewModelTests : IDisposable
             TimestampUtc = DateTimeOffset.UtcNow
         });
         sut.ExecutionStatus.PassNumber.ShouldBe(2);
-        sut.ExecutionStatus.PhaseLabel.ShouldContain("Pass 2 / 3");
+        sut.ExecutionStatus.PhaseLabel.ShouldContain("Pass 2/3");
         sut.ExecutionStatus.IsIndeterminate.ShouldBeFalse();
         sut.ExecutionStatus.OverallProgress.ShouldBe(0.2);
 
@@ -1068,6 +1068,189 @@ public sealed class CleanViewModelTests : IDisposable
         rowA.LootStatus.ShouldBe(LootCleaningStatus.Unknown);
         rowA.LootUnknownReason.ShouldBe(LootUnknownReason.MetadataUnavailable);
         rowA.IsQueued.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ToggleQueueSelectionForRows_UnderAllFilter_PreservesVisiblePluginsWithoutRebuild_AndTogglesTwiceCleanly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = MakeEntry("ModA.esp", 0);
+        var modB = MakeEntry("ModB.esp", 1);
+        var loadOrder = new ResolvedLoadOrder(
+            TargetGame.SkyrimSE,
+            @"C:\Games\SkyrimSE\Data",
+            null,
+            null,
+            [modA, modB],
+            []);
+
+        var resolver = CreateResolver(loadOrder, new Dictionary<PluginKey, TransitiveMasterClosure>());
+        var skipList = Substitute.For<ISkipListService>();
+        skipList.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => MakeSkipEval(TargetGame.SkyrimSE, call.ArgAt<PluginKey>(1), SkipListDecision.Cleanable));
+
+        var sut = new CleanViewModel(resolver, new CleaningQueueSorter(resolver), skipList);
+        await sut.LoadQueueAsync(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", cancellationToken: ct);
+
+        var visibleCollectionChanges = 0;
+        sut.VisiblePlugins.CollectionChanged += (_, _) => visibleCollectionChanges++;
+
+        var selectedRows = sut.AllPlugins.ToArray();
+
+        // Under All filter, toggling twice (ON then OFF) must NOT clear/rebuild VisiblePlugins.
+        var first = sut.ToggleQueueSelectionForRows(selectedRows);
+        first.NewQueuedState.ShouldBeTrue();
+        first.ToggledCount.ShouldBe(2);
+        visibleCollectionChanges.ShouldBe(0);
+        sut.AllPlugins.All(static r => r.IsQueued).ShouldBeTrue();
+
+        var second = sut.ToggleQueueSelectionForRows(selectedRows);
+        second.NewQueuedState.ShouldBeFalse();
+        second.ToggledCount.ShouldBe(2);
+        visibleCollectionChanges.ShouldBe(0);
+        sut.AllPlugins.All(static r => !r.IsQueued).ShouldBeTrue();
+
+        // Under Queued filter, toggling DOES rebuild VisiblePlugins so membership stays accurate.
+        sut.SetFilterCommand.Execute(CleanQueueFilterKind.Queued);
+        visibleCollectionChanges = 0;
+        sut.VisiblePlugins.ShouldBeEmpty();
+
+        sut.ToggleQueueSelectionForRows(selectedRows);
+        visibleCollectionChanges.ShouldBeGreaterThan(0);
+        sut.VisiblePlugins.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task TopologicalOrderPreview_AppearsForAlreadyInOrderMasterDependentQueue_WithLiveAndDryRunExplanation()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var master = MakeEntry("BaseMod.esm", 0);
+        var dependent = MakeEntry("DependentPatch.esp", 1, PluginActivationState.Active, "BaseMod.esm");
+        var independent = MakeEntry("Standalone.esp", 2, PluginActivationState.Active);
+
+        var loadOrder = new ResolvedLoadOrder(
+            TargetGame.SkyrimSE,
+            @"C:\Games\SkyrimSE\Data",
+            null,
+            null,
+            [master, dependent, independent],
+            []);
+
+        var closures = new Dictionary<PluginKey, TransitiveMasterClosure>
+        {
+            [master.Plugin] = TransitiveMasterClosure.Success(master.Plugin, [], [master]),
+            [dependent.Plugin] = TransitiveMasterClosure.Success(dependent.Plugin, [master], [master, dependent]),
+            [independent.Plugin] = TransitiveMasterClosure.Success(independent.Plugin, [], [independent])
+        };
+
+        var resolver = CreateResolver(loadOrder, closures);
+        var sorter = new CleaningQueueSorter(resolver);
+        var skipList = Substitute.For<ISkipListService>();
+        skipList.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => MakeSkipEval(TargetGame.SkyrimSE, call.ArgAt<PluginKey>(1), SkipListDecision.Cleanable));
+
+        var sut = new CleanViewModel(resolver, sorter, skipList);
+        await sut.LoadQueueAsync(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", cancellationToken: ct);
+
+        var masterRow = sut.AllPlugins.Single(r => r.Plugin == master.Plugin);
+        var dependentRow = sut.AllPlugins.Single(r => r.Plugin == dependent.Plugin);
+        var independentRow = sut.AllPlugins.Single(r => r.Plugin == independent.Plugin);
+
+        // Two unrelated queued plugins -> preview stays hidden.
+        masterRow.IsQueued = true;
+        independentRow.IsQueued = true;
+        sut.ShowTopologicalOrderPreview.ShouldBeFalse();
+
+        // Top-to-bottom queuing of Master followed by Dependent (IsReordered == false, QueuedDependents.Count > 0)
+        // MUST show the topological preview strip and explain live disk/output reload vs Dry Run in-memory chaining.
+        independentRow.IsQueued = false;
+        dependentRow.IsQueued = true;
+
+        sut.CurrentQueuePlan.ShouldNotBeNull();
+        sut.CurrentQueuePlan!.IsReordered.ShouldBeFalse();
+        sut.ShowTopologicalOrderPreview.ShouldBeTrue();
+        sut.TopologicalOrderSummary.ShouldContain("BaseMod.esm");
+        sut.TopologicalOrderSummary.ShouldContain("DependentPatch.esp");
+        sut.TopologicalOrderSummary.ShouldContain("live Clean");
+        sut.TopologicalOrderSummary.ShouldContain("Dry Run");
+    }
+
+    [Fact]
+    public void ExecutionStatus_EffectiveIsIndeterminate_HonorsReducedMotion_AndDelegatesFormatting()
+    {
+        var sut = new CleanViewModel();
+        var runId = Guid.NewGuid();
+        var plugin = PluginKey.Parse("Dawnguard.esm");
+
+        sut.BeginRun(CleaningMode.DryRun, [plugin]);
+        sut.ExecutionStatus.ModeLabel.ShouldBe(AutoQACNative.App.Execution.CleaningRunFormatting.FormatLiveModeLabel(CleaningMode.DryRun));
+        sut.ExecutionStatus.CounterText.ShouldBe("1 / 1");
+
+        sut.ApplyProgressEvent(new PluginPhaseProgressEvent
+        {
+            RunId = runId,
+            TargetGame = TargetGame.SkyrimSE,
+            Plugin = plugin,
+            PluginIndex = 0,
+            Phase = CleaningPhase.LoadingMasters,
+            IsIndeterminate = true,
+            CompletedPlugins = 0,
+            TotalPlugins = 1,
+            OverallProgress = 0.25,
+            TimestampUtc = DateTimeOffset.UtcNow
+        });
+
+        sut.ExecutionStatus.IsIndeterminate.ShouldBeTrue();
+        sut.ExecutionStatus.EffectiveIsIndeterminate.ShouldBeTrue();
+        sut.ExecutionStatus.PhaseLabel.ShouldBe(AutoQACNative.App.Execution.CleaningRunFormatting.FormatPhaseLabel(CleaningPhase.LoadingMasters));
+
+        // Enabling Reduced Motion (or High Contrast) suppresses indeterminate animation while keeping deterministic progress & text.
+        sut.ApplyReducedMotion(true);
+        sut.IsReducedMotionEnabled.ShouldBeTrue();
+        sut.ExecutionStatus.IsIndeterminate.ShouldBeTrue();
+        sut.ExecutionStatus.EffectiveIsIndeterminate.ShouldBeFalse();
+        sut.ExecutionStatus.ProgressPercent.ShouldBe(25.0);
+        sut.ExecutionStatus.PhaseLabel.ShouldBe("Loading Masters");
+
+        sut.ApplyReducedMotion(false);
+        sut.ExecutionStatus.EffectiveIsIndeterminate.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void LootAdvisoryNote_PreservesBothDeletedNavmeshWarningAndRequiresManualFixNote()
+    {
+        var row = new CleanQueuePluginRowViewModel(
+            plugin: PluginKey.Parse("ComplexMod.esp"),
+            filePath: @"C:\Games\SkyrimSE\Data\ComplexMod.esp",
+            loadOrderIndex: 1,
+            activationState: PluginActivationState.Active,
+            header: null,
+            masters: Array.Empty<PluginMasterEntryViewModel>(),
+            missingMasters: Array.Empty<MissingMasterDiagnostic>(),
+            unreadableMasters: Array.Empty<UnreadableMasterDiagnostic>(),
+            dependencyCycles: Array.Empty<DependencyCycleDiagnostic>(),
+            dependencyFailureReason: null);
+
+        row.ApplyLootEvaluation(new PluginLootEvaluation
+        {
+            Plugin = row.Plugin,
+            Status = LootCleaningStatus.KnownDirty,
+            ComputedCrc32 = 0x11223344,
+            MatchedDirtyEntry = new LootDirtyEntry(
+                Crc32: 0x11223344,
+                ItmCount: 5,
+                UdrCount: 2,
+                NavCount: 3,
+                Utility: "SSEEdit 4.0.4",
+                Detail: "Requires manual fix",
+                RequiresManualFix: true)
+        });
+
+        row.HasDeletedNavmeshWarning.ShouldBeTrue();
+        row.HasLootAdvisoryNote.ShouldBeTrue();
+        row.LootAdvisoryNote.ShouldNotBeNull();
+        row.LootAdvisoryNote!.ShouldContain("3 deleted navmeshes");
+        row.LootAdvisoryNote!.ShouldContain("manual fixing is required");
     }
 }
 

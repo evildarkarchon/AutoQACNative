@@ -91,9 +91,12 @@
                        AutomationProperties.HeadingLevel="3" />
 
             <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
-              <controls:ProtectionBadge Decision="{Binding ProtectionDecision}"
+              <controls:ProtectionBadge x:Name="InspectorProtectionBadge"
+                                        Decision="{Binding ProtectionDecision}"
                                         HideWhenCleanable="True" />
-              <TextBlock Text="{Binding ProtectionStatusLabel}"
+              <TextBlock x:Name="InspectorCleanableStatusText"
+                         IsVisible="{Binding ShowCleanableProtectionLabel}"
+                         Text="{Binding ProtectionStatusLabel}"
                          FontWeight="SemiBold"
                          VerticalAlignment="Center" />
             </WrapPanel>

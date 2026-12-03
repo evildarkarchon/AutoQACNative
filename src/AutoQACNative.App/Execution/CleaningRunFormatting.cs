@@ -100,11 +100,14 @@ public static class CleaningRunFormatting
         return string.Create(CultureInfo.InvariantCulture, $"{percent}%");
     }
 
+    public static string FormatLiveModeLabel(CleaningMode mode)
+        => mode == CleaningMode.DryRun ? "Dry Run" : "Cleaning";
+
     public static string FormatWindowTitleLiveSuffix(CleaningMode mode, int current, int total)
     {
         var safeTotal = Math.Max(0, total);
         var safeCurrent = ClampPluginCounter(current, safeTotal);
-        var modeLabel = mode == CleaningMode.DryRun ? "Dry Run" : "Cleaning";
+        var modeLabel = FormatLiveModeLabel(mode);
         return string.Create(CultureInfo.InvariantCulture, $"[{modeLabel} {safeCurrent}/{safeTotal}]");
     }
 

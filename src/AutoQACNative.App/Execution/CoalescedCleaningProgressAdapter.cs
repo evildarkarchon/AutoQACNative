@@ -61,6 +61,16 @@ public sealed class CoalescedCleaningProgressAdapter : IProgress<CleaningProgres
         }
     }
 
+    /// <summary>
+    /// Synchronously drains all queued progress events in FIFO order on the caller's thread.
+    /// Call on the UI thread immediately before <see cref="Dispose"/> when a run finishes,
+    /// cancels, or fails so background-priority callbacks are never dropped before completion.
+    /// </summary>
+    public void Flush()
+    {
+        DrainPending();
+    }
+
     public void Dispose()
     {
         lock (_sync)
