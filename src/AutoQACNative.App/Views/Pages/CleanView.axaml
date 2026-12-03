@@ -3,11 +3,48 @@
              xmlns:controls="using:AutoQACNative.App.Controls"
              xmlns:fi="using:FluentIcons.Avalonia.Fluent"
              xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
+             xmlns:views="using:AutoQACNative.App.Views.Pages"
              x:Class="AutoQACNative.App.Views.Pages.CleanView"
              x:DataType="pages:CleanViewModel">
-  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="14,12">
+  <UserControl.Styles>
+    <Style Selector="Button.filter-chip">
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
+      <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceCardBrush}" />
+      <Setter Property="CornerRadius" Value="16" />
+    </Style>
+    <Style Selector="Button.filter-chip.active">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusHighlightBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.row-action-button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="MinWidth" Value="32" />
+      <Setter Property="MinHeight" Value="32" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid x:Name="CleanRootGrid" Margin="14,12">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" MinWidth="320" />
+      <ColumnDefinition Width="Auto" />
+      <ColumnDefinition Width="360" MinWidth="280" MaxWidth="520" />
+    </Grid.ColumnDefinitions>
+
     <!-- Left: Cleaning Queue master pane -->
-    <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="10">
+    <Grid Grid.Column="0"
+          RowDefinitions="Auto,Auto,Auto,Auto,*"
+          RowSpacing="8"
+          Margin="0,0,4,0">
+      <!-- Row 0: Heading, Search landmark, Refresh, Inspector toggle -->
       <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
         <TextBlock Grid.Column="0"
                    Text="Cleaning Queue"
@@ -18,15 +55,16 @@
         <TextBox x:Name="QueueSearchBox"
                  Grid.Column="1"
                  Classes="hit-target"
-                 PlaceholderText="Search Plugins in Cleaning Queue..."
+                 PlaceholderText="Filter Plugins in Cleaning Queue..."
                  Text="{Binding SearchQuery, Mode=TwoWay}"
-                 ToolTip.Tip="Search Plugins in Cleaning Queue (Ctrl+F)"
+                 ToolTip.Tip="Filter Cleaning Queue (Ctrl+F, Esc to clear)"
                  AutomationProperties.LandmarkType="Search"
                  AutomationProperties.AccessibilityView="Control"
-                 AutomationProperties.Name="Search Plugins in Cleaning Queue"
+                 AutomationProperties.Name="Filter Cleaning Queue"
                  AutomationProperties.AcceleratorKey="Ctrl+F" />
 
-        <Button Grid.Column="2"
+        <Button x:Name="RefreshQueueButton"
+                Grid.Column="2"
                 Classes="hit-target"
                 Command="{Binding RefreshCommand}"
                 ToolTip.Tip="Refresh Cleaning Queue (F5)"
@@ -42,7 +80,8 @@
           </StackPanel>
         </Button>
 
-        <ToggleButton Grid.Column="3"
+        <ToggleButton x:Name="ToggleInspectorButton"
+                      Grid.Column="3"
                       Classes="hit-target"
                       IsChecked="{Binding IsInspectorExpanded, Mode=OneWay}"
                       Command="{Binding ToggleInspectorCommand}"
@@ -53,24 +92,475 @@
         </ToggleButton>
       </Grid>
 
-      <Border Grid.Row="1"
+      <!-- Row 1: Filter chips & Select LOOT-Dirty Plugins preset -->
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <WrapPanel Grid.Column="0"
+                   Orientation="Horizontal"
+                   ItemSpacing="6"
+                   LineSpacing="6"
+                   VerticalAlignment="Center">
+          <Button x:Name="FilterAllChip"
+                  Classes="hit-target filter-chip"
+                  Classes.active="{Binding IsAllFilterSelected}"
+                  Command="{Binding SetFilterCommand}"
+                  CommandParameter="{x:Static pages:CleanQueueFilterKind.All}"
+                  AutomationProperties.Name="Filter: All Plugins">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="All" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding AllPluginCount}"
+                         Classes="tabular-mono"
+                         FontSize="12"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="FilterQueuedChip"
+                  Classes="hit-target filter-chip"
+                  Classes.active="{Binding IsQueuedFilterSelected}"
+                  Command="{Binding SetFilterCommand}"
+                  CommandParameter="{x:Static pages:CleanQueueFilterKind.Queued}"
+                  AutomationProperties.Name="Filter: Queued Plugins">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="Queued" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding QueuedPluginCount}"
+                         Classes="tabular-mono"
+                         FontSize="12"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="FilterLootDirtyChip"
+                  Classes="hit-target filter-chip"
+                  Classes.active="{Binding IsLootDirtyFilterSelected}"
+                  Command="{Binding SetFilterCommand}"
+                  CommandParameter="{x:Static pages:CleanQueueFilterKind.LootDirty}"
+                  AutomationProperties.Name="Filter: LOOT Dirty Plugins">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="LOOT Dirty" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding LootDirtyCount}"
+                         Classes="tabular-mono"
+                         FontSize="12"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="FilterSkipListChip"
+                  Classes="hit-target filter-chip"
+                  Classes.active="{Binding IsSkipListFilterSelected}"
+                  Command="{Binding SetFilterCommand}"
+                  CommandParameter="{x:Static pages:CleanQueueFilterKind.SkipList}"
+                  AutomationProperties.Name="Filter: Skip List Plugins">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="Skip List" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding SkipListCount}"
+                         Classes="tabular-mono"
+                         FontSize="12"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="FilterIssuesChip"
+                  Classes="hit-target filter-chip"
+                  Classes.active="{Binding IsIssuesFilterSelected}"
+                  Command="{Binding SetFilterCommand}"
+                  CommandParameter="{x:Static pages:CleanQueueFilterKind.Issues}"
+                  AutomationProperties.Name="Filter: Plugins with Issues">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="Issues" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding IssuesCount}"
+                         Classes="tabular-mono"
+                         FontSize="12"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </WrapPanel>
+
+        <Button x:Name="SelectLootDirtyButton"
+                Grid.Column="1"
+                Classes="hit-target"
+                Command="{Binding SelectLootDirtyPluginsCommand}"
+                VerticalAlignment="Center"
+                ToolTip.Tip="Select LOOT-Dirty Plugins (auto-excludes Hard-Blocked Masters, Skip List rules, and nav-only entries)"
+                AutomationProperties.Name="Select LOOT-Dirty Plugins">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Filter"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Select LOOT-Dirty Plugins" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <!-- Row 2: Pre-flight topological-order preview strip -->
+      <Border x:Name="TopologicalOrderPreviewStrip"
+              Grid.Row="2"
+              IsVisible="{Binding ShowTopologicalOrderPreview}"
+              Background="{DynamicResource StatusDryRunBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,6"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Pre-flight Execution Order Preview">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <fi:SymbolIcon Symbol="Info"
+                         IconVariant="Regular"
+                         FontSize="14"
+                         Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock x:Name="TopologicalOrderSummaryText"
+                     Text="{Binding TopologicalOrderSummary}"
+                     Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <!-- Row 3: Slim live execution batch progress bar (no animated spinners/shimmers/transitions) -->
+      <Border x:Name="LiveExecutionProgressBar"
+              Grid.Row="3"
+              IsVisible="{Binding ExecutionStatus.IsActive}"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource StatusHighlightBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="12,8"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Live Cleaning Progress">
+        <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <WrapPanel Grid.Column="0"
+                       Orientation="Horizontal"
+                       ItemSpacing="8"
+                       LineSpacing="4"
+                       VerticalAlignment="Center">
+              <TextBlock x:Name="ExecutionModeText"
+                         Text="{Binding ExecutionStatus.ModeLabel}"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center" />
+              <TextBlock x:Name="ExecutionCounterText"
+                         Text="{Binding ExecutionStatus.CounterText}"
+                         Classes="tabular-mono"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center" />
+              <TextBlock Text="·"
+                         Classes="caption"
+                         IsVisible="{Binding ExecutionStatus.ActivePluginName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                         VerticalAlignment="Center" />
+              <TextBlock x:Name="ExecutionActivePluginText"
+                         Text="{Binding ExecutionStatus.ActivePluginName}"
+                         IsVisible="{Binding ExecutionStatus.ActivePluginName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                         FontWeight="SemiBold"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <TextBlock Text="·"
+                         Classes="caption"
+                         IsVisible="{Binding ExecutionStatus.HasPassNumber}"
+                         VerticalAlignment="Center" />
+              <TextBlock x:Name="ExecutionPassText"
+                         Text="{Binding ExecutionStatus.PassDisplayText}"
+                         IsVisible="{Binding ExecutionStatus.HasPassNumber}"
+                         Classes="tabular-mono"
+                         VerticalAlignment="Center" />
+              <TextBlock Text="·"
+                         Classes="caption"
+                         VerticalAlignment="Center" />
+              <TextBlock x:Name="ExecutionPhaseText"
+                         Text="{Binding ExecutionStatus.PhaseLabel}"
+                         Classes="caption"
+                         VerticalAlignment="Center" />
+            </WrapPanel>
+
+            <Button x:Name="CancelRunButton"
+                    Grid.Column="1"
+                    Classes="hit-target"
+                    Content="{Binding ExecutionStatus.CancelButtonLabel}"
+                    Command="{Binding ExecutionStatus.CancelRunCommand}"
+                    IsEnabled="{Binding ExecutionStatus.CanCancelRun}"
+                    ToolTip.Tip="Cancel after the current safe checkpoint (never interrupts atomic commit)"
+                    AutomationProperties.Name="Cancel Run" />
+          </Grid>
+
+          <ProgressBar x:Name="ExecutionBatchProgressBar"
+                       Grid.Row="1"
+                       Minimum="0"
+                       Maximum="100"
+                       Height="6"
+                       Value="{Binding ExecutionStatus.ProgressPercent}"
+                       IsIndeterminate="{Binding ExecutionStatus.IsIndeterminate}"
+                       AutomationProperties.Name="Cleaning batch progress" />
+
+          <!-- Distinct non-cancellable atomic commit lock indicator -->
+          <Border x:Name="NonCancellableCommitIndicator"
+                  Grid.Row="2"
+                  IsVisible="{Binding ExecutionStatus.IsNonCancellable}"
+                  Background="{DynamicResource StatusCommitLockBackgroundBrush}"
+                  BorderBrush="{DynamicResource StatusCommitLockBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="8,4">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="LockClosed"
+                             IconVariant="Filled"
+                             FontSize="13"
+                             Foreground="{DynamicResource StatusCommitLockForegroundBrush}"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock x:Name="NonCancellableNoticeText"
+                         Text="{Binding ExecutionStatus.NonCancellableNotice}"
+                         Foreground="{DynamicResource StatusCommitLockForegroundBrush}"
+                         FontSize="12"
+                         FontWeight="SemiBold"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- Row 4: Cleaning Queue DataGrid or EmptyStateView -->
+      <Border Grid.Row="4"
               Background="{DynamicResource WorkbenchSurfaceCardBrush}"
               BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
               BorderThickness="1"
               CornerRadius="8"
-              Padding="16">
-        <controls:EmptyStateView IconSymbol="Info"
-                                 Title="{Binding EmptyStateTitle}"
-                                 Description="{Binding EmptyStateDescription}"
-                                 ActionText="{Binding EmptyStateActionLabel}"
-                                 ActionCommand="{Binding EmptyStateActionCommand}" />
+              ClipToBounds="True">
+        <Grid>
+          <!-- Virtualized read-only Cleaning Queue DataGrid (~34 DIP rows) -->
+          <DataGrid x:Name="CleaningQueueDataGrid"
+                    IsVisible="{Binding HasVisiblePlugins}"
+                    ItemsSource="{Binding VisiblePlugins}"
+                    SelectionMode="Extended"
+                    IsReadOnly="True"
+                    AutoGenerateColumns="False"
+                    CanUserResizeColumns="True"
+                    CanUserReorderColumns="False"
+                    CanUserSortColumns="True"
+                    GridLinesVisibility="Horizontal"
+                    HeadersVisibility="Column"
+                    RowHeight="34"
+                    AutomationProperties.Name="Cleaning Queue">
+            <DataGrid.Columns>
+              <!-- Column 1: Queue Checkbox -->
+              <DataGridTemplateColumn Width="48"
+                                      CanUserResize="False"
+                                      CanUserSort="False">
+                <DataGridTemplateColumn.Header>
+                  <TextBlock Text="Queue"
+                             AutomationProperties.Name="Queue Selection" />
+                </DataGridTemplateColumn.Header>
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate x:DataType="pages:CleanQueuePluginRowViewModel">
+                    <CheckBox IsChecked="{Binding IsQueued, Mode=TwoWay}"
+                              IsEnabled="{Binding CanToggleQueue}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              MinWidth="32"
+                              MinHeight="32"
+                              Padding="0"
+                              AutomationProperties.Name="{Binding QueueToggleAutomationName}" />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+
+              <!-- Column 2: Plugin Filename -->
+              <DataGridTemplateColumn Width="2*"
+                                      MinWidth="170"
+                                      SortMemberPath="FileName">
+                <DataGridTemplateColumn.Header>
+                  <TextBlock Text="Plugin"
+                             AutomationProperties.Name="Plugin" />
+                </DataGridTemplateColumn.Header>
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate x:DataType="pages:CleanQueuePluginRowViewModel">
+                    <StackPanel Orientation="Horizontal"
+                                Spacing="6"
+                                Margin="8,0"
+                                VerticalAlignment="Center">
+                      <fi:SymbolIcon Symbol="ErrorCircle"
+                                     IconVariant="Filled"
+                                     FontSize="13"
+                                     IsVisible="{Binding HasDependencyIssues}"
+                                     Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                                     ToolTip.Tip="{Binding DependencyFailureReason}"
+                                     VerticalAlignment="Center"
+                                     AutomationProperties.AccessibilityView="Raw" />
+                      <TextBlock Text="{Binding FileName}"
+                                 Classes.subdued-row="{Binding IsSubduedRow}"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding FileName}"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+
+              <!-- Column 3: LOOT Cleaning Status (strictly subdued + deleted-NAVM / nav-only cues) -->
+              <DataGridTemplateColumn Width="1.45*"
+                                      MinWidth="165"
+                                      SortMemberPath="LootStatus">
+                <DataGridTemplateColumn.Header>
+                  <TextBlock Text="LOOT Status"
+                             AutomationProperties.Name="LOOT Cleaning Status" />
+                </DataGridTemplateColumn.Header>
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate x:DataType="pages:CleanQueuePluginRowViewModel">
+                    <StackPanel Orientation="Horizontal"
+                                Spacing="6"
+                                Margin="6,0"
+                                VerticalAlignment="Center">
+                      <controls:LootStatusChip Status="{Binding LootStatus}"
+                                               UnknownReason="{Binding LootUnknownReason}"
+                                               HideWhenUnset="False" />
+
+                      <Border IsVisible="{Binding HasDeletedNavmeshWarning}"
+                              Background="{DynamicResource AdvisoryLootBackgroundBrush}"
+                              BorderBrush="{DynamicResource AdvisoryLootBorderBrush}"
+                              BorderThickness="1"
+                              CornerRadius="4"
+                              Padding="5,1"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="{Binding LootAdvisoryNote}"
+                              AutomationProperties.Name="Deleted navmesh warning">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <fi:SymbolIcon Symbol="Warning"
+                                         IconVariant="Regular"
+                                         FontSize="12"
+                                         Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                         VerticalAlignment="Center"
+                                         AutomationProperties.AccessibilityView="Raw" />
+                          <TextBlock Text="NAVM"
+                                     Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                     FontSize="11"
+                                     FontWeight="SemiBold"
+                                     VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Border>
+
+                      <Border IsVisible="{Binding IsNavOnly}"
+                              Background="{DynamicResource AdvisoryLootBackgroundBrush}"
+                              BorderBrush="{DynamicResource AdvisoryLootBorderBrush}"
+                              BorderThickness="1"
+                              CornerRadius="4"
+                              Padding="5,1"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="{Binding LootAdvisoryNote}"
+                              AutomationProperties.Name="Manual navmesh fix required">
+                        <TextBlock Text="Nav-only"
+                                   Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+                      </Border>
+                    </StackPanel>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+
+              <!-- Column 4: Protection / Skip List -->
+              <DataGridTemplateColumn Width="1.2*"
+                                      MinWidth="145"
+                                      SortMemberPath="ProtectionDecision">
+                <DataGridTemplateColumn.Header>
+                  <TextBlock Text="Protection"
+                             AutomationProperties.Name="Protection and Skip List" />
+                </DataGridTemplateColumn.Header>
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate x:DataType="pages:CleanQueuePluginRowViewModel">
+                    <Border Margin="6,0" VerticalAlignment="Center">
+                      <controls:ProtectionBadge Decision="{Binding ProtectionDecision}"
+                                                HideWhenCleanable="True" />
+                    </Border>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+
+              <!-- Column 5: Run Status + Orthogonal Warnings + Compact Quick Actions -->
+              <DataGridTemplateColumn Width="1.65*"
+                                      MinWidth="190"
+                                      SortMemberPath="RunStatus">
+                <DataGridTemplateColumn.Header>
+                  <TextBlock Text="Run Status"
+                             AutomationProperties.Name="Run Status and Warnings" />
+                </DataGridTemplateColumn.Header>
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate x:DataType="pages:CleanQueuePluginRowViewModel">
+                    <Grid ColumnDefinitions="*,Auto"
+                          Margin="6,0,4,0"
+                          VerticalAlignment="Center">
+                      <StackPanel Grid.Column="0"
+                                  Orientation="Horizontal"
+                                  Spacing="6"
+                                  VerticalAlignment="Center">
+                        <controls:CleaningStatusBadge Status="{Binding RunStatus}"
+                                                      LiveState="{Binding LiveState}"
+                                                      HideWhenUnset="True" />
+                        <controls:WarningsPill WarningCount="{Binding WarningCount}"
+                                               HideWhenZero="True" />
+                      </StackPanel>
+
+                      <Button Grid.Column="1"
+                              Classes="row-action-button"
+                              Click="OnRowQuickActionsButtonClick"
+                              ToolTip.Tip="Plugin quick actions (Shift+F10)"
+                              AutomationProperties.Name="{Binding FileName, StringFormat='Quick actions for {0}'}">
+                        <fi:SymbolIcon Symbol="MoreHorizontal"
+                                       IconVariant="Regular"
+                                       FontSize="14"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       AutomationProperties.AccessibilityView="Raw" />
+                      </Button>
+                    </Grid>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+
+          <!-- Empty state: no plugins loaded -->
+          <controls:EmptyStateView x:Name="EmptyQueueStateView"
+                                   IsVisible="{Binding ShowEmptyState}"
+                                   IconSymbol="Info"
+                                   Title="{Binding EmptyStateTitle}"
+                                   Description="{Binding EmptyStateDescription}"
+                                   ActionText="{Binding EmptyStateActionLabel}"
+                                   ActionCommand="{Binding EmptyStateActionCommand}" />
+
+          <!-- Empty state: search/filter produced no matches -->
+          <controls:EmptyStateView x:Name="NoFilterMatchesStateView"
+                                   IsVisible="{Binding ShowNoFilterMatchesState}"
+                                   IconSymbol="Search"
+                                   Title="No Matching Plugins"
+                                   Description="No Plugins in the Cleaning Queue match the active search query or filter."
+                                   ActionText="Clear Filters"
+                                   ActionClick="OnClearFiltersClick" />
+        </Grid>
       </Border>
     </Grid>
 
+    <!-- Middle: GridSplitter for Inspector width resize (280–520 DIPs) -->
+    <GridSplitter x:Name="InspectorGridSplitter"
+                  Grid.Column="1"
+                  Width="8"
+                  Background="Transparent"
+                  ResizeDirection="Columns"
+                  ResizeBehavior="PreviousAndNext"
+                  IsVisible="{Binding IsInspectorEffectivelyVisible}"
+                  AutomationProperties.Name="Resize Plugin Inspector" />
+
     <!-- Right: Collapsible Plugin Inspector (collapses automatically below 1024 DIPs) -->
     <Border x:Name="PluginInspectorPane"
-            Grid.Column="1"
-            Width="{Binding InspectorWidth}"
+            Grid.Column="2"
+            MinWidth="280"
+            MaxWidth="520"
             IsVisible="{Binding IsInspectorEffectivelyVisible}"
             Background="{DynamicResource WorkbenchSurfaceCardBrush}"
             BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
@@ -80,21 +570,8 @@
             AutomationProperties.LandmarkType="Complementary"
             AutomationProperties.AccessibilityView="Control"
             AutomationProperties.Name="Plugin Inspector">
-      <StackPanel Spacing="10">
-        <TextBlock Text="Plugin Inspector"
-                   Classes="heading-2"
-                   AutomationProperties.HeadingLevel="2" />
-        <TextBlock Classes="caption"
-                   Text="Select a Plugin from the Cleaning Queue to inspect Masters, Skip List protections, and advisory LOOT Cleaning Status."
-                   TextWrapping="Wrap" />
-        <StackPanel Spacing="4">
-          <TextBlock Text="Active Target Game" Classes="heading-3" AutomationProperties.HeadingLevel="3" />
-          <TextBlock Text="{Binding ActiveGameDisplayName}" />
-          <TextBlock Text="{Binding ActiveDataDirectory}"
-                     Classes="tabular-mono caption"
-                     TextWrapping="Wrap" />
-        </StackPanel>
-      </StackPanel>
+      <views:PluginInspectorView x:Name="PluginInspectorContent"
+                                 DataContext="{Binding Inspector}" />
     </Border>
   </Grid>
 </UserControl>
