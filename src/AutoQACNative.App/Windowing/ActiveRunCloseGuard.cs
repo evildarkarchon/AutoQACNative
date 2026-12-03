@@ -231,9 +231,13 @@ public sealed class ActiveRunCloseGuard : IActiveRunCloseGuard
                 {
                     await completionTask.WaitAsync(cancellationToken).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    // Cooperative cancellation of the active run is expected.
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // Active run ended via cooperative cancellation or teardown failure; proceed after commit barrier.
                 }
             }
 
@@ -292,9 +296,9 @@ public sealed class ActiveRunCloseGuard : IActiveRunCloseGuard
                 confirmAsync,
                 approveAndClose: () => Dispatcher.UIThread.Post(window.Close)).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (Exception)
         {
-            // Close request aborted; leave window open.
+            // Prevent unobserved task exceptions from fire-and-forget Closing handler; leave window open.
         }
     }
 

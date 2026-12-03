@@ -243,4 +243,83 @@ public sealed class ActiveRunCloseGuardTests
         decision.ShouldBe(CloseGuardDecision.ApprovedAfterCancel);
         closeApproved.ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task RequestCloseAsync_WhenRunCompletionTaskFaults_StillWaitsForCommitAndApprovesClose()
+    {
+        var guard = new ActiveRunCloseGuard();
+        var closeApproved = false;
+        var runFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var runScope = guard.BeginRun(
+            totalCount: 2,
+            isDryRun: false,
+            requestCancel: () => runFinished.TrySetException(new IOException("Simulated teardown I/O failure")),
+            runCompletionTask: runFinished.Task);
+        var commitScope = guard.EnterNonCancellableCommitWindow("FaultedMod.esp");
+
+        var closeTask = guard.RequestCloseAsync(
+            confirmAsync: _ => Task.FromResult(true),
+            approveAndClose: () => closeApproved = true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        await Task.Delay(40, TestContext.Current.CancellationToken);
+        closeTask.IsCompleted.ShouldBeFalse();
+        closeApproved.ShouldBeFalse();
+
+        // Once the atomic commit window exits, the faulted runCompletionTask must not block or trap exit.
+        commitScope.Dispose();
+        runScope.Dispose();
+
+        var decision = await closeTask;
+        decision.ShouldBe(CloseGuardDecision.ApprovedAfterCancel);
+        closeApproved.ShouldBeTrue();
+        guard.IsClosePending.ShouldBeFalse();
+    }
+
+    [AvaloniaFact]
+    public async Task AttachToWindow_WhenConfirmDialogFaults_LeavesWindowOpenAndAllowsRetry()
+    {
+        var guard = new ActiveRunCloseGuard();
+        var window = new Window();
+        var closedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.Closed += (_, _) => closedTcs.TrySetResult();
+
+        var runFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var runScope = guard.BeginRun(
+            totalCount: 1,
+            isDryRun: true,
+            requestCancel: () => runFinished.TrySetResult(),
+            runCompletionTask: runFinished.Task);
+
+        var attempt = 0;
+        var firstAttemptStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var attachment = guard.AttachToWindow(
+            window,
+            confirmAsync: _ =>
+            {
+                if (Interlocked.Increment(ref attempt) == 1)
+                {
+                    firstAttemptStarted.TrySetResult();
+                    return Task.FromException<bool>(new InvalidOperationException("Dialog host fault"));
+                }
+
+                return Task.FromResult(true);
+            });
+
+        window.Show();
+        window.Close();
+
+        await firstAttemptStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        closedTcs.Task.IsCompleted.ShouldBeFalse();
+        guard.IsClosePending.ShouldBeFalse();
+
+        // Second attempt should succeed cleanly.
+        window.Close();
+        await closedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        closedTcs.Task.IsCompleted.ShouldBeTrue();
+    }
 }
