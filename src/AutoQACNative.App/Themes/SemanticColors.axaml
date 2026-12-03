@@ -1,0 +1,178 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:fa="using:FluentAvalonia.Styling">
+
+  <!-- Shared border & shape metrics across Light, Dark, and HighContrast -->
+  <Thickness x:Key="BadgeBorderThickness">1</Thickness>
+  <CornerRadius x:Key="BadgeCornerRadius">4</CornerRadius>
+  <Thickness x:Key="BadgePadding">8,2</Thickness>
+
+  <!-- Neutral steel-blue fallback accent when Follow Windows accent color is disabled -->
+  <Color x:Key="AutoQACFallbackAccentColor">#FF2B6CB0</Color>
+
+  <ResourceDictionary.ThemeDictionaries>
+    <!-- LIGHT THEME: WCAG 2.1 AA (>= 4.5:1) deuteranopia-safe semantic tokens -->
+    <ResourceDictionary x:Key="Light">
+      <!-- Workbench surfaces & structure -->
+      <SolidColorBrush x:Key="WorkbenchSurfaceBaseBrush" Color="#FFF3F3F3" />
+      <SolidColorBrush x:Key="WorkbenchSurfaceCardBrush" Color="#FFFFFFFF" />
+      <SolidColorBrush x:Key="WorkbenchBorderSubtleBrush" Color="#FFD4D9E0" />
+      <SolidColorBrush x:Key="SubduedRowTextBrush" Color="#FF525964" />
+      <SolidColorBrush x:Key="EmptyStateIconBrush" Color="#FF59626E" />
+      <SolidColorBrush x:Key="FocusRingBrush" Color="#FF0C4F8C" />
+      <SolidColorBrush x:Key="StatusHighlightBorderBrush" Color="#FF0C4F8C" />
+
+      <!-- StatusSuccess: Teal-green (deuteranopia-safe vs red/amber) -->
+      <SolidColorBrush x:Key="StatusSuccessBackgroundBrush" Color="#FFE2F4F1" />
+      <SolidColorBrush x:Key="StatusSuccessForegroundBrush" Color="#FF0B5D52" />
+      <SolidColorBrush x:Key="StatusSuccessBorderBrush" Color="#FF5DA99E" />
+
+      <!-- StatusDryRun: Blue/info (visually distinct from Cleaned) -->
+      <SolidColorBrush x:Key="StatusDryRunBackgroundBrush" Color="#FFE3F0FC" />
+      <SolidColorBrush x:Key="StatusDryRunForegroundBrush" Color="#FF0C4F8C" />
+      <SolidColorBrush x:Key="StatusDryRunBorderBrush" Color="#FF6BA5DA" />
+
+      <!-- StatusNeutral: Muted neutral (AlreadyClean, Queued) -->
+      <SolidColorBrush x:Key="StatusNeutralBackgroundBrush" Color="#FFECEFF3" />
+      <SolidColorBrush x:Key="StatusNeutralForegroundBrush" Color="#FF374151" />
+      <SolidColorBrush x:Key="StatusNeutralBorderBrush" Color="#FF9CA3AF" />
+
+      <!-- StatusMuted: Low-emphasis neutral (Skipped, NotRun, Skip List) -->
+      <SolidColorBrush x:Key="StatusMutedBackgroundBrush" Color="#FFF1F2F4" />
+      <SolidColorBrush x:Key="StatusMutedForegroundBrush" Color="#FF4B525C" />
+      <SolidColorBrush x:Key="StatusMutedBorderBrush" Color="#FFB4BBC4" />
+
+      <!-- StatusError: Crimson/red (Failed, Hard-Blocked Master, File Missing) -->
+      <SolidColorBrush x:Key="StatusErrorBackgroundBrush" Color="#FFFCE7E9" />
+      <SolidColorBrush x:Key="StatusErrorForegroundBrush" Color="#FF9E1B24" />
+      <SolidColorBrush x:Key="StatusErrorBorderBrush" Color="#FFD97C84" />
+
+      <!-- StatusWarning: Amber-orange (Cancelled, Warnings, Override Active, CRC-32 Drift) -->
+      <SolidColorBrush x:Key="StatusWarningBackgroundBrush" Color="#FFFDF1DC" />
+      <SolidColorBrush x:Key="StatusWarningOutlineBackgroundBrush" Color="Transparent" />
+      <SolidColorBrush x:Key="StatusWarningForegroundBrush" Color="#FF7C4300" />
+      <SolidColorBrush x:Key="StatusWarningBorderBrush" Color="#FFD49A4A" />
+
+      <!-- StatusLiveActive: Accent steel-blue (Cleaning…) -->
+      <SolidColorBrush x:Key="StatusLiveActiveBackgroundBrush" Color="#FFE0ECF8" />
+      <SolidColorBrush x:Key="StatusLiveActiveForegroundBrush" Color="#FF124B82" />
+      <SolidColorBrush x:Key="StatusLiveActiveBorderBrush" Color="#FF5A93C8" />
+
+      <!-- StatusCommitLock: Accent + non-cancellable atomic commit cue (Committing…) -->
+      <SolidColorBrush x:Key="StatusCommitLockBackgroundBrush" Color="#FFE7E8FA" />
+      <SolidColorBrush x:Key="StatusCommitLockForegroundBrush" Color="#FF2F358F" />
+      <SolidColorBrush x:Key="StatusCommitLockBorderBrush" Color="#FF7D84D1" />
+
+      <!-- AdvisoryLoot: Subdued outline-only low-chroma neutral (never high-chroma warning fill) -->
+      <SolidColorBrush x:Key="AdvisoryLootBackgroundBrush" Color="Transparent" />
+      <SolidColorBrush x:Key="AdvisoryLootForegroundBrush" Color="#FF454C56" />
+      <SolidColorBrush x:Key="AdvisoryLootBorderBrush" Color="#FF8B949E" />
+    </ResourceDictionary>
+
+    <!-- DARK THEME: WCAG 2.1 AA (>= 4.5:1) deuteranopia-safe semantic tokens -->
+    <ResourceDictionary x:Key="Dark">
+      <!-- Workbench surfaces & structure -->
+      <SolidColorBrush x:Key="WorkbenchSurfaceBaseBrush" Color="#FF202020" />
+      <SolidColorBrush x:Key="WorkbenchSurfaceCardBrush" Color="#FF2B2B2B" />
+      <SolidColorBrush x:Key="WorkbenchBorderSubtleBrush" Color="#FF3D424A" />
+      <SolidColorBrush x:Key="SubduedRowTextBrush" Color="#FFB0B8C2" />
+      <SolidColorBrush x:Key="EmptyStateIconBrush" Color="#FFA5AEB8" />
+      <SolidColorBrush x:Key="FocusRingBrush" Color="#FF8AC7FF" />
+      <SolidColorBrush x:Key="StatusHighlightBorderBrush" Color="#FF8AC7FF" />
+
+      <!-- StatusSuccess: Teal-green (deuteranopia-safe vs red/amber) -->
+      <SolidColorBrush x:Key="StatusSuccessBackgroundBrush" Color="#FF133531" />
+      <SolidColorBrush x:Key="StatusSuccessForegroundBrush" Color="#FF7CE8D8" />
+      <SolidColorBrush x:Key="StatusSuccessBorderBrush" Color="#FF388F82" />
+
+      <!-- StatusDryRun: Blue/info -->
+      <SolidColorBrush x:Key="StatusDryRunBackgroundBrush" Color="#FF152E47" />
+      <SolidColorBrush x:Key="StatusDryRunForegroundBrush" Color="#FF8AC7FF" />
+      <SolidColorBrush x:Key="StatusDryRunBorderBrush" Color="#FF3E7BB8" />
+
+      <!-- StatusNeutral: Muted neutral -->
+      <SolidColorBrush x:Key="StatusNeutralBackgroundBrush" Color="#FF2A2E35" />
+      <SolidColorBrush x:Key="StatusNeutralForegroundBrush" Color="#FFD5DCE4" />
+      <SolidColorBrush x:Key="StatusNeutralBorderBrush" Color="#FF636C7A" />
+
+      <!-- StatusMuted: Low-emphasis neutral -->
+      <SolidColorBrush x:Key="StatusMutedBackgroundBrush" Color="#FF26282C" />
+      <SolidColorBrush x:Key="StatusMutedForegroundBrush" Color="#FFB6BEC8" />
+      <SolidColorBrush x:Key="StatusMutedBorderBrush" Color="#FF555B64" />
+
+      <!-- StatusError: Crimson/red -->
+      <SolidColorBrush x:Key="StatusErrorBackgroundBrush" Color="#FF45181D" />
+      <SolidColorBrush x:Key="StatusErrorForegroundBrush" Color="#FFFF9CA4" />
+      <SolidColorBrush x:Key="StatusErrorBorderBrush" Color="#FFC4505C" />
+
+      <!-- StatusWarning: Amber-orange -->
+      <SolidColorBrush x:Key="StatusWarningBackgroundBrush" Color="#FF3E290D" />
+      <SolidColorBrush x:Key="StatusWarningOutlineBackgroundBrush" Color="Transparent" />
+      <SolidColorBrush x:Key="StatusWarningForegroundBrush" Color="#FFFFCA7A" />
+      <SolidColorBrush x:Key="StatusWarningBorderBrush" Color="#FFB87D2A" />
+
+      <!-- StatusLiveActive: Accent steel-blue -->
+      <SolidColorBrush x:Key="StatusLiveActiveBackgroundBrush" Color="#FF162C42" />
+      <SolidColorBrush x:Key="StatusLiveActiveForegroundBrush" Color="#FF8EC5FA" />
+      <SolidColorBrush x:Key="StatusLiveActiveBorderBrush" Color="#FF447DB3" />
+
+      <!-- StatusCommitLock: Accent + non-cancellable atomic commit cue -->
+      <SolidColorBrush x:Key="StatusCommitLockBackgroundBrush" Color="#FF202348" />
+      <SolidColorBrush x:Key="StatusCommitLockForegroundBrush" Color="#FFB2B8FF" />
+      <SolidColorBrush x:Key="StatusCommitLockBorderBrush" Color="#FF5D64B8" />
+
+      <!-- AdvisoryLoot: Subdued outline-only low-chroma neutral -->
+      <SolidColorBrush x:Key="AdvisoryLootBackgroundBrush" Color="Transparent" />
+      <SolidColorBrush x:Key="AdvisoryLootForegroundBrush" Color="#FFC2CAD4" />
+      <SolidColorBrush x:Key="AdvisoryLootBorderBrush" Color="#FF6E7681" />
+    </ResourceDictionary>
+
+    <!-- HIGH CONTRAST THEME: Routes strictly to Windows SystemColor* resources with 1px borders -->
+    <ResourceDictionary x:Key="{x:Static fa:FluentAvaloniaTheme.HighContrastTheme}">
+      <SolidColorBrush x:Key="WorkbenchSurfaceBaseBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="WorkbenchSurfaceCardBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="WorkbenchBorderSubtleBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="SubduedRowTextBrush" Color="{DynamicResource SystemColorGrayTextColor}" />
+      <SolidColorBrush x:Key="EmptyStateIconBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="FocusRingBrush" Color="{DynamicResource SystemColorHighlightColor}" />
+      <SolidColorBrush x:Key="StatusHighlightBorderBrush" Color="{DynamicResource SystemColorHighlightColor}" />
+
+      <SolidColorBrush x:Key="StatusSuccessBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StatusSuccessForegroundBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StatusSuccessBorderBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+
+      <SolidColorBrush x:Key="StatusDryRunBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StatusDryRunForegroundBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StatusDryRunBorderBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+
+      <SolidColorBrush x:Key="StatusNeutralBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StatusNeutralForegroundBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StatusNeutralBorderBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+
+      <SolidColorBrush x:Key="StatusMutedBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StatusMutedForegroundBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StatusMutedBorderBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+
+      <SolidColorBrush x:Key="StatusErrorBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StatusErrorForegroundBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StatusErrorBorderBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+
+      <SolidColorBrush x:Key="StatusWarningBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StatusWarningOutlineBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StatusWarningForegroundBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StatusWarningBorderBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+
+      <SolidColorBrush x:Key="StatusLiveActiveBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StatusLiveActiveForegroundBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StatusLiveActiveBorderBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+
+      <SolidColorBrush x:Key="StatusCommitLockBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="StatusCommitLockForegroundBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="StatusCommitLockBorderBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+
+      <SolidColorBrush x:Key="AdvisoryLootBackgroundBrush" Color="{DynamicResource SystemColorWindowColor}" />
+      <SolidColorBrush x:Key="AdvisoryLootForegroundBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+      <SolidColorBrush x:Key="AdvisoryLootBorderBrush" Color="{DynamicResource SystemColorWindowTextColor}" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>
