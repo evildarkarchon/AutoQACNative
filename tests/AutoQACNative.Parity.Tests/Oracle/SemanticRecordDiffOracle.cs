@@ -70,6 +70,25 @@ public static class SemanticRecordDiffOracle
     private static readonly RecordType XespType = new("XESP");
     private static readonly RecordType PnamType = new("PNAM");
     private static readonly RecordType RnamType = new("RNAM");
+    private static readonly RecordType ClszType = new("CLSZ");
+    private static readonly RecordType CnamType = new("CNAM");
+    private static readonly RecordType DnamType = new("DNAM");
+    private static readonly RecordType EdidType = new("EDID");
+    private static readonly RecordType RpldType = new("RPLD");
+    private static readonly RecordType RdatType = new("RDAT");
+    private static readonly RecordType Nam5Type = new("NAM5");
+    private static readonly RecordType NextType = new("NEXT");
+    private static readonly RecordType FnamType = new("FNAM");
+    private static readonly RecordType Nam7Type = new("NAM7");
+    private static readonly RecordType CntoType = new("CNTO");
+    private static readonly RecordType FmriType = new("FMRI");
+    private static readonly RecordType FmrsType = new("FMRS");
+    private static readonly RecordType PrkrType = new("PRKR");
+    private static readonly RecordType SnamType = new("SNAM");
+    private static readonly RecordType TetiType = new("TETI");
+    private static readonly RecordType TendType = new("TEND");
+    private static readonly RecordType XlkrType = new("XLKR");
+    private static readonly RecordType VmadType = new("VMAD");
     private static readonly RecordType XclwType = new("XCLW");
     private static readonly RecordType BodtType = new("BODT");
     private static readonly RecordType Bod2Type = new("BOD2");
@@ -802,6 +821,22 @@ public static class SemanticRecordDiffOracle
         var recSig = autoRec.Identity.Signature;
         var targetGame = autoQacIndex.TargetGame;
 
+        // 0. Scoped deliberate MalformedRecordBodyRecovered: when AutoQACNative preserved a declared
+        //    malformed record body byte-for-byte verbatim (RecordParseSkipped) while xEdit attempted
+        //    error-recovery/required-subrecord injection on that exact record.
+        if (isUntouchedInAutoQac
+            && options.HasDeliberate(FixtureDeliberateDivergenceKind.MalformedRecordBodyRecovered)
+            && options.IsRecordInDeliberateScope(FixtureDeliberateDivergenceKind.MalformedRecordBodyRecovered, canonicalKey))
+        {
+            divergence = RecordedDivergence.Deliberate(
+                ParityLayer.SemanticRecordDiff,
+                FixtureDeliberateDivergenceKind.MalformedRecordBodyRecovered,
+                $"AutoQACNative preserved intentionally malformed record [{recSig}] {canonicalKey}\\{subType.Type} verbatim while xEdit modified/synthesized subrecords during error recovery.",
+                recordKey: canonicalKey,
+                fieldOrSubrecord: subType.Type);
+            return true;
+        }
+
         // 1. WRLD\OFST stripped or untouched-WRLD OFST preserved vs. xEdit OFST rebuild/strip
         if (recSig.Equals("WRLD", StringComparison.Ordinal)
             && subType == OfstType
@@ -840,6 +875,123 @@ public static class SemanticRecordDiffOracle
                 $"xEdit applied SSE WRLD\\RNAM large-ref cleanup on {canonicalKey}.",
                 recordKey: canonicalKey,
                 fieldOrSubrecord: "RNAM");
+            return true;
+        }
+
+        if (targetGame == TargetGame.Fallout4
+            && recSig.Equals("WRLD", StringComparison.Ordinal)
+            && (isUntouchedInAutoQac || isOfstStrippedWrld)
+            && (subType == RnamType || subType == ClszType))
+        {
+            divergence = RecordedDivergence.IncidentalFixup(
+                ParityLayer.SemanticRecordDiff,
+                XEditIncidentalFixupKind.Fo4WrldLargeRefsAndCellSize,
+                $"xEdit applied FO4 WRLD\\{subType.Type} large-ref/cell-size fixup on {canonicalKey}.",
+                recordKey: canonicalKey,
+                fieldOrSubrecord: subType.Type);
+            return true;
+        }
+
+        if (recSig.Equals("WRLD", StringComparison.Ordinal)
+            && (isUntouchedInAutoQac || isOfstStrippedWrld)
+            && subType == CnamType
+            && autoList.Count == 0
+            && xEditList.Count == 1
+            && xEditList[0].Length == 4
+            && BinaryPrimitives.ReadUInt32LittleEndian(xEditList[0]) == 0x0000_015Fu)
+        {
+            divergence = RecordedDivergence.IncidentalFixup(
+                ParityLayer.SemanticRecordDiff,
+                XEditIncidentalFixupKind.WrldDefaultClimateSynthesized,
+                $"xEdit synthesized default WRLD\\CNAM (0x0000015F DefaultClimate) on {canonicalKey}.",
+                recordKey: canonicalKey,
+                fieldOrSubrecord: "CNAM");
+            return true;
+        }
+
+        if (targetGame == TargetGame.SkyrimSE
+            && recSig.Equals("WEAP", StringComparison.Ordinal)
+            && isUntouchedInAutoQac
+            && subType == DnamType
+            && IsSseWeapDnamFlagClear(autoList, xEditList))
+        {
+            divergence = RecordedDivergence.IncidentalFixup(
+                ParityLayer.SemanticRecordDiff,
+                XEditIncidentalFixupKind.SseWeapDnamFlagClear,
+                $"xEdit cleared CK-randomized WEAP\\DNAM IronSights flag bits (wbWEAPAfterLoad) on {canonicalKey}.",
+                recordKey: canonicalKey,
+                fieldOrSubrecord: "DNAM");
+            return true;
+        }
+
+        if (targetGame == TargetGame.SkyrimSE
+            && recSig.Equals("DOBJ", StringComparison.Ordinal)
+            && isUntouchedInAutoQac)
+        {
+            if (subType == DnamType && IsSseDobjDnamAfterLoad(autoList, xEditList))
+            {
+                divergence = RecordedDivergence.IncidentalFixup(
+                    ParityLayer.SemanticRecordDiff,
+                    XEditIncidentalFixupKind.SseDobjAfterLoadFixup,
+                    $"xEdit stripped Use==0 entries and sorted DOBJ\\DNAM (wbDOBJObjectsAfterLoad) on {canonicalKey}.",
+                    recordKey: canonicalKey,
+                    fieldOrSubrecord: "DNAM");
+                return true;
+            }
+
+            if (subType == EdidType
+                && autoList.Count == 0
+                && xEditList.Count == 1
+                && xEditList[0].AsSpan().SequenceEqual("DefaultObjectManager\0"u8))
+            {
+                divergence = RecordedDivergence.IncidentalFixup(
+                    ParityLayer.SemanticRecordDiff,
+                    XEditIncidentalFixupKind.SseDobjAfterLoadFixup,
+                    $"xEdit synthesized default DOBJ\\EDID ('DefaultObjectManager') on {canonicalKey}.",
+                    recordKey: canonicalKey,
+                    fieldOrSubrecord: "EDID");
+                return true;
+            }
+        }
+
+        if (targetGame == TargetGame.SkyrimSE
+            && recSig.Equals("REGN", StringComparison.Ordinal)
+            && isUntouchedInAutoQac
+            && subType == RpldType
+            && IsRegnRpldVertexReverse(autoList, xEditList))
+        {
+            divergence = RecordedDivergence.IncidentalFixup(
+                ParityLayer.SemanticRecordDiff,
+                XEditIncidentalFixupKind.SseRegnRpldVertexReverse,
+                $"xEdit reversed REGN\\RPLD polygon vertex order (wbRPLDAfterLoad) on {canonicalKey}.",
+                recordKey: canonicalKey,
+                fieldOrSubrecord: "RPLD");
+            return true;
+        }
+
+        if (isUntouchedInAutoQac
+            && IsRequiredDefaultSubrecordSynthesized(targetGame, recSig, subType, autoList, xEditList))
+        {
+            divergence = RecordedDivergence.IncidentalFixup(
+                ParityLayer.SemanticRecordDiff,
+                XEditIncidentalFixupKind.RequiredDefaultSubrecordSynthesized,
+                $"xEdit synthesized schema-required default subrecord {recSig}\\{subType.Type} on untouched {canonicalKey}.",
+                recordKey: canonicalKey,
+                fieldOrSubrecord: subType.Type);
+            return true;
+        }
+
+        if (allowMasterInheritedUdrSubrecordFixups
+            && subType == DataType
+            && QacUdrSignatures.IsRepairablePlacedRefSignature(recSig)
+            && IsRepairedUdrDataFloatRounding(autoList, xEditList))
+        {
+            divergence = RecordedDivergence.IncidentalFixup(
+                ParityLayer.SemanticRecordDiff,
+                XEditIncidentalFixupKind.RepairedUdrFloatRounding,
+                $"xEdit rounded repaired UDR {recSig}\\DATA float coordinates through wbFloatDigits=6 on {canonicalKey}.",
+                recordKey: canonicalKey,
+                fieldOrSubrecord: "DATA");
             return true;
         }
 
@@ -980,6 +1132,35 @@ public static class SemanticRecordDiffOracle
             return true;
         }
 
+        // 3d. Exact byte-multiset permutation on known xEdit wbRArrayS/wbArrayS sorted subrecord arrays
+        //     (applies to untouched records and master-inherited non-UDR subrecords on repaired UDRs).
+        if ((isUntouchedInAutoQac || (allowMasterInheritedUdrSubrecordFixups && isNonUdrSubrecord))
+            && IsKnownSortedSubrecordArray(targetGame, recSig, subType)
+            && ArePayloadMultisetsEqual(autoList, xEditList))
+        {
+            divergence = RecordedDivergence.Allowed(
+                ParityLayer.SemanticRecordDiff,
+                AllowedDivergenceKind.UntouchedPhysicalLayout,
+                $"Sorted array element order preserved in {recSig}\\{subType.Type} on {canonicalKey} vs. xEdit wbArrayS re-serialization.",
+                recordKey: canonicalKey,
+                fieldOrSubrecord: subType.Type);
+            return true;
+        }
+
+        // 3e. Exact parsed VMAD script/property sorted-array permutation (untouched or master-inherited UDR VMAD)
+        if ((isUntouchedInAutoQac || allowMasterInheritedUdrSubrecordFixups)
+            && subType == VmadType
+            && AreVmadPayloadsSemanticallyEquivalent(autoList, xEditList))
+        {
+            divergence = RecordedDivergence.Allowed(
+                ParityLayer.SemanticRecordDiff,
+                AllowedDivergenceKind.UntouchedPhysicalLayout,
+                $"VMAD script/property array order preserved in {recSig}\\VMAD on {canonicalKey} vs. xEdit wbArrayS re-serialization.",
+                recordKey: canonicalKey,
+                fieldOrSubrecord: "VMAD");
+            return true;
+        }
+
         // 4. Narrow per-fixture deliberate divergences
         if (options.HasDeliberate(FixtureDeliberateDivergenceKind.UnknownSubrecordPreserved)
             && options.IsRecordInDeliberateScope(FixtureDeliberateDivergenceKind.UnknownSubrecordPreserved, canonicalKey)
@@ -1058,6 +1239,650 @@ public static class SemanticRecordDiffOracle
         }
 
         return AreSubrecordListsByteIdentical(inputWithoutOfst, autoSubs);
+    }
+
+    private static bool IsSseWeapDnamFlagClear(List<byte[]> autoList, List<byte[]> xEditList)
+    {
+        if (autoList.Count != 1 || xEditList.Count != 1)
+        {
+            return false;
+        }
+
+        var a = autoList[0];
+        var x = xEditList[0];
+        if (a.Length != x.Length || a.Length < 42)
+        {
+            return false;
+        }
+
+        var sawExpectedClear = false;
+        for (var i = 0; i < a.Length; i++)
+        {
+            if (a[i] == x[i])
+            {
+                continue;
+            }
+
+            // wbWEAPAfterLoad (wbDefinitionsTES5.pas:1638-1644):
+            //   Flags (offset 12..13): clears $0040 -> byte 12 bit 6 (0x40)
+            //   Flags2 (offset 40..43): clears $0100 -> byte 41 bit 0 (0x01)
+            if (i == 12 && (a[i] & ~0x40) == x[i])
+            {
+                sawExpectedClear = true;
+                continue;
+            }
+
+            if (i == 41 && (a[i] & ~0x01) == x[i])
+            {
+                sawExpectedClear = true;
+                continue;
+            }
+
+            return false;
+        }
+
+        return sawExpectedClear;
+    }
+
+    private static bool IsSseDobjDnamAfterLoad(List<byte[]> autoList, List<byte[]> xEditList)
+    {
+        if (autoList.Count != 1 || xEditList.Count != 1)
+        {
+            return false;
+        }
+
+        var a = autoList[0];
+        var x = xEditList[0];
+        if ((a.Length % 8) != 0 || (x.Length % 8) != 0)
+        {
+            return false;
+        }
+
+        // wbDOBJObjectsAfterLoad (wbDefinitionsCommon.pas:925-948): removes entries with Use == 0;
+        // DNAM is wbArrayS so xEdit also sorts remaining 8-byte (Use, FormID) pairs.
+        var autoPairs = new List<(uint Use, uint FormId)>(a.Length / 8);
+        for (var off = 0; off < a.Length; off += 8)
+        {
+            var use = BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(off, 4));
+            var formId = BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(off + 4, 4));
+            if (use != 0)
+            {
+                autoPairs.Add((use, formId));
+            }
+        }
+
+        if (autoPairs.Count * 8 != x.Length)
+        {
+            return false;
+        }
+
+        var xEditPairs = new List<(uint Use, uint FormId)>(x.Length / 8);
+        for (var off = 0; off < x.Length; off += 8)
+        {
+            var use = BinaryPrimitives.ReadUInt32LittleEndian(x.AsSpan(off, 4));
+            var formId = BinaryPrimitives.ReadUInt32LittleEndian(x.AsSpan(off + 4, 4));
+            xEditPairs.Add((use, formId));
+        }
+
+        autoPairs.Sort();
+        xEditPairs.Sort();
+        return autoPairs.SequenceEqual(xEditPairs);
+    }
+
+    private static bool IsRegnRpldVertexReverse(List<byte[]> autoList, List<byte[]> xEditList)
+    {
+        if (autoList.Count != xEditList.Count || autoList.Count == 0)
+        {
+            return false;
+        }
+
+        var sawReverse = false;
+        for (var i = 0; i < autoList.Count; i++)
+        {
+            var a = autoList[i];
+            var x = xEditList[i];
+            if (a.Length != x.Length || (a.Length % 8) != 0)
+            {
+                return false;
+            }
+
+            if (a.AsSpan().SequenceEqual(x))
+            {
+                continue;
+            }
+
+            var pointCount = a.Length / 8;
+            if (pointCount < 2)
+            {
+                return false;
+            }
+
+            for (var p = 0; p < pointCount; p++)
+            {
+                var aSpan = a.AsSpan(p * 8, 8);
+                var xSpan = x.AsSpan((pointCount - 1 - p) * 8, 8);
+                if (!aSpan.SequenceEqual(xSpan))
+                {
+                    return false;
+                }
+            }
+
+            sawReverse = true;
+        }
+
+        return sawReverse;
+    }
+
+    private static bool IsRequiredDefaultSubrecordSynthesized(
+        TargetGame targetGame,
+        string recSig,
+        RecordType subType,
+        List<byte[]> autoList,
+        List<byte[]> xEditList)
+    {
+        if (targetGame == TargetGame.SkyrimSE)
+        {
+            if (recSig.Equals("WATR", StringComparison.Ordinal)
+                && subType == Nam5Type
+                && autoList.Count == 0
+                && xEditList.Count == 1
+                && xEditList[0].Length == 1
+                && xEditList[0][0] == 0x00)
+            {
+                return true;
+            }
+
+            if (recSig.Equals("SCEN", StringComparison.Ordinal)
+                && subType == NextType
+                && xEditList.Count > autoList.Count
+                && autoList.All(static b => b.Length == 0)
+                && xEditList.All(static b => b.Length == 0))
+            {
+                return true;
+            }
+        }
+        else if (targetGame == TargetGame.Fallout4)
+        {
+            if (recSig.Equals("GLOB", StringComparison.Ordinal)
+                && subType == FnamType
+                && autoList.Count == 0
+                && xEditList.Count == 1
+                && xEditList[0].Length == 1
+                && xEditList[0][0] == (byte)'f')
+            {
+                return true;
+            }
+
+            if (recSig.Equals("NPC_", StringComparison.Ordinal)
+                && subType == Nam7Type
+                && autoList.Count == 0
+                && xEditList.Count == 1
+                && xEditList[0].Length == 4
+                && BinaryPrimitives.ReadUInt32LittleEndian(xEditList[0]) == 0u)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsRepairedUdrDataFloatRounding(List<byte[]> autoList, List<byte[]> xEditList)
+    {
+        if (autoList.Count != 1 || xEditList.Count != 1)
+        {
+            return false;
+        }
+
+        var a = autoList[0];
+        var x = xEditList[0];
+        if (a.Length != 24 || x.Length != 24)
+        {
+            return false;
+        }
+
+        // Position.Z (offset 8..11) MUST match strictly (already checked by CompareRepairedUdrRecord).
+        if (!AreFloatsEqual(
+            BinaryPrimitives.ReadSingleLittleEndian(a.AsSpan(8, 4)),
+            BinaryPrimitives.ReadSingleLittleEndian(x.AsSpan(8, 4))))
+        {
+            return false;
+        }
+
+        var sawRoundedFloat = false;
+        for (var off = 0; off < 24; off += 4)
+        {
+            var af = BinaryPrimitives.ReadSingleLittleEndian(a.AsSpan(off, 4));
+            var xf = BinaryPrimitives.ReadSingleLittleEndian(x.AsSpan(off, 4));
+            if (AreFloatsEqual(af, xf))
+            {
+                continue;
+            }
+
+            if (float.IsNaN(af) || float.IsNaN(xf) || float.IsInfinity(af) || float.IsInfinity(xf))
+            {
+                return false;
+            }
+
+            if (off < 12)
+            {
+                // Position X/Y: xEdit wbFloatDigits = 6 (max rounding delta <= 1e-6 and equal 6-digit rounded value)
+                if (Math.Abs((double)af - (double)xf) > 1e-6)
+                {
+                    return false;
+                }
+
+                var equalToEven = Math.Round((double)af, 6, MidpointRounding.ToEven) == Math.Round((double)xf, 6, MidpointRounding.ToEven);
+                var equalAway = Math.Round((double)af, 6, MidpointRounding.AwayFromZero) == Math.Round((double)xf, 6, MidpointRounding.AwayFromZero);
+                if (!equalToEven && !equalAway)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                // Rotation X/Y/Z: xEdit wbRotationFactor (radians -> degrees, 4 decimal digits)
+                const double radToDeg = 180.0 / Math.PI;
+                var aDeg = af * radToDeg;
+                var xDeg = xf * radToDeg;
+                if (Math.Abs(aDeg - xDeg) > 1e-4)
+                {
+                    return false;
+                }
+
+                var equalToEven = Math.Round(aDeg, 4, MidpointRounding.ToEven) == Math.Round(xDeg, 4, MidpointRounding.ToEven);
+                var equalAway = Math.Round(aDeg, 4, MidpointRounding.AwayFromZero) == Math.Round(xDeg, 4, MidpointRounding.AwayFromZero);
+                if (!equalToEven && !equalAway)
+                {
+                    return false;
+                }
+            }
+
+            sawRoundedFloat = true;
+        }
+
+        return sawRoundedFloat;
+    }
+
+    private static bool IsKnownSortedSubrecordArray(TargetGame targetGame, string recSig, RecordType subType)
+    {
+        if (targetGame == TargetGame.SkyrimSE)
+        {
+            return recSig.Equals("REGN", StringComparison.Ordinal) && subType == RdatType;
+        }
+
+        if (targetGame == TargetGame.Fallout4)
+        {
+            if (recSig.Equals("NPC_", StringComparison.Ordinal))
+            {
+                return subType == CntoType
+                    || subType == FmriType
+                    || subType == FmrsType
+                    || subType == PnamType
+                    || subType == PrkrType
+                    || subType == SnamType
+                    || subType == TetiType
+                    || subType == TendType;
+            }
+
+            if (recSig.Equals("ACHR", StringComparison.Ordinal))
+            {
+                return subType == XlkrType;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ArePayloadMultisetsEqual(List<byte[]> autoList, List<byte[]> xEditList)
+    {
+        if (autoList.Count != xEditList.Count || autoList.Count < 2)
+        {
+            return false;
+        }
+
+        var sortedAuto = new List<byte[]>(autoList);
+        var sortedXEdit = new List<byte[]>(xEditList);
+        sortedAuto.Sort(CompareByteArrays);
+        sortedXEdit.Sort(CompareByteArrays);
+        return ArePayloadListsEqual(sortedAuto, sortedXEdit);
+    }
+
+    private static int CompareByteArrays(byte[] a, byte[] b)
+        => a.AsSpan().SequenceCompareTo(b);
+
+    private static bool AreVmadPayloadsSemanticallyEquivalent(List<byte[]> autoList, List<byte[]> xEditList)
+    {
+        if (autoList.Count != 1 || xEditList.Count != 1)
+        {
+            return false;
+        }
+
+        if (!TryCanonicalizeVmad(autoList[0], out var autoCanonical)
+            || !TryCanonicalizeVmad(xEditList[0], out var xEditCanonical))
+        {
+            return false;
+        }
+
+        return autoCanonical.AsSpan().SequenceEqual(xEditCanonical);
+    }
+
+    private static bool TryCanonicalizeVmad(byte[] data, out byte[] canonical)
+    {
+        canonical = Array.Empty<byte>();
+        if (data.Length < 6)
+        {
+            return false;
+        }
+
+        var pos = 0;
+        var version = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(pos, 2));
+        pos += 2;
+        var objectFormat = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(pos, 2));
+        pos += 2;
+        var scriptCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(pos, 2));
+        pos += 2;
+
+        if (version < 4 || (objectFormat != 1 && objectFormat != 2))
+        {
+            return false;
+        }
+
+        var scripts = new List<byte[]>(scriptCount);
+        for (var s = 0; s < scriptCount; s++)
+        {
+            if (!TryReadLengthPrefixedBytes(data, ref pos, out var scriptName))
+            {
+                return false;
+            }
+
+            if (pos + 3 > data.Length)
+            {
+                return false;
+            }
+
+            var status = data[pos++];
+            var propCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(pos, 2));
+            pos += 2;
+
+            var props = new List<byte[]>(propCount);
+            for (var p = 0; p < propCount; p++)
+            {
+                if (!TryReadCanonicalVmadProperty(data, ref pos, out var propBytes, depth: 0))
+                {
+                    return false;
+                }
+
+                props.Add(propBytes);
+            }
+
+            props.Sort(CompareByteArrays);
+
+            using var scriptStream = new MemoryStream();
+            WriteUInt16(scriptStream, checked((ushort)scriptName.Length));
+            scriptStream.Write(scriptName);
+            scriptStream.WriteByte(status);
+            WriteUInt16(scriptStream, propCount);
+            foreach (var prop in props)
+            {
+                scriptStream.Write(prop);
+            }
+
+            scripts.Add(scriptStream.ToArray());
+        }
+
+        scripts.Sort(CompareByteArrays);
+
+        using var outStream = new MemoryStream(data.Length);
+        WriteInt16(outStream, version);
+        WriteInt16(outStream, objectFormat);
+        WriteUInt16(outStream, scriptCount);
+        foreach (var script in scripts)
+        {
+            outStream.Write(script);
+        }
+
+        // Preserve any trailing fragment bytes verbatim so fragment mutations are never masked.
+        if (pos < data.Length)
+        {
+            outStream.Write(data.AsSpan(pos));
+        }
+
+        canonical = outStream.ToArray();
+        return true;
+    }
+
+    private static bool TryReadCanonicalVmadProperty(byte[] data, ref int pos, out byte[] canonicalProp, int depth)
+    {
+        canonicalProp = Array.Empty<byte>();
+        if (depth > 8)
+        {
+            return false;
+        }
+
+        if (!TryReadLengthPrefixedBytes(data, ref pos, out var propName))
+        {
+            return false;
+        }
+
+        if (pos + 2 > data.Length)
+        {
+            return false;
+        }
+
+        var propType = data[pos++];
+        var flags = data[pos++];
+
+        using var propStream = new MemoryStream();
+        WriteUInt16(propStream, checked((ushort)propName.Length));
+        propStream.Write(propName);
+        propStream.WriteByte(propType);
+        propStream.WriteByte(flags);
+
+        if (!TryReadCanonicalVmadPropertyValue(data, ref pos, propType, propStream, depth))
+        {
+            return false;
+        }
+
+        canonicalProp = propStream.ToArray();
+        return true;
+    }
+
+    private static bool TryReadCanonicalVmadPropertyValue(byte[] data, ref int pos, byte propType, MemoryStream dest, int depth)
+    {
+        switch (propType)
+        {
+            case 0:
+            case 6:
+                return true;
+
+            case 1: // Object (8 bytes in both objectFormat 1 & 2)
+                return TryCopyFixedBytes(data, ref pos, 8, dest);
+
+            case 2: // String (u16 length + bytes)
+                if (!TryReadLengthPrefixedBytes(data, ref pos, out var strBytes))
+                {
+                    return false;
+                }
+
+                WriteUInt16(dest, checked((ushort)strBytes.Length));
+                dest.Write(strBytes);
+                return true;
+
+            case 3: // Int32
+            case 4: // Float
+            case 16: // Array of Variable (u32 count)
+                return TryCopyFixedBytes(data, ref pos, 4, dest);
+
+            case 5: // Bool
+                return TryCopyFixedBytes(data, ref pos, 1, dest);
+
+            case 7: // FO4 Struct (u32 member count + sorted members)
+                return TryReadCanonicalVmadStruct(data, ref pos, dest, depth + 1);
+
+            case 11: // Array of Object (u32 count + count * 8)
+                return TryCopyFixedElementArray(data, ref pos, 8, dest);
+
+            case 12: // Array of String (u32 count + count * u16-prefixed string)
+                if (!TryReadUInt32(data, ref pos, out var strCount) || strCount > 65536)
+                {
+                    return false;
+                }
+
+                WriteUInt32(dest, strCount);
+                for (uint i = 0; i < strCount; i++)
+                {
+                    if (!TryReadLengthPrefixedBytes(data, ref pos, out var elemBytes))
+                    {
+                        return false;
+                    }
+
+                    WriteUInt16(dest, checked((ushort)elemBytes.Length));
+                    dest.Write(elemBytes);
+                }
+
+                return true;
+
+            case 13: // Array of Int32
+            case 14: // Array of Float
+                return TryCopyFixedElementArray(data, ref pos, 4, dest);
+
+            case 15: // Array of Bool
+                return TryCopyFixedElementArray(data, ref pos, 1, dest);
+
+            case 17: // FO4 Array of Struct (u32 count + count * Struct)
+                if (!TryReadUInt32(data, ref pos, out var structCount) || structCount > 65536)
+                {
+                    return false;
+                }
+
+                WriteUInt32(dest, structCount);
+                for (uint i = 0; i < structCount; i++)
+                {
+                    if (!TryReadCanonicalVmadStruct(data, ref pos, dest, depth + 1))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryReadCanonicalVmadStruct(byte[] data, ref int pos, MemoryStream dest, int depth)
+    {
+        if (!TryReadUInt32(data, ref pos, out var memberCount) || memberCount > 65536)
+        {
+            return false;
+        }
+
+        var members = new List<byte[]>(checked((int)memberCount));
+        for (uint i = 0; i < memberCount; i++)
+        {
+            if (!TryReadCanonicalVmadProperty(data, ref pos, out var memberBytes, depth))
+            {
+                return false;
+            }
+
+            members.Add(memberBytes);
+        }
+
+        members.Sort(CompareByteArrays);
+        WriteUInt32(dest, memberCount);
+        foreach (var member in members)
+        {
+            dest.Write(member);
+        }
+
+        return true;
+    }
+
+    private static bool TryCopyFixedElementArray(byte[] data, ref int pos, int elementSize, MemoryStream dest)
+    {
+        if (!TryReadUInt32(data, ref pos, out var count))
+        {
+            return false;
+        }
+
+        var byteCount = (long)count * elementSize;
+        if (byteCount < 0 || pos + byteCount > data.Length)
+        {
+            return false;
+        }
+
+        WriteUInt32(dest, count);
+        dest.Write(data.AsSpan(pos, checked((int)byteCount)));
+        pos += checked((int)byteCount);
+        return true;
+    }
+
+    private static bool TryCopyFixedBytes(byte[] data, ref int pos, int count, MemoryStream dest)
+    {
+        if (pos + count > data.Length)
+        {
+            return false;
+        }
+
+        dest.Write(data.AsSpan(pos, count));
+        pos += count;
+        return true;
+    }
+
+    private static bool TryReadLengthPrefixedBytes(byte[] data, ref int pos, out ReadOnlySpan<byte> value)
+    {
+        value = default;
+        if (pos + 2 > data.Length)
+        {
+            return false;
+        }
+
+        var len = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(pos, 2));
+        pos += 2;
+        if (pos + len > data.Length)
+        {
+            return false;
+        }
+
+        value = data.AsSpan(pos, len);
+        pos += len;
+        return true;
+    }
+
+    private static bool TryReadUInt32(byte[] data, ref int pos, out uint value)
+    {
+        value = 0;
+        if (pos + 4 > data.Length)
+        {
+            return false;
+        }
+
+        value = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos, 4));
+        pos += 4;
+        return true;
+    }
+
+    private static void WriteInt16(MemoryStream dest, short value)
+    {
+        Span<byte> buf = stackalloc byte[2];
+        BinaryPrimitives.WriteInt16LittleEndian(buf, value);
+        dest.Write(buf);
+    }
+
+    private static void WriteUInt16(MemoryStream dest, ushort value)
+    {
+        Span<byte> buf = stackalloc byte[2];
+        BinaryPrimitives.WriteUInt16LittleEndian(buf, value);
+        dest.Write(buf);
+    }
+
+    private static void WriteUInt32(MemoryStream dest, uint value)
+    {
+        Span<byte> buf = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf, value);
+        dest.Write(buf);
     }
 
     private static bool IsSseCellOneByteDataExpansion(List<byte[]> autoList, List<byte[]> xEditList)

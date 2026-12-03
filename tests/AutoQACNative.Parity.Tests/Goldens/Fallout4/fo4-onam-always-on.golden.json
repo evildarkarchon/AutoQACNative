@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "Fallout4",
+  "fixtureId": "fo4-onam-always-on",
+  "fixtureInputSha256": "e869a4e23a01c38633b1e3a3273162a5d2dd62713faa5776d6a0f26655c7d083",
+  "modified": true,
+  "itmCount": 1,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Fallout4.esm:000900",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Fallout4.esm:000901",
+      "signature": "REFR"
+    },
+    {
+      "formKey": "Fallout4.esm:000902",
+      "signature": "REFR"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Fallout4.esm"
+    ],
+    "numRecords": 9,
+    "incc": 1,
+    "onamFormIds": [
+      2305
+    ],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": [
+    {
+      "pluginFileName": "Fo4OnamLight.esl",
+      "modified": true,
+      "itmCount": 1,
+      "udrCount": 0,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 2,
+      "survivingRecords": [
+        {
+          "formKey": "Fallout4.esm:000900",
+          "signature": "CELL"
+        },
+        {
+          "formKey": "Fallout4.esm:000901",
+          "signature": "REFR"
+        },
+        {
+          "formKey": "Fallout4.esm:000902",
+          "signature": "REFR"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Fallout4.esm"
+        ],
+        "numRecords": 9,
+        "incc": 1,
+        "onamFormIds": [
+          2305
+        ],
+        "isMaster": true,
+        "isLight": true,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    },
+    {
+      "pluginFileName": "Fo4OnamMaster.esm",
+      "modified": true,
+      "itmCount": 1,
+      "udrCount": 0,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 2,
+      "survivingRecords": [
+        {
+          "formKey": "Fallout4.esm:000900",
+          "signature": "CELL"
+        },
+        {
+          "formKey": "Fallout4.esm:000901",
+          "signature": "REFR"
+        },
+        {
+          "formKey": "Fallout4.esm:000902",
+          "signature": "REFR"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Fallout4.esm"
+        ],
+        "numRecords": 9,
+        "incc": 1,
+        "onamFormIds": [
+          2305
+        ],
+        "isMaster": true,
+        "isLight": false,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    }
+  ]
+}

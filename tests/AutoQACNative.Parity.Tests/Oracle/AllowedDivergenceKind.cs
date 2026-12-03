@@ -74,7 +74,31 @@ public enum XEditIncidentalFixupKind
     MasterUpdateFixPersistence = 7,
 
     /// <summary>xEdit <c>ClampFormID</c> clamping of out-of-range master indices on untouched records.</summary>
-    ClampFormIdOnUntouched = 8
+    ClampFormIdOnUntouched = 8,
+
+    /// <summary>Fallout 4 <c>WRLD\RNAM</c> large-reference cleanup or <c>WRLD\CLSZ</c> cell-size rebuild.</summary>
+    Fo4WrldLargeRefsAndCellSize = 9,
+
+    /// <summary>xEdit synthesizes default <c>WRLD\CNAM</c> (<c>0x0000015F</c> DefaultClimate) on untouched worldspaces lacking <c>CNAM</c>.</summary>
+    WrldDefaultClimateSynthesized = 10,
+
+    /// <summary>Skyrim SE <c>wbWEAPAfterLoad</c> clearing CK-corrupted IronSights bits in untouched <c>WEAP\DNAM</c>.</summary>
+    SseWeapDnamFlagClear = 11,
+
+    /// <summary>Skyrim SE <c>wbDOBJObjectsAfterLoad</c> pruning <c>Use == 0</c> entries from <c>DOBJ\DNAM</c> and synthesizing required <c>DOBJ\EDID</c>.</summary>
+    SseDobjAfterLoadFixup = 12,
+
+    /// <summary>Skyrim SE <c>wbRPLDAfterLoad</c> reversing polygon vertex order in untouched <c>REGN\RPLD</c>.</summary>
+    SseRegnRpldVertexReverse = 13,
+
+    /// <summary>xEdit synthesizes missing schema-required default subrecords on untouched records (SSE <c>WATR\NAM5</c>, SSE <c>SCEN\NEXT</c>, FO4 <c>GLOB\FNAM</c>, FO4 <c>NPC_\NAM7</c>).</summary>
+    RequiredDefaultSubrecordSynthesized = 14,
+
+    /// <summary>xEdit retains pre-existing empty parented <c>TopicChildren</c>/<c>QuestChildren</c> GRUPs on surviving parents (<c>wbParentedGroupTypes</c>) whereas AutoQACNative prunes them cleanly.</summary>
+    EmptyParentedGrupRetained = 15,
+
+    /// <summary>xEdit re-serializes repaired UDR <c>REFR\DATA</c> floats through 6-digit <c>wbFloatDigits</c> rounding (≤1 ULP) whereas AutoQACNative preserves exact Master IEEE-754 bits.</summary>
+    RepairedUdrFloatRounding = 16
 }
 
 /// <summary>
@@ -120,7 +144,21 @@ public enum FixtureDeliberateDivergenceKind
     /// in a non-active language such as German), whereas single-language xEdit <c>4.1.5s</c> compares
     /// only the active <c>sLanguage</c> and removes the record as ITM.
     /// </summary>
-    LocalizedMultiLanguageItmPreserved = 5
+    LocalizedMultiLanguageItmPreserved = 5,
+
+    /// <summary>
+    /// xEdit's Pass 1 save mutated a non-ITM override via <c>MasterUpdateFixPersistence</c>
+    /// (<c>Setting Persistent</c>), turning it into an ITM on Pass 2, whereas AutoQACNative preserves
+    /// non-ITM overrides untouched.
+    /// </summary>
+    XEditMasterUpdatePersistencePass2Itm = 6,
+
+    /// <summary>
+    /// AutoQACNative's ADR-0001 surgical binary UDR repair patches a deleted reference in-place inside its
+    /// existing <c>CELL</c> container, whereas xEdit relocates a cross-cell deleted reference into its
+    /// Master's <c>CELL</c> and subsequently removes the emptied source <c>CELL</c> as ITM.
+    /// </summary>
+    SurgicalInPlaceUdrContainerCellRetained = 7
 }
 
 /// <summary>
@@ -311,6 +349,24 @@ public sealed record OracleComparisonOptions
     /// records expected to be recovered/preserved by AutoQACNative.
     /// </summary>
     public int? ExpectedMalformedRecordBodyRecoveredCount { get; init; }
+
+    /// <summary>
+    /// Optional exact number of <see cref="FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm"/>
+    /// records mutated to Persistent on Pass 1 and removed as ITM on Pass 2 by xEdit.
+    /// </summary>
+    public int? ExpectedXEditMasterUpdatePersistencePass2ItmCount { get; init; }
+
+    /// <summary>
+    /// Optional exact number of <see cref="FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained"/>
+    /// container <c>CELL</c> records retained by AutoQACNative for in-place UDR repairs that xEdit relocated.
+    /// </summary>
+    public int? ExpectedSurgicalInPlaceUdrContainerCellRetainedCount { get; init; }
+
+    /// <summary>
+    /// True ONLY when both AutoQACNative and xEdit left an <c>AlreadyClean</c> plugin byte-for-byte
+    /// untouched on disk, permitting pre-existing empty GRUPs that are identical in both outputs.
+    /// </summary>
+    public bool AllowUntouchedPreExistingEmptyGrups { get; init; }
 
     public bool HasDeliberate(FixtureDeliberateDivergenceKind kind) => DeliberateDivergences.Contains(kind);
 

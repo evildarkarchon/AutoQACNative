@@ -44,6 +44,7 @@ internal static class Fallout4NormalizationAndWorkaroundRules
     private static readonly uint SigTnam = MakeSignature('T', 'N', 'A', 'M');
     private static readonly uint SigXprm = MakeSignature('X', 'P', 'R', 'M');
     private static readonly uint SigQnam = MakeSignature('Q', 'N', 'A', 'M');
+    private static readonly uint SigAidt = MakeSignature('A', 'I', 'D', 'T');
     private static readonly uint SigXxxx = MakeSignature('X', 'X', 'X', 'X');
 
     /// <summary>
@@ -593,7 +594,14 @@ internal static class Fallout4NormalizationAndWorkaroundRules
             .FloatColorChannel(static x => x.Unknown)
             .CustomKey(static x => x.Color, ExtractPlacedPrimitiveColorKey));
         builder.ForRecord<INpcGetter>(r => r
-            .CustomKey(static x => x.TextureLighting, ExtractNpcTextureLightingKey));
+            .CustomKey(static x => x.TextureLighting, ExtractNpcTextureLightingKey)
+            // Workaround #16: Npc.xml:63,67 — AIDT AggroRadiusBehaviorEnabled (byteLength="2", importantByteLength="1")
+            // and NoSlowApproach (byteLength="4", importantByteLength="1") discard live cpNormal byte 7
+            // (Aggro\Unknown itU8) and bytes 21..23 (wbFromVersion(29, wbByteArray('Unknown', 3))) per
+            // TES5Edit/Core/wbDefinitionsFO4.pas:6159-6167. Re-read exact raw AIDT bytes from ValidationSlice
+            // when available so differing live unknown bytes (e.g., DLCRobot.esm NPC_ 0179FF) are never falsely ITM'd.
+            .CustomKey(static x => x.AggroRadiusBehaviorEnabled, ExtractNpcAidtAggroBehaviorKey)
+            .CustomKey(static x => x.NoSlowApproach, ExtractNpcAidtNoSlowApproachKey));
 
         // B.8.5: Exclude embedded GRUP child collections and GRUP timestamps from all 4 container MajorRecords
         // (CELL, WRLD, DIAL, QUST) so child records never pollute parent MajorRecord ITM comparison.
@@ -1757,6 +1765,34 @@ internal static class Fallout4NormalizationAndWorkaroundRules
         return textureLighting.HasValue
             ? SemanticValueNormalizers.NormalizeColorKey(textureLighting.Value, SemanticColorRuleKind.LiveRgba)
             : null;
+    }
+
+    private static string ExtractNpcAidtAggroBehaviorKey(
+        INpcGetter npc,
+        bool value,
+        SemanticEvaluationContext context)
+    {
+        if (TryGetSubrecordPayload(context, SigAidt, out var aidt) && aidt.Length >= 8)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{(aidt[6] != 0 ? 1 : 0)}:{aidt[7]:X2}");
+        }
+
+        return value ? "1:00" : "0:00";
+    }
+
+    private static string ExtractNpcAidtNoSlowApproachKey(
+        INpcGetter npc,
+        bool value,
+        SemanticEvaluationContext context)
+    {
+        if (TryGetSubrecordPayload(context, SigAidt, out var aidt) && aidt.Length >= 24 && npc.FormVersion >= 29)
+        {
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"{(aidt[20] != 0 ? 1 : 0)}:{aidt[21]:X2}{aidt[22]:X2}{aidt[23]:X2}");
+        }
+
+        return value ? "1:000000" : "0:000000";
     }
 
     // =========================================================================

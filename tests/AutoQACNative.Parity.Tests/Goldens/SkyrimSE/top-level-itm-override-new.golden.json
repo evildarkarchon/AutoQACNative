@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "top-level-itm-override-new",
+  "fixtureInputSha256": "3ed9a6af53115de464c3c46fd8cf743d8795282f86d9142d7f4c12fdea5f1701",
+  "modified": true,
+  "itmCount": 1,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Skyrim.esm:000802",
+      "signature": "WEAP"
+    },
+    {
+      "formKey": "Skyrim.esm:000803",
+      "signature": "ARMO"
+    },
+    {
+      "formKey": "SseTopLevelItmOverrideNew.esp:000820",
+      "signature": "MISC"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm"
+    ],
+    "numRecords": 6,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

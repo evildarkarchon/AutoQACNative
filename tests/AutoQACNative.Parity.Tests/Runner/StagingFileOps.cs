@@ -64,6 +64,24 @@ internal static class StagingFileOps
         ClearReadOnlyAttribute(destinationPath);
     }
 
+    public static void TryDeleteFile(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            return;
+        }
+
+        try
+        {
+            ClearReadOnlyAttribute(filePath);
+            File.Delete(filePath);
+        }
+        catch
+        {
+            // Best-effort cleanup of temp files.
+        }
+    }
+
     public static void TryDeleteDirectory(string? directoryPath)
     {
         if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))

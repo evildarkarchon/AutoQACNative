@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "Fallout4",
+  "fixtureId": "multi-pass-convergence",
+  "fixtureInputSha256": "47e85db30f0deda99ad6c1a093983f9ee1368ec33493703e40f09404faa07ccc",
+  "modified": true,
+  "itmCount": 8,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Fo4MultiPassConvergence.esp:000999",
+      "signature": "MISC"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Fallout4.esm"
+    ],
+    "numRecords": 2,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

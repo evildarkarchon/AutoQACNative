@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "sse-wrld-rnam-and-legacy-subrecords",
+  "fixtureInputSha256": "15b86154d0cdd7bec3d74f5df0f55283e184bd53042188553a24658c821d0796",
+  "modified": true,
+  "itmCount": 2,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Skyrim.esm:000820",
+      "signature": "RACE"
+    },
+    {
+      "formKey": "Skyrim.esm:000830",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Skyrim.esm:000831",
+      "signature": "REFR"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm"
+    ],
+    "numRecords": 9,
+    "incc": 1,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

@@ -55,18 +55,29 @@ public sealed class Fallout4FloatColorAndUnusedRulesTests
     {
         var registry = BuildRegistry();
 
-        (Type GetterType, string PropertyName)[] expectedRawRadianAngles =
+        (Type GetterType, string PropertyName)[] expectedScaledDataRotations =
         [
             (typeof(IAPlacedTrapGetter), nameof(IAPlacedTrapGetter.Rotation)),
             (typeof(IPlacedNpcGetter), nameof(IPlacedNpcGetter.Rotation)),
             (typeof(IPlacedObjectGetter), nameof(IPlacedObjectGetter.Rotation)),
+        ];
+
+        foreach (var (type, prop) in expectedScaledDataRotations)
+        {
+            var floatRule = registry.GetPropertyRule(type, prop).FloatRule;
+            floatRule.Kind.ShouldBe(SemanticFloatRuleKind.Scaled, $"{type.Name}.{prop} must match xEdit 4.1.5s ScaledFloat (AfterClone bug)");
+            floatRule.Digits.ShouldBe(4);
+        }
+
+        (Type GetterType, string PropertyName)[] expectedRawRadianAngles =
+        [
             (typeof(ITransformGetter), nameof(ITransformGetter.Rotation)),
             (typeof(ITeleportDestinationGetter), nameof(ITeleportDestinationGetter.Rotation)),
             (typeof(IRagdollDataGetter), nameof(IRagdollDataGetter.Rotation)),
             (typeof(IStaticPlacementGetter), nameof(IStaticPlacementGetter.Rotation)),
         ];
 
-        expectedRawRadianAngles.Length.ShouldBe(7);
+        expectedRawRadianAngles.Length.ShouldBe(4);
         foreach (var (type, prop) in expectedRawRadianAngles)
         {
             registry.GetPropertyRule(type, prop).FloatRule.Kind
@@ -75,11 +86,11 @@ public sealed class Fallout4FloatColorAndUnusedRulesTests
 
         // Verify inherited trap interface applies to concrete trap getter interfaces (PARW/PBAR/PBEA/PCON/PFLA/PGRE/PHZD/PMIS).
         registry.GetPropertyRule(typeof(IPlacedArrowGetter), nameof(IPlacedArrowGetter.Rotation)).FloatRule.Kind
-            .ShouldBe(SemanticFloatRuleKind.FloatAngle);
+            .ShouldBe(SemanticFloatRuleKind.Scaled);
         registry.GetPropertyRule(typeof(IPlacedHazardGetter), nameof(IPlacedHazardGetter.Rotation)).FloatRule.Kind
-            .ShouldBe(SemanticFloatRuleKind.FloatAngle);
+            .ShouldBe(SemanticFloatRuleKind.Scaled);
         registry.GetPropertyRule(typeof(IPlacedMissileGetter), nameof(IPlacedMissileGetter.Rotation)).FloatRule.Kind
-            .ShouldBe(SemanticFloatRuleKind.FloatAngle);
+            .ShouldBe(SemanticFloatRuleKind.Scaled);
 
         (Type GetterType, string PropertyName)[] expectedPreDegreedAngles =
         [
@@ -471,7 +482,7 @@ public sealed class Fallout4FloatColorAndUnusedRulesTests
     // -------------------------------------------------------------------------
 
     [Fact]
-    public void PlacedObject_PlacedNpc_And_PlacedTrap_Rotations_WrapAroundAndSignedZero_IsItm()
+    public void PlacedObject_PlacedNpc_And_PlacedTrap_Rotations_DegreeRoundingAndSignedZero_MatchesXEdit415s()
     {
         var comparator = CreateComparator();
         var refrKey = MasterForm(0x000801);
@@ -481,19 +492,27 @@ public sealed class Fallout4FloatColorAndUnusedRulesTests
         var masterRefr = new PlacedObject(refrKey, Fallout4Release.Fallout4)
         {
             Position = new P3Float(10f, 20f, 30f),
-            Rotation = new P3Float(0.0f, -0.0f, -MathF.PI / 2f)
+            Rotation = new P3Float(0.0f, -0.0f, (float)(45.0 * Math.PI / 180.0))
         };
         var equivRefr = new PlacedObject(refrKey, Fallout4Release.Fallout4)
         {
             Position = new P3Float(10f, 20f, 30f),
-            Rotation = new P3Float(2.0f * MathF.PI, +0.0f, 1.5f * MathF.PI)
+            Rotation = new P3Float(0.0000001f, +0.0f, (float)(45.00002 * Math.PI / 180.0))
+        };
+        // In live FO4Edit 4.1.5s, wbVec3PosRot(DATA) loses wbNormalizeRadians due to TwbFloatDef.AfterClone,
+        // so 2*Pi (360.0000°) != 0.0000° and is NOT an ITM.
+        var wrapped2PiRefr = new PlacedObject(refrKey, Fallout4Release.Fallout4)
+        {
+            Position = new P3Float(10f, 20f, 30f),
+            Rotation = new P3Float(2.0f * MathF.PI, +0.0f, (float)(45.0 * Math.PI / 180.0))
         };
         var diffRefr = new PlacedObject(refrKey, Fallout4Release.Fallout4)
         {
             Position = new P3Float(10f, 20f, 30f),
-            Rotation = new P3Float(0.25f, 0.0f, -MathF.PI / 2f)
+            Rotation = new P3Float(0.25f, 0.0f, (float)(45.0 * Math.PI / 180.0))
         };
         Compare(masterRefr, equivRefr, comparator).IsItm.ShouldBeTrue();
+        Compare(masterRefr, wrapped2PiRefr, comparator).IsItm.ShouldBeFalse();
         Compare(masterRefr, diffRefr, comparator).IsItm.ShouldBeFalse();
 
         var masterNpc = new PlacedNpc(npcKey, Fallout4Release.Fallout4)
@@ -502,7 +521,7 @@ public sealed class Fallout4FloatColorAndUnusedRulesTests
         };
         var equivNpc = new PlacedNpc(npcKey, Fallout4Release.Fallout4)
         {
-            Rotation = new P3Float(2f * MathF.PI, -0.0f, 4f * MathF.PI)
+            Rotation = new P3Float(0.0000001f, -0.0f, 0.0000004f)
         };
         Compare(masterNpc, equivNpc, comparator).IsItm.ShouldBeTrue();
 
@@ -512,7 +531,7 @@ public sealed class Fallout4FloatColorAndUnusedRulesTests
         };
         var equivArrow = new PlacedArrow(trapKey, Fallout4Release.Fallout4)
         {
-            Rotation = new P3Float(-MathF.PI, 2f * MathF.PI, -0.0f)
+            Rotation = new P3Float(MathF.PI + 0.0000001f, 0.0000001f, -0.0f)
         };
         Compare(masterArrow, equivArrow, comparator).IsItm.ShouldBeTrue();
     }

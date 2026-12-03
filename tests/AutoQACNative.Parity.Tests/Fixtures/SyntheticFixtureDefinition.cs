@@ -48,7 +48,21 @@ public enum FixtureDeliberateDivergenceReason
     /// that differ in a non-active language such as German), whereas single-language xEdit <c>4.1.5s</c>
     /// compares only the active <c>sLanguage</c> and removes the record as ITM.
     /// </summary>
-    LocalizedMultiLanguageItmPreserved = 5
+    LocalizedMultiLanguageItmPreserved = 5,
+
+    /// <summary>
+    /// xEdit's <c>MasterUpdateFixPersistence</c> sets the <c>Persistent</c> flag on a non-persistent
+    /// record during Pass 1 save, turning it into an ITM removed on Pass 2; AutoQACNative preserves
+    /// the original record flags read-only.
+    /// </summary>
+    XEditMasterUpdatePersistencePass2Itm = 6,
+
+    /// <summary>
+    /// AutoQACNative repairs a deleted placed reference surgically in-place inside its original
+    /// <c>CELL</c> container (ADR-0001), whereas xEdit relocates the repaired UDR to its master's
+    /// <c>CELL</c> and removes the now-empty container <c>CELL</c> on Pass 2.
+    /// </summary>
+    SurgicalInPlaceUdrContainerCellRetained = 7
 }
 
 /// <summary>

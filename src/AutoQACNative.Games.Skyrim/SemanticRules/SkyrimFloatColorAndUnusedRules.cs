@@ -53,9 +53,15 @@ internal static class SkyrimFloatColorAndUnusedRules
     private static void RegisterAngleFloats(SemanticRuleRegistryBuilder builder)
     {
         // 1-3. REFR, ACHR, and all 8 IAPlacedTrapGetter (PARW/PBAR/PBEA/PCON/PFLA/PGRE/PHZD/PMIS)
-        //      DATA\Rotation (wbVec3PosRot) all project through IPlacementGetter.Rotation (raw radians P3Float).
+        //      DATA\Rotation (wbVec3PosRot(DATA).SetRequired) all project through IPlacementGetter.Rotation.
+        //      Upstream TES5Edit 4.1.5s bug (TES5Edit/Core/wbInterface.pas:20574-20582): TwbFloatDef.AfterClone
+        //      writes `with Self as TwbFloatDef` instead of `with aSource as TwbFloatDef`, so when wbVec3PosRot(DATA)
+        //      clones its inner struct via SetSummaryKeyOnValue, fdNormalizer (wbNormalizeRadians) is wiped to nil.
+        //      As a result, live SSEEdit 4.1.5s scales DATA\Rotation by 180/Pi rounded to 4 decimals (with
+        //      SingleSameValue zero-collapse) WITHOUT modulo-360° wrapping (2*Pi => 360.0000 != 0.0000).
+        //      Matching xEdit 4.1.5s's exact ScaledFloat behavior avoids false-positive ITM removals.
         builder.ForRecord<IPlacementGetter>(r => r
-            .FloatAngle(x => x.Rotation));
+            .ScaledFloat(x => x.Rotation, scale: RadiansToDegrees, digits: 4));
 
         // 4. REFR XTEL\Position/Rotation\Rotation (wbVec3PosRot, raw radians P3Float).
         builder.ForRecord<ITeleportDestinationGetter>(r => r

@@ -140,6 +140,8 @@ public static class ParityHarnessCoordinator
             FixtureDeliberateDivergenceReason.MalformedRecordBodyRecovered => FixtureDeliberateDivergenceKind.MalformedRecordBodyRecovered,
             FixtureDeliberateDivergenceReason.StructuralCorruptionFailClosed => FixtureDeliberateDivergenceKind.StructuralCorruptionFailClosed,
             FixtureDeliberateDivergenceReason.LocalizedMultiLanguageItmPreserved => FixtureDeliberateDivergenceKind.LocalizedMultiLanguageItmPreserved,
+            FixtureDeliberateDivergenceReason.XEditMasterUpdatePersistencePass2Itm => FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm,
+            FixtureDeliberateDivergenceReason.SurgicalInPlaceUdrContainerCellRetained => FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained,
             _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "Unmapped FixtureDeliberateDivergenceReason.")
         };
 
@@ -160,6 +162,8 @@ public static class ParityHarnessCoordinator
         var localizedMultiLangCount = 0;
         var unknownSubrecordCount = 0;
         var malformedBodyCount = 0;
+        var persistencePass2Count = 0;
+        var udrContainerCellCount = 0;
 
         foreach (var divergence in fixture.ExpectedDeliberateDivergences)
         {
@@ -196,6 +200,12 @@ public static class ParityHarnessCoordinator
                 case FixtureDeliberateDivergenceKind.MalformedRecordBodyRecovered:
                     malformedBodyCount++;
                     break;
+                case FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm:
+                    persistencePass2Count++;
+                    break;
+                case FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained:
+                    udrContainerCellCount++;
+                    break;
             }
         }
 
@@ -212,7 +222,9 @@ public static class ParityHarnessCoordinator
             ExpectedLocalizedMapMarkerUdrSkipCount = localizedMapMarkerCount > 0 ? localizedMapMarkerCount : null,
             ExpectedLocalizedMultiLanguageItmPreservedCount = localizedMultiLangCount > 0 ? localizedMultiLangCount : null,
             ExpectedUnknownSubrecordPreservedCount = unknownSubrecordCount > 0 ? unknownSubrecordCount : null,
-            ExpectedMalformedRecordBodyRecoveredCount = malformedBodyCount > 0 ? malformedBodyCount : null
+            ExpectedMalformedRecordBodyRecoveredCount = malformedBodyCount > 0 ? malformedBodyCount : null,
+            ExpectedXEditMasterUpdatePersistencePass2ItmCount = persistencePass2Count > 0 ? persistencePass2Count : null,
+            ExpectedSurgicalInPlaceUdrContainerCellRetainedCount = udrContainerCellCount > 0 ? udrContainerCellCount : null
         };
     }
 
@@ -1213,6 +1225,19 @@ public static class ParityHarnessCoordinator
         // Snapshot xEdit output bytes BEFORE Layer 4.
         var xEditBytes = await File.ReadAllBytesAsync(stagedCase.XEditTargetPluginPath, ct).ConfigureAwait(false);
 
+        // Resolve strictly-proven real-game deliberate scopes BEFORE Layer 4 reclean mutates AutoQacTargetPluginPath.
+        var oracleOptions = RealGameDeliberateScopeResolver.Resolve(
+            game,
+            plugin,
+            stagedCase.AutoQacDataDirectory,
+            stagedCase.AutoQacTargetPluginPath,
+            stagedCase.LoadOrderPlugins,
+            inputBytes,
+            autoQacBytes,
+            xEditBytes,
+            xEditRun.RawLogText,
+            autoQacResult);
+
         // 3. Layer 4 dual-direction idempotency cross-check (unless SkipReclean is set).
         XEditRunResult? recleanRun = null;
         XEditLogParseResult? recleanLog = null;
@@ -1309,7 +1334,7 @@ public static class ParityHarnessCoordinator
             XEditOutputBytes = xEditBytes,
             XEditRecleanOfAutoQacLog = recleanLog,
             AutoQacDryRunOfXEditResult = dryRunResult,
-            Options = OracleComparisonOptions.Default
+            Options = oracleOptions
         });
 
         if (!verdict.Passed)

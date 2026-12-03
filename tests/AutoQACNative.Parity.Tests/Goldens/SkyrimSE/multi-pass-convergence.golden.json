@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "multi-pass-convergence",
+  "fixtureInputSha256": "86b169748ef533cc110faab15058f3f2d93b6583120a5608d4aa9749df2ccb28",
+  "modified": true,
+  "itmCount": 7,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "SseMultiPassConvergence.esp:000999",
+      "signature": "MISC"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm"
+    ],
+    "numRecords": 2,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

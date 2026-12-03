@@ -251,16 +251,30 @@ public static class StructuralParityChecker
         var violations = new List<ParityViolation>();
         var divergences = new List<RecordedDivergence>();
 
-        // 1. Assert zero empty GRUPs in AutoQACNative output
+        // 1. Assert zero empty GRUPs in AutoQACNative output (except when an AlreadyClean plugin was left
+        //    byte-for-byte untouched by BOTH AutoQACNative and xEdit with identical pre-existing empty GRUPs).
         if (autoQac.EmptyGrupCount > 0)
         {
-            violations.Add(new ParityViolation(
-                ParityLayer.Structural,
-                "AUTOQAC_EMPTY_GRUP_PRESENT",
-                $"AutoQACNative output for '{autoQac.Plugin.FileName}' contains {autoQac.EmptyGrupCount} empty GRUP(s): {string.Join(", ", autoQac.EmptyGrupDescriptions)}.",
-                FieldOrSubrecord: "EmptyGrupCount",
-                AutoQacValue: autoQac.EmptyGrupCount.ToString(CultureInfo.InvariantCulture),
-                XEditValue: xEdit.EmptyGrupCount.ToString(CultureInfo.InvariantCulture)));
+            if (options.AllowUntouchedPreExistingEmptyGrups
+                && autoQac.EmptyGrupCount == xEdit.EmptyGrupCount
+                && autoQac.EmptyGrupDescriptions.SequenceEqual(xEdit.EmptyGrupDescriptions, StringComparer.Ordinal))
+            {
+                divergences.Add(RecordedDivergence.Allowed(
+                    ParityLayer.Structural,
+                    AllowedDivergenceKind.UntouchedPhysicalLayout,
+                    $"AlreadyClean plugin '{autoQac.Plugin.FileName}' was left byte-for-byte untouched by both AutoQACNative and xEdit with {autoQac.EmptyGrupCount} pre-existing empty GRUP(s).",
+                    fieldOrSubrecord: "EmptyGrupCount"));
+            }
+            else
+            {
+                violations.Add(new ParityViolation(
+                    ParityLayer.Structural,
+                    "AUTOQAC_EMPTY_GRUP_PRESENT",
+                    $"AutoQACNative output for '{autoQac.Plugin.FileName}' contains {autoQac.EmptyGrupCount} empty GRUP(s): {string.Join(", ", autoQac.EmptyGrupDescriptions)}.",
+                    FieldOrSubrecord: "EmptyGrupCount",
+                    AutoQacValue: autoQac.EmptyGrupCount.ToString(CultureInfo.InvariantCulture),
+                    XEditValue: xEdit.EmptyGrupCount.ToString(CultureInfo.InvariantCulture)));
+            }
         }
 
         // 2. Compare surviving (FormKey, Signature) sets
@@ -304,6 +318,26 @@ public static class StructuralParityChecker
                     ParityLayer.Structural,
                     FixtureDeliberateDivergenceKind.LocalizedMultiLanguageItmPreserved,
                     $"AutoQACNative preserved multi-language localized record [{extra.Signature}] {extra.FormKey} that single-language xEdit removed as ITM.",
+                    recordKey: extra.FormKey));
+            }
+            else if (options.HasDeliberate(FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm)
+                && options.IsRecordInDeliberateScope(FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm, extra.FormKey))
+            {
+                hasDeliberateSurvivingRecordDelta = true;
+                divergences.Add(RecordedDivergence.Deliberate(
+                    ParityLayer.Structural,
+                    FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm,
+                    $"xEdit removed [{extra.Signature}] {extra.FormKey} on Pass 2 after MasterUpdateFixPersistence set Persistent on Pass 1.",
+                    recordKey: extra.FormKey));
+            }
+            else if (options.HasDeliberate(FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained)
+                && options.IsRecordInDeliberateScope(FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained, extra.FormKey))
+            {
+                hasDeliberateSurvivingRecordDelta = true;
+                divergences.Add(RecordedDivergence.Deliberate(
+                    ParityLayer.Structural,
+                    FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained,
+                    $"AutoQACNative retained container [{extra.Signature}] {extra.FormKey} for an in-place UDR repair that xEdit relocated across cells.",
                     recordKey: extra.FormKey));
             }
             else
@@ -374,19 +408,21 @@ public static class StructuralParityChecker
         }
 
         // 4. TES4 header comparison
-        CompareTes4(autoQac.Tes4, xEdit.Tes4, hasDeliberateSurvivingRecordDelta, options, violations, divergences);
+        CompareTes4(autoQac, xEdit, hasDeliberateSurvivingRecordDelta, options, violations, divergences);
 
         return new StructuralParityResult(autoQac, xEdit, violations, divergences);
     }
 
     private static void CompareTes4(
-        Tes4Summary autoQac,
-        Tes4Summary xEdit,
+        PluginStructuralSnapshot autoQacSnapshot,
+        PluginStructuralSnapshot xEditSnapshot,
         bool hasDeliberateSurvivingRecordDelta,
         OracleComparisonOptions options,
         List<ParityViolation> violations,
         List<RecordedDivergence> divergences)
     {
+        var autoQac = autoQacSnapshot.Tes4;
+        var xEdit = xEditSnapshot.Tes4;
         // Masters list in exact order
         if (!autoQac.Masters.SequenceEqual(xEdit.Masters, StringComparer.OrdinalIgnoreCase))
         {
@@ -402,7 +438,18 @@ public static class StructuralParityChecker
         // HEDR.NumRecords
         if (autoQac.NumRecords != xEdit.NumRecords)
         {
-            if (hasDeliberateSurvivingRecordDelta)
+            if (autoQacSnapshot.EmptyGrupCount == 0
+                && xEditSnapshot.EmptyGrupCount > 0
+                && AreAllEmptyGrupsParentedTopicOrQuestChildren(xEditSnapshot.EmptyGrupDescriptions)
+                && checked(autoQac.NumRecords + (uint)xEditSnapshot.EmptyGrupCount) == xEdit.NumRecords)
+            {
+                divergences.Add(RecordedDivergence.IncidentalFixup(
+                    ParityLayer.Structural,
+                    XEditIncidentalFixupKind.EmptyParentedGrupRetained,
+                    $"TES4\\HEDR.NumRecords differs by exact empty parented GRUP count ({xEditSnapshot.EmptyGrupCount}): AutoQACNative pruned all empty TopicChildren/QuestChildren GRUPs (NumRecords={autoQac.NumRecords}) whereas xEdit retained them (NumRecords={xEdit.NumRecords}).",
+                    fieldOrSubrecord: "TES4\\HEDR.NumRecords"));
+            }
+            else if (hasDeliberateSurvivingRecordDelta)
             {
                 divergences.Add(RecordedDivergence.Deliberate(
                     ParityLayer.Structural,
@@ -504,6 +551,26 @@ public static class StructuralParityChecker
                 AutoQacValue: autoQac.IsLocalized.ToString(),
                 XEditValue: xEdit.IsLocalized.ToString()));
         }
+    }
+
+    private static bool AreAllEmptyGrupsParentedTopicOrQuestChildren(IReadOnlyList<string> descriptions)
+    {
+        if (descriptions.Count == 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < descriptions.Count; i++)
+        {
+            var d = descriptions[i];
+            if (!d.StartsWith("GRUP(type=TopicChildren,", StringComparison.Ordinal)
+                && !d.StartsWith("GRUP(type=QuestChildren,", StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static FixtureDeliberateDivergenceKind ResolvePrimaryDeliberateKind(OracleComparisonOptions options)

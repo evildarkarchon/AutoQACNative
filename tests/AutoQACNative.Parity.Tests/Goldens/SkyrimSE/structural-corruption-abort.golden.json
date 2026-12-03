@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "structural-corruption-abort",
+  "fixtureInputSha256": "3eb3f585e8fb39c02a2f2f7164c18b8c7a3aef7da7a37c45c51a585509bc3d94",
+  "modified": false,
+  "itmCount": 0,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 0,
+  "survivingRecords": [],
+  "tes4": {
+    "masters": [],
+    "numRecords": 0,
+    "incc": null,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [
+    "StructuralCorruptionFailClosed"
+  ],
+  "additionalPluginVerdicts": []
+}

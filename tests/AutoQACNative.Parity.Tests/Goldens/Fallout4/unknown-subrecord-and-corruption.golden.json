@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "Fallout4",
+  "fixtureId": "unknown-subrecord-and-corruption",
+  "fixtureInputSha256": "1dfd1436f55d4a1556193fb05b186ab6f5779ccd5f8f6b0344d16aaa432e9482",
+  "modified": true,
+  "itmCount": 2,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Fallout4.esm:000803",
+      "signature": "MISC"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Fallout4.esm"
+    ],
+    "numRecords": 2,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [
+    "UnknownSubrecordPreserved",
+    "MalformedRecordBodyRecovered"
+  ],
+  "additionalPluginVerdicts": []
+}

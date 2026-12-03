@@ -463,8 +463,14 @@ public static class OutcomeParityChecker
                 var malformedAllowance = options.HasDeliberate(FixtureDeliberateDivergenceKind.MalformedRecordBodyRecovered)
                     ? Math.Min(recordParseSkippedCount, options.ExpectedMalformedRecordBodyRecoveredCount ?? recordParseSkippedCount)
                     : 0;
+                var persistencePass2Allowance = options.HasDeliberate(FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm)
+                    ? options.ExpectedXEditMasterUpdatePersistencePass2ItmCount ?? 0
+                    : 0;
+                var udrContainerCellAllowance = options.HasDeliberate(FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained)
+                    ? options.ExpectedSurgicalInPlaceUdrContainerCellRetainedCount ?? 0
+                    : 0;
 
-                var totalAllowedExtraXEditItms = multiLangAllowance + unknownSubAllowance + malformedAllowance;
+                var totalAllowedExtraXEditItms = multiLangAllowance + unknownSubAllowance + malformedAllowance + persistencePass2Allowance + udrContainerCellAllowance;
                 if (totalAllowedExtraXEditItms > 0 && xEditExtraItms <= totalAllowedExtraXEditItms)
                 {
                     negativeItmDeltaExplained = true;
@@ -493,10 +499,30 @@ public static class OutcomeParityChecker
                     if (malformedAllowance > 0 && remaining > 0)
                     {
                         var used = Math.Min(remaining, malformedAllowance);
+                        remaining -= used;
                         divergences.Add(RecordedDivergence.Deliberate(
                             ParityLayer.Outcome,
                             FixtureDeliberateDivergenceKind.MalformedRecordBodyRecovered,
                             $"AutoQACNative preserved {used} record(s) with malformed bodies that xEdit removed as ITM (AutoQAC={autoQacResult.ItmCount}, xEdit={xEditLog.TotalItmCount})."));
+                    }
+
+                    if (persistencePass2Allowance > 0 && remaining > 0)
+                    {
+                        var used = Math.Min(remaining, persistencePass2Allowance);
+                        remaining -= used;
+                        divergences.Add(RecordedDivergence.Deliberate(
+                            ParityLayer.Outcome,
+                            FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm,
+                            $"xEdit removed {used} record(s) on Pass 2 after MasterUpdateFixPersistence set Persistent on Pass 1 (AutoQAC={autoQacResult.ItmCount}, xEdit={xEditLog.TotalItmCount})."));
+                    }
+
+                    if (udrContainerCellAllowance > 0 && remaining > 0)
+                    {
+                        var used = Math.Min(remaining, udrContainerCellAllowance);
+                        divergences.Add(RecordedDivergence.Deliberate(
+                            ParityLayer.Outcome,
+                            FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained,
+                            $"AutoQACNative retained {used} container CELL record(s) for in-place UDR repairs that xEdit relocated across cells (AutoQAC={autoQacResult.ItmCount}, xEdit={xEditLog.TotalItmCount})."));
                     }
                 }
                 else

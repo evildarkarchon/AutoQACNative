@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "chained-queue-propagation",
+  "fixtureInputSha256": "23624b0f66c5de0052342d18362dbca010e3798d4cff6bc951bb1435bbaaabe8",
+  "modified": true,
+  "itmCount": 2,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "SseQueueDependent.esp:000820",
+      "signature": "MISC"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm",
+      "SseQueueMaster.esm"
+    ],
+    "numRecords": 2,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": [
+    {
+      "pluginFileName": "SseQueueMaster.esm",
+      "modified": true,
+      "itmCount": 2,
+      "udrCount": 1,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 3,
+      "survivingRecords": [
+        {
+          "formKey": "SseQueueMaster.esm:000810",
+          "signature": "MISC"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Skyrim.esm"
+        ],
+        "numRecords": 2,
+        "incc": 0,
+        "onamFormIds": [],
+        "isMaster": true,
+        "isLight": false,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    }
+  ]
+}

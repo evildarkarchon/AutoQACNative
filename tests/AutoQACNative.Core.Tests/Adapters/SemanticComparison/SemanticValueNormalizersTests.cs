@@ -320,4 +320,26 @@ public sealed class SemanticValueNormalizersTests
         SemanticValueNormalizers.NormalizeByteArrayKey(bytesA, sortedFormIdRule, ctxA)
             .ShouldBe(SemanticValueNormalizers.NormalizeByteArrayKey(bytesBSwappedOrder, sortedFormIdRule, ctxB));
     }
+
+    [Fact]
+    public void NormalizeFloat_AppliesDefaultWbFloatDigits6RoundingForSinglePrecision()
+    {
+        // TES5Edit/Core/wbInterface.pas:75, 20641, 20970: default fkSingle uses wbFloatDigits = 6.
+        // 1-ULP IEEE-754 float differences on real official DLCs (e.g. REFR.Scale, TREE.CNAM) match at 6 decimals.
+        SemanticValueNormalizers.NormalizeFloatKey(0.79999995f, SemanticFloatRule.Default)
+            .ShouldBe(SemanticValueNormalizers.NormalizeFloatKey(0.8f, SemanticFloatRule.Default));
+        SemanticValueNormalizers.NormalizeFloatKey(0.39999998f, SemanticFloatRule.Default)
+            .ShouldBe(SemanticValueNormalizers.NormalizeFloatKey(0.4f, SemanticFloatRule.Default));
+        SemanticValueNormalizers.NormalizeFloatKey(2.1699998f, SemanticFloatRule.Default)
+            .ShouldBe(SemanticValueNormalizers.NormalizeFloatKey(2.17f, SemanticFloatRule.Default));
+
+        // Clamped Scaled float with default digits (-1) also rounds to 6 decimals (e.g. Skyrim wbXSCL [0, 10])
+        var scaleRule = new SemanticFloatRule(SemanticFloatRuleKind.Scaled, Scale: 1.0, Digits: -1, Min: 0.0, Max: 10.0);
+        SemanticValueNormalizers.NormalizeFloatKey(0.79999995f, scaleRule)
+            .ShouldBe(SemanticValueNormalizers.NormalizeFloatKey(0.8f, scaleRule));
+
+        // Differences >= 1e-6 remain distinct
+        SemanticValueNormalizers.NormalizeFloatKey(0.800001f, SemanticFloatRule.Default)
+            .ShouldNotBe(SemanticValueNormalizers.NormalizeFloatKey(0.800002f, SemanticFloatRule.Default));
+    }
 }

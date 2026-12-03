@@ -334,6 +334,50 @@ public sealed class XEditProcessRunner
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Builds a minimal, clean xEdit <c>.sseviewsettings</c>/<c>.fo4viewsettings</c> INI that
+    /// suppresses interactive first-run modal dialogs (such as <c>TfrmDeveloperMessage</c>,
+    /// <c>WhatsNew</c>, and <c>ShowTip</c>) and background GitHub/NexusMods update checks
+    /// without altering any cleaning or record-processing defaults.
+    /// </summary>
+    public static string BuildHeadlessViewSettingsContent(DateTime? utcNow = null)
+    {
+        // Delphi TDateTime day count since 1899-12-30 (matches Trunc(Date) in xeMainForm.ShowDeveloperMessage).
+        var today = (utcNow ?? DateTime.UtcNow).Date;
+        var delphiDate = (int)(today - new DateTime(1899, 12, 30)).TotalDays;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("[Init]");
+        sb.AppendLine("FirstStart=1");
+        sb.AppendLine();
+        sb.AppendLine("[DeveloperMessage]");
+        sb.AppendLine("Version=99999999");
+        sb.Append("LastShownOn=").AppendLine(delphiDate.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        sb.AppendLine();
+        sb.AppendLine("[WhatsNew]");
+        sb.AppendLine("Version=99999999");
+        sb.AppendLine();
+        sb.AppendLine("[Options]");
+        sb.AppendLine("Patron=1");
+        sb.AppendLine("ShowTip=0");
+        sb.AppendLine("NoGitHubCheck=1");
+        sb.AppendLine("NoNexusModsCheck=1");
+        return sb.ToString();
+    }
+
+    public static string GetViewSettingsFilePath(TargetGame game, string pluginsTxtPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginsTxtPath);
+        var ext = game switch
+        {
+            TargetGame.SkyrimSE => ".sseviewsettings",
+            TargetGame.Fallout4 => ".fo4viewsettings",
+            _ => throw new ArgumentOutOfRangeException(nameof(game), game, "Unsupported target game.")
+        };
+
+        return Path.ChangeExtension(Path.GetFullPath(pluginsTxtPath), ext);
+    }
+
     public async Task<XEditRunResult> RunAsync(
         XEditRunRequest request,
         CancellationToken cancellationToken = default)
@@ -352,6 +396,7 @@ public sealed class XEditProcessRunner
 
         await _executionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         string? runTempDir = null;
+        string? createdViewSettingsPath = null;
         try
         {
             var tempRoot = string.IsNullOrWhiteSpace(request.TempRootDirectory)
@@ -386,13 +431,32 @@ public sealed class XEditProcessRunner
             await File.WriteAllTextAsync(customIniPath, string.Empty, Utf8NoBom, cancellationToken)
                 .ConfigureAwait(false);
 
+            var fullPluginsTxtPath = Path.GetFullPath(request.PluginsTxtPath);
+            var viewSettingsPath = GetViewSettingsFilePath(request.TargetGame, fullPluginsTxtPath);
+            var viewSettingsDir = Path.GetDirectoryName(viewSettingsPath);
+            if (!string.IsNullOrWhiteSpace(viewSettingsDir) && Directory.Exists(viewSettingsDir))
+            {
+                // Seed clean headless view settings so xEdit 4.1.5s never blocks on modal first-run
+                // dialogs (TfrmDeveloperMessage / WhatsNew / ShowTip) when running in an isolated dir.
+                var existedBefore = File.Exists(viewSettingsPath);
+                await File.WriteAllTextAsync(
+                    viewSettingsPath,
+                    BuildHeadlessViewSettingsContent(),
+                    Utf8NoBom,
+                    cancellationToken).ConfigureAwait(false);
+                if (!existedBefore)
+                {
+                    createdViewSettingsPath = viewSettingsPath;
+                }
+            }
+
             var args = BuildCommandLineArguments(
                 game: request.TargetGame,
                 dataDir: Path.GetFullPath(request.DataDirectory),
                 myGamesDir: myGamesDir,
                 gameIniPath: gameIniPath,
                 customIniPath: customIniPath,
-                pluginsTxtPath: Path.GetFullPath(request.PluginsTxtPath),
+                pluginsTxtPath: fullPluginsTxtPath,
                 backupDir: backupDir,
                 scriptsDir: scriptsDir,
                 tempDir: tempDir,
@@ -421,6 +485,10 @@ public sealed class XEditProcessRunner
             {
                 StagingFileOps.TryDeleteDirectory(runTempDir);
                 cleanedUp = !Directory.Exists(runTempDir);
+                if (createdViewSettingsPath is not null)
+                {
+                    StagingFileOps.TryDeleteFile(createdViewSettingsPath);
+                }
             }
 
             return new XEditRunResult
@@ -446,6 +514,11 @@ public sealed class XEditProcessRunner
             if (runTempDir is not null && !request.RetainTempDirectories)
             {
                 StagingFileOps.TryDeleteDirectory(runTempDir);
+            }
+
+            if (createdViewSettingsPath is not null && !request.RetainTempDirectories)
+            {
+                StagingFileOps.TryDeleteFile(createdViewSettingsPath);
             }
 
             throw;

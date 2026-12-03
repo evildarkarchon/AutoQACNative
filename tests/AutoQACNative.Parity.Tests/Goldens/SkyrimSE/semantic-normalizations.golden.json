@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "semantic-normalizations",
+  "fixtureInputSha256": "c388dbce942a702d8da76e3e7cdb097f18030577e6ecfb09b5645a5dc46a7f05",
+  "modified": true,
+  "itmCount": 7,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Skyrim.esm:000710",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Skyrim.esm:000804",
+      "signature": "WEAP"
+    },
+    {
+      "formKey": "Skyrim.esm:000807",
+      "signature": "WEAP"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm"
+    ],
+    "numRecords": 7,
+    "incc": 1,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [
+    "CompressedOnlyItm"
+  ],
+  "additionalPluginVerdicts": []
+}

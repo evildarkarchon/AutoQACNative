@@ -59,8 +59,10 @@ internal struct SemanticChainAggregate
 /// </summary>
 internal static class SemanticChainConflictEvaluator
 {
-    // Distinct sentinel so an absent subrecord never collides with a present empty string "".
-    private const string AbsentSentinel = "\u0000__AUTOQAC_ABSENT__";
+    // Exact port of TES5Edit/Core/wbConflict.pas:544, 552, 607, 619, 640:
+    // both an absent subrecord and a present empty string ("") contribute "" to UniqueValues,
+    // so optional present empty string (e.g. CELL\XNAM = "") compares identical to an absent subrecord.
+    private const string AbsentSortKey = "";
 
     public static (SemanticConflictAll ConflictAll, SemanticConflictThis TargetConflictThis) EvaluateLeaf(
         ReadOnlySpan<SemanticLeafSlot> slots,
@@ -192,7 +194,7 @@ internal static class SemanticChainConflictEvaluator
             SemanticConflictPriority thisPriority;
 
             // Per TES5Edit wbConflict.pas:532-553, a vnfDontShow slot has Element cleared to nil
-            // without vnfIgnore, so when activeCount >= 2 it still contributes AbsentSentinel to
+            // without vnfIgnore, so when activeCount >= 2 it still contributes AbsentSortKey to
             // UniqueValues (preserving 3-mod Origin(DontShow) -> Inter(X) -> Target(X) ITPOs).
             if (isEffectivePresent)
             {
@@ -217,7 +219,7 @@ internal static class SemanticChainConflictEvaluator
                 thisPriority = priority;
                 if (priority != SemanticConflictPriority.NormalIgnoreEmpty)
                 {
-                    uniqueValues.Add(AbsentSentinel);
+                    uniqueValues.Add(AbsentSortKey);
                 }
             }
 
@@ -299,7 +301,7 @@ internal static class SemanticChainConflictEvaluator
             {
                 result = SemanticConflictAll.Override;
             }
-            else if (uniqueValues.Contains(AbsentSentinel)
+            else if (uniqueValues.Contains(AbsentSortKey)
                 && compareSlot.IsPresent
                 && !compareSlot.IsDontShow
                 && !string.IsNullOrEmpty(compareSlot.CanonicalKey))
@@ -327,7 +329,7 @@ internal static class SemanticChainConflictEvaluator
                     result = SemanticConflictAll.Override;
                     break;
                 case SemanticConflictPriority.Critical:
-                    var nonEmptyUniqueCount = uniqueValues.Count - (uniqueValues.Contains(AbsentSentinel) ? 1 : 0);
+                    var nonEmptyUniqueCount = uniqueValues.Count - (uniqueValues.Contains(AbsentSortKey) ? 1 : 0);
                     if (nonEmptyUniqueCount > 1)
                     {
                         result = SemanticConflictAll.ConflictCritical;

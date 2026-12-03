@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "multi-master-chain",
+  "fixtureInputSha256": "c224d3301f73b48bf6202b75312decbf61721cc1f6282b6f07514f91885b4371",
+  "modified": true,
+  "itmCount": 1,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Skyrim.esm:000802",
+      "signature": "WEAP"
+    },
+    {
+      "formKey": "Skyrim.esm:000803",
+      "signature": "WEAP"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm",
+      "SseChainMasterB.esm"
+    ],
+    "numRecords": 3,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

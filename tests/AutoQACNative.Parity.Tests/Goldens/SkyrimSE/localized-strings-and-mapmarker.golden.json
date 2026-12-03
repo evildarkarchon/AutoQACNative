@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "localized-strings-and-mapmarker",
+  "fixtureInputSha256": "e2ff98ede109878a3dc1e5365c8e9405357ed7b1af73bf222fe939b32a4e836b",
+  "modified": true,
+  "itmCount": 2,
+  "udrCount": 2,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "SseLocMaster.esm:000900",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "SseLocMaster.esm:000901",
+      "signature": "REFR"
+    },
+    {
+      "formKey": "SseLocMaster.esm:000902",
+      "signature": "REFR"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm",
+      "SseLocMaster.esm"
+    ],
+    "numRecords": 8,
+    "incc": 1,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": true
+  },
+  "repairedUdrs": [
+    {
+      "formKey": "SseLocMaster.esm:000901",
+      "signature": "REFR",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "SseLocMaster.esm:000902",
+      "signature": "REFR",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    }
+  ],
+  "deliberateDivergences": [
+    "LocalizedMapMarkerUdrGuard",
+    "LocalizedMultiLanguageItmPreserved"
+  ],
+  "additionalPluginVerdicts": []
+}

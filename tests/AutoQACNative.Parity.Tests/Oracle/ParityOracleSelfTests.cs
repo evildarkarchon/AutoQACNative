@@ -32,7 +32,10 @@ public sealed class ParityOracleSelfTests
         ]);
 
         var fixupNames = Enum.GetNames<XEditIncidentalFixupKind>();
-        fixupNames.Length.ShouldBe(9);
+        fixupNames.Length.ShouldBe(17);
+        fixupNames.ShouldNotContain(static n => n.Contains("Wildcard", StringComparison.OrdinalIgnoreCase)
+            || n.Contains("Other", StringComparison.OrdinalIgnoreCase)
+            || n.Contains("Any", StringComparison.OrdinalIgnoreCase));
 
         Should.Throw<ArgumentException>(() =>
             RecordedDivergence.Allowed(ParityLayer.SemanticRecordDiff, AllowedDivergenceKind.XEditIncidentalFixup, "missing sub-kind"));
@@ -1542,6 +1545,216 @@ public sealed class ParityOracleSelfTests
             expectedDeletedNavmeshCount: 0,
             options);
         l4.Passed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void StructuralParityChecker_AlreadyCleanPreExistingEmptyGrups_AndEmptyTopicChildrenRetained_StrictlyChecked()
+    {
+        var pluginKey = PluginKey.Parse("EmptyGrupCheck.esm");
+        var baseTes4 = new Tes4Summary { Masters = ["Fallout4.esm"], NumRecords = 10 };
+
+        // 1. Pre-existing identical empty GRUPs allowed ONLY when AllowUntouchedPreExistingEmptyGrups is true
+        var untouchedEmptySnap = new PluginStructuralSnapshot
+        {
+            Plugin = pluginKey,
+            TargetGame = TargetGame.Fallout4,
+            Tes4 = baseTes4,
+            EmptyGrupCount = 2,
+            EmptyGrupDescriptions = ["GRUP(type=TopLevel, label=HDPT, offset=0x100)", "GRUP(type=TopLevel, label=MSTT, offset=0x118)"]
+        };
+
+        StructuralParityChecker.Compare(untouchedEmptySnap, untouchedEmptySnap, OracleComparisonOptions.Default)
+            .Passed.ShouldBeFalse();
+        StructuralParityChecker.Compare(
+                untouchedEmptySnap,
+                untouchedEmptySnap,
+                new OracleComparisonOptions { AllowUntouchedPreExistingEmptyGrups = true })
+            .Passed.ShouldBeTrue();
+
+        // 2. AutoQAC prunes empty TopicChildren GRUP while xEdit retains it -> HEDR delta of +1 allowed, non-TopicChildren rejected
+        var autoSnap = new PluginStructuralSnapshot
+        {
+            Plugin = pluginKey,
+            TargetGame = TargetGame.Fallout4,
+            Tes4 = baseTes4 with { NumRecords = 10 },
+            EmptyGrupCount = 0
+        };
+        var xEditTopicEmptySnap = new PluginStructuralSnapshot
+        {
+            Plugin = pluginKey,
+            TargetGame = TargetGame.Fallout4,
+            Tes4 = baseTes4 with { NumRecords = 11 },
+            EmptyGrupCount = 1,
+            EmptyGrupDescriptions = ["GRUP(type=TopicChildren, label=0x01000801, offset=0x200)"]
+        };
+
+        var topicResult = StructuralParityChecker.Compare(autoSnap, xEditTopicEmptySnap);
+        topicResult.Passed.ShouldBeTrue();
+        topicResult.Divergences.ShouldContain(static d => d.IncidentalFixupKind == XEditIncidentalFixupKind.EmptyParentedGrupRetained);
+
+        var xEditTopLevelEmptySnap = xEditTopicEmptySnap with
+        {
+            EmptyGrupDescriptions = ["GRUP(type=TopLevel, label=HDPT, offset=0x200)"]
+        };
+        StructuralParityChecker.Compare(autoSnap, xEditTopLevelEmptySnap).Passed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void SemanticRecordDiffOracle_RealGameIncidentalFixups_AcceptsExactMatchesAndRejectsMutations()
+    {
+        // 1. SSE WEAP\DNAM wbWEAPAfterLoad (clears byte 12 bit 0x40 and byte 41 bit 0x01 only)
+        var dnamAuto = new byte[48];
+        dnamAuto[12] = 0x41;
+        dnamAuto[41] = 0x03;
+        var dnamXEdit = (byte[])dnamAuto.Clone();
+        dnamXEdit[12] = 0x01;
+        dnamXEdit[41] = 0x02;
+        AssertIncidentalFixup(
+            TargetGame.SkyrimSE,
+            "WEAP",
+            BuildMajorRecord("WEAP", 0x00000801u, subrecords: [BuildSubrecord("DNAM", dnamAuto)]),
+            BuildMajorRecord("WEAP", 0x00000801u, subrecords: [BuildSubrecord("DNAM", dnamXEdit)]),
+            XEditIncidentalFixupKind.SseWeapDnamFlagClear);
+
+        // Mutating an unrelated byte in WEAP\DNAM MUST fail
+        var dnamBad = (byte[])dnamXEdit.Clone();
+        dnamBad[0] = 0xFF;
+        var badWeapInput = BuildPlugin(
+            BuildTes4(numRecords: 2, masters: ["Skyrim.esm"]),
+            BuildTopLevelGrup("WEAP", BuildMajorRecord("WEAP", 0x00000801u, subrecords: [BuildSubrecord("DNAM", dnamAuto)])));
+        var badWeapXEdit = BuildPlugin(
+            BuildTes4(numRecords: 2, masters: ["Skyrim.esm"]),
+            BuildTopLevelGrup("WEAP", BuildMajorRecord("WEAP", 0x00000801u, subrecords: [BuildSubrecord("DNAM", dnamBad)])));
+        SemanticRecordDiffOracle.Compare(badWeapInput, badWeapInput, badWeapXEdit, TestPlugin, TargetGame.SkyrimSE)
+            .Passed.ShouldBeFalse();
+
+        // 2. SSE DOBJ\DNAM (strips Use==0 and sorts) + DOBJ\EDID synthesis
+        var dobjAutoBytes = new byte[24];
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjAutoBytes.AsSpan(0, 4), 0x41424344u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjAutoBytes.AsSpan(4, 4), 0x00000100u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjAutoBytes.AsSpan(8, 4), 0u); // Use==0 stripped by xEdit
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjAutoBytes.AsSpan(12, 4), 0x00000200u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjAutoBytes.AsSpan(16, 4), 0x31323334u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjAutoBytes.AsSpan(20, 4), 0x00000300u);
+        var dobjXEditBytes = new byte[16];
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjXEditBytes.AsSpan(0, 4), 0x31323334u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjXEditBytes.AsSpan(4, 4), 0x00000300u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjXEditBytes.AsSpan(8, 4), 0x41424344u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dobjXEditBytes.AsSpan(12, 4), 0x00000100u);
+        AssertIncidentalFixup(
+            TargetGame.SkyrimSE,
+            "DOBJ",
+            BuildMajorRecord("DOBJ", 0x00000031u, subrecords: [BuildSubrecord("DNAM", dobjAutoBytes)]),
+            BuildMajorRecord("DOBJ", 0x00000031u, subrecords: [BuildZStringSubrecord("EDID", "DefaultObjectManager"), BuildSubrecord("DNAM", dobjXEditBytes)]),
+            XEditIncidentalFixupKind.SseDobjAfterLoadFixup);
+
+        // 3. SSE REGN\RPLD exact 8-byte vertex reversal
+        var rpldAuto = new byte[16];
+        BinaryPrimitives.WriteSingleLittleEndian(rpldAuto.AsSpan(0, 4), 10f);
+        BinaryPrimitives.WriteSingleLittleEndian(rpldAuto.AsSpan(4, 4), 20f);
+        BinaryPrimitives.WriteSingleLittleEndian(rpldAuto.AsSpan(8, 4), 1f);
+        BinaryPrimitives.WriteSingleLittleEndian(rpldAuto.AsSpan(12, 4), 2f);
+        var rpldXEdit = new byte[16];
+        Buffer.BlockCopy(rpldAuto, 8, rpldXEdit, 0, 8);
+        Buffer.BlockCopy(rpldAuto, 0, rpldXEdit, 8, 8);
+        AssertIncidentalFixup(
+            TargetGame.SkyrimSE,
+            "REGN",
+            BuildMajorRecord("REGN", 0x00000802u, subrecords: [BuildSubrecord("RPLD", rpldAuto)]),
+            BuildMajorRecord("REGN", 0x00000802u, subrecords: [BuildSubrecord("RPLD", rpldXEdit)]),
+            XEditIncidentalFixupKind.SseRegnRpldVertexReverse);
+
+        // 4. Required default subrecord synthesis (SSE WATR\NAM5, FO4 GLOB\FNAM)
+        AssertIncidentalFixup(
+            TargetGame.SkyrimSE,
+            "WATR",
+            BuildMajorRecord("WATR", 0x00000803u, subrecords: [BuildZStringSubrecord("EDID", "Water1")]),
+            BuildMajorRecord("WATR", 0x00000803u, subrecords: [BuildZStringSubrecord("EDID", "Water1"), BuildSubrecord("NAM5", [0x00])]),
+            XEditIncidentalFixupKind.RequiredDefaultSubrecordSynthesized);
+        AssertIncidentalFixup(
+            TargetGame.Fallout4,
+            "GLOB",
+            BuildMajorRecord("GLOB", 0x00000804u, formVersion: 131, subrecords: [BuildZStringSubrecord("EDID", "Glob1")]),
+            BuildMajorRecord("GLOB", 0x00000804u, formVersion: 131, subrecords: [BuildZStringSubrecord("EDID", "Glob1"), BuildSubrecord("FNAM", [(byte)'f'])]),
+            XEditIncidentalFixupKind.RequiredDefaultSubrecordSynthesized);
+
+        // 5. Repaired UDR DATA 1-ULP wbFloatDigits=6 rounding allowed; large drift MUST fail
+        var deletedRefr = BuildMajorRecord("REFR", 0x00000901u, flags: UdrConstants.DeletedFlag, subrecords:
+        [
+            BuildUInt32Subrecord("NAME", 0x00000801u),
+            BuildPlacedDataSubrecord(-3.9932861f, 2f, 3f)
+        ]);
+        var autoRepairedRefr = BuildMajorRecord("REFR", 0x00000901u, flags: UdrConstants.InitiallyDisabledFlag, subrecords:
+        [
+            BuildUInt32Subrecord("NAME", 0x00000801u),
+            BuildXespSubrecord(UdrConstants.PlayerRefFormId, 0x01),
+            BuildPlacedDataSubrecord(BitConverter.Int32BitsToSingle(unchecked((int)0xC07F9200)), 2f, UdrConstants.DefaultTemporaryUdrZ)
+        ]);
+        var xEditRoundedRefr = BuildMajorRecord("REFR", 0x00000901u, flags: UdrConstants.InitiallyDisabledFlag, subrecords:
+        [
+            BuildUInt32Subrecord("NAME", 0x00000801u),
+            BuildXespSubrecord(UdrConstants.PlayerRefFormId, 0x01),
+            BuildPlacedDataSubrecord(BitConverter.Int32BitsToSingle(unchecked((int)0xC07F91FF)), 2f, UdrConstants.DefaultTemporaryUdrZ)
+        ]);
+        var xEditDriftedRefr = BuildMajorRecord("REFR", 0x00000901u, flags: UdrConstants.InitiallyDisabledFlag, subrecords:
+        [
+            BuildUInt32Subrecord("NAME", 0x00000801u),
+            BuildXespSubrecord(UdrConstants.PlayerRefFormId, 0x01),
+            BuildPlacedDataSubrecord(-4.5f, 2f, UdrConstants.DefaultTemporaryUdrZ)
+        ]);
+
+        var udrDiffOk = SemanticRecordDiffOracle.Compare(
+            BuildSingleCellRefrPlugin(deletedRefr, "Fallout4.esm", 131),
+            BuildSingleCellRefrPlugin(autoRepairedRefr, "Fallout4.esm", 131),
+            BuildSingleCellRefrPlugin(xEditRoundedRefr, "Fallout4.esm", 131),
+            TestPlugin,
+            TargetGame.Fallout4);
+        udrDiffOk.Passed.ShouldBeTrue();
+        udrDiffOk.Divergences.ShouldContain(static d => d.IncidentalFixupKind == XEditIncidentalFixupKind.RepairedUdrFloatRounding);
+
+        var udrDiffBad = SemanticRecordDiffOracle.Compare(
+            BuildSingleCellRefrPlugin(deletedRefr, "Fallout4.esm", 131),
+            BuildSingleCellRefrPlugin(autoRepairedRefr, "Fallout4.esm", 131),
+            BuildSingleCellRefrPlugin(xEditDriftedRefr, "Fallout4.esm", 131),
+            TestPlugin,
+            TargetGame.Fallout4);
+        udrDiffBad.Passed.ShouldBeFalse();
+
+        // 6. Small-magnitude repaired UDR DATA wbFloatDigits=6 rounding (0xBF35A000 vs 0xBF35A006, both round to -0.709473)
+        var autoSmallFloatRefr = BuildMajorRecord("REFR", 0x00000901u, flags: UdrConstants.InitiallyDisabledFlag, subrecords:
+        [
+            BuildUInt32Subrecord("NAME", 0x00000801u),
+            BuildXespSubrecord(UdrConstants.PlayerRefFormId, 0x01),
+            BuildPlacedDataSubrecord(BitConverter.Int32BitsToSingle(unchecked((int)0xBF35A000)), 2f, UdrConstants.DefaultTemporaryUdrZ)
+        ]);
+        var xEditSmallFloatRefr = BuildMajorRecord("REFR", 0x00000901u, flags: UdrConstants.InitiallyDisabledFlag, subrecords:
+        [
+            BuildUInt32Subrecord("NAME", 0x00000801u),
+            BuildXespSubrecord(UdrConstants.PlayerRefFormId, 0x01),
+            BuildPlacedDataSubrecord(BitConverter.Int32BitsToSingle(unchecked((int)0xBF35A006)), 2f, UdrConstants.DefaultTemporaryUdrZ)
+        ]);
+        SemanticRecordDiffOracle.Compare(
+            BuildSingleCellRefrPlugin(deletedRefr, "Fallout4.esm", 131),
+            BuildSingleCellRefrPlugin(autoSmallFloatRefr, "Fallout4.esm", 131),
+            BuildSingleCellRefrPlugin(xEditSmallFloatRefr, "Fallout4.esm", 131),
+            TestPlugin,
+            TargetGame.Fallout4).Passed.ShouldBeTrue();
+
+        // 7. FO4 NPC_\PRKR sorted-array exact multiset permutation allowed; altered element MUST fail
+        var prkrA = BuildSubrecord("PRKR", [0x01, 0x02, 0x03, 0x00, 0x01]);
+        var prkrB = BuildSubrecord("PRKR", [0x04, 0x05, 0x06, 0x00, 0x02]);
+        var prkrC = BuildSubrecord("PRKR", [0x04, 0x05, 0x06, 0x00, 0x03]);
+        var npcAuto = BuildPlugin(
+            BuildTes4(numRecords: 2, formVersion: 131, masters: ["Fallout4.esm"]),
+            BuildTopLevelGrup("NPC_", BuildMajorRecord("NPC_", 0x00000805u, formVersion: 131, subrecords: [prkrA, prkrB])));
+        var npcXEditPermuted = BuildPlugin(
+            BuildTes4(numRecords: 2, formVersion: 131, masters: ["Fallout4.esm"]),
+            BuildTopLevelGrup("NPC_", BuildMajorRecord("NPC_", 0x00000805u, formVersion: 131, subrecords: [prkrB, prkrA])));
+        var npcXEditMutated = BuildPlugin(
+            BuildTes4(numRecords: 2, formVersion: 131, masters: ["Fallout4.esm"]),
+            BuildTopLevelGrup("NPC_", BuildMajorRecord("NPC_", 0x00000805u, formVersion: 131, subrecords: [prkrC, prkrA])));
+        SemanticRecordDiffOracle.Compare(npcAuto, npcAuto, npcXEditPermuted, TestPlugin, TargetGame.Fallout4).Passed.ShouldBeTrue();
+        SemanticRecordDiffOracle.Compare(npcAuto, npcAuto, npcXEditMutated, TestPlugin, TargetGame.Fallout4).Passed.ShouldBeFalse();
     }
 
     private static byte[] BuildPlugin(params byte[][] parts)

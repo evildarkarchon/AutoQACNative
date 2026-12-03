@@ -57,17 +57,22 @@ internal static class Fallout4FloatColorAndUnusedRules
         // --- 6 common wbFloatAngle defs (wbVec3Rot / wbVec3RotNoLabel, Common:6830-6832, 6848-6850) ---
         // All 7 Mutagen P3Float rotation properties below store RAW RADIANS:
 
-        // 1. PARW/PBAR/PBEA/PCON/PFLA/PGRE/PHZD/PMIS DATA\Rotation (wbVec3PosRot, FO4:3196).
+        // 1-3. PARW/PBAR/PBEA/PCON/PFLA/PGRE/PHZD/PMIS, ACHR, and REFR DATA\Rotation
+        //      (wbVec3PosRot(DATA).SetRequired, FO4:3196, 4558, 11801).
+        //      Upstream TES5Edit 4.1.5s bug (TES5Edit/Core/wbInterface.pas:20574-20582): TwbFloatDef.AfterClone
+        //      writes `with Self as TwbFloatDef` instead of `with aSource as TwbFloatDef`, so when wbVec3PosRot(DATA)
+        //      clones its inner struct via SetSummaryKeyOnValue, fdNormalizer (wbNormalizeRadians) is wiped to nil.
+        //      As a result, live FO4Edit 4.1.5s scales DATA\Rotation by 180/Pi rounded to 4 decimals (with
+        //      SingleSameValue zero-collapse) WITHOUT modulo-360° wrapping (2*Pi => 360.0000 != 0.0000).
+        //      Matching xEdit 4.1.5s's exact ScaledFloat behavior avoids false-positive ITM removals.
         builder.ForRecord<IAPlacedTrapGetter>(r => r
-            .FloatAngle(x => x.Rotation));
+            .ScaledFloat(x => x.Rotation, scale: RadiansToDegrees, digits: 4));
 
-        // 2. ACHR DATA\Rotation (wbVec3PosRot, FO4:4558).
         builder.ForRecord<IPlacedNpcGetter>(r => r
-            .FloatAngle(x => x.Rotation));
+            .ScaledFloat(x => x.Rotation, scale: RadiansToDegrees, digits: 4));
 
-        // 3. REFR DATA\Rotation (wbVec3PosRot, FO4:11801).
         builder.ForRecord<IPlacedObjectGetter>(r => r
-            .FloatAngle(x => x.Rotation));
+            .ScaledFloat(x => x.Rotation, scale: RadiansToDegrees, digits: 4));
 
         // 4. TRNS DATA\Rotation (wbVec3PosRot, FO4:12717).
         builder.ForRecord<ITransformGetter>(r => r

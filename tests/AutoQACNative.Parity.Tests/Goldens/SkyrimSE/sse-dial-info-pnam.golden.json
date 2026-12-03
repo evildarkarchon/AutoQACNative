@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "sse-dial-info-pnam",
+  "fixtureInputSha256": "bf9525e043c05f95152d9d86361ac739b1291d54e9190ecbd168de8d9ba54782",
+  "modified": true,
+  "itmCount": 1,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Skyrim.esm:000850",
+      "signature": "DIAL"
+    },
+    {
+      "formKey": "Skyrim.esm:000852",
+      "signature": "INFO"
+    },
+    {
+      "formKey": "Skyrim.esm:000853",
+      "signature": "INFO"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm"
+    ],
+    "numRecords": 5,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

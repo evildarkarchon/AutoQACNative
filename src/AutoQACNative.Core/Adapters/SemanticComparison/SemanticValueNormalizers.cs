@@ -31,6 +31,11 @@ public static class SemanticValueNormalizers
     private const double RadiansToDegreesScale = 180.0 / Math.PI;
     private const int AngleDigits = 4;
 
+    // Exact TES5Edit/Core/wbInterface.pas:75, 20641-20645 defaults:
+    // fkSingle uses wbFloatDigits = 6; fkDouble uses wbFloatDigits * 2 = 12.
+    private const int DefaultSingleDigits = 6;
+    private const int DefaultDoubleDigits = 12;
+
     private const string NanKey = "__NAN__";
     private const string PosInfKey = "__+INF__";
     private const string NegInfKey = "__-INF__";
@@ -111,10 +116,10 @@ public static class SemanticValueNormalizers
             }
 
             case SemanticFloatRuleKind.Scaled:
-                return NormalizeScaledDouble(normalized, rule);
+                return NormalizeScaledDouble(normalized, rule, DefaultSingleDigits);
 
             default:
-                return FormatFiniteDoubleKey(normalized, digits: -1);
+                return FormatFiniteDoubleKey(normalized, DefaultSingleDigits);
         }
     }
 
@@ -159,8 +164,8 @@ public static class SemanticValueNormalizers
             SemanticFloatRuleKind.FloatAngle => FormatFiniteDoubleKey(NormalizeRadiansToDegrees(normalized), AngleDigits),
             SemanticFloatRuleKind.DegreeAngle => FormatFiniteDoubleKey(NormalizeDegrees(normalized), AngleDigits),
             SemanticFloatRuleKind.ColorChannel => FormatFiniteDoubleKey(NormalizeColorFloatChannelToByte((float)normalized), 0),
-            SemanticFloatRuleKind.Scaled => NormalizeScaledDouble(normalized, rule),
-            _ => FormatFiniteDoubleKey(normalized, digits: -1)
+            SemanticFloatRuleKind.Scaled => NormalizeScaledDouble(normalized, rule, DefaultDoubleDigits),
+            _ => FormatFiniteDoubleKey(normalized, DefaultDoubleDigits)
         };
     }
 
@@ -495,7 +500,7 @@ public static class SemanticValueNormalizers
         return rounded;
     }
 
-    private static string NormalizeScaledDouble(double value, SemanticFloatRule rule)
+    private static string NormalizeScaledDouble(double value, SemanticFloatRule rule, int defaultDigits)
     {
         var normalized = value;
         if (rule.Min.HasValue && normalized < rule.Min.Value)
@@ -528,7 +533,8 @@ public static class SemanticValueNormalizers
             return NegInfKey;
         }
 
-        return FormatFiniteDoubleKey(normalized, rule.Digits);
+        var effectiveDigits = rule.Digits >= 0 ? rule.Digits : defaultDigits;
+        return FormatFiniteDoubleKey(normalized, effectiveDigits);
     }
 
     private static string FormatFiniteDoubleKey(double value, int digits)

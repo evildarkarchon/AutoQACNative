@@ -223,7 +223,7 @@ public sealed class SkyrimFloatColorAndUnusedRulesTests
     // -------------------------------------------------------------------------
 
     [Fact]
-    public void PlacedObject_PlacementRotation_WrapAroundAndSignedZero_IsItm()
+    public void PlacedObject_PlacementRotation_DegreeRoundingAndSignedZero_MatchesXEdit415s()
     {
         var comparator = CreateComparator();
         var formKey = MasterForm(0x000801);
@@ -233,7 +233,7 @@ public sealed class SkyrimFloatColorAndUnusedRulesTests
             Placement = new Placement
             {
                 Position = new P3Float(10f, 20f, 30f),
-                Rotation = new P3Float(0.0f, -0.0f, -MathF.PI / 2f)
+                Rotation = new P3Float(0.0f, -0.0f, (float)(45.0 * Math.PI / 180.0))
             }
         };
 
@@ -242,7 +242,18 @@ public sealed class SkyrimFloatColorAndUnusedRulesTests
             Placement = new Placement
             {
                 Position = new P3Float(10f, 20f, 30f),
-                Rotation = new P3Float(2.0f * MathF.PI, +0.0f, 1.5f * MathF.PI)
+                Rotation = new P3Float(0.0000001f, +0.0f, (float)(45.00002 * Math.PI / 180.0))
+            }
+        };
+
+        // In live SSEEdit 4.1.5s, wbVec3PosRot(DATA) loses wbNormalizeRadians due to TwbFloatDef.AfterClone,
+        // so 2*Pi (360.0000°) != 0.0000° and is NOT an ITM.
+        var wrapped2PiTarget = new PlacedObject(formKey, SkyrimRelease.SkyrimSE)
+        {
+            Placement = new Placement
+            {
+                Position = new P3Float(10f, 20f, 30f),
+                Rotation = new P3Float(2.0f * MathF.PI, +0.0f, (float)(45.0 * Math.PI / 180.0))
             }
         };
 
@@ -251,16 +262,17 @@ public sealed class SkyrimFloatColorAndUnusedRulesTests
             Placement = new Placement
             {
                 Position = new P3Float(10f, 20f, 30f),
-                Rotation = new P3Float(0.25f, 0.0f, -MathF.PI / 2f)
+                Rotation = new P3Float(0.25f, 0.0f, (float)(45.0 * Math.PI / 180.0))
             }
         };
 
         Compare(master, equivalentTarget, comparator).IsItm.ShouldBeTrue();
+        Compare(master, wrapped2PiTarget, comparator).IsItm.ShouldBeFalse();
         Compare(master, differentTarget, comparator).IsItm.ShouldBeFalse();
     }
 
     [Fact]
-    public void PlacedNpc_And_PlacedTrap_PlacementRotation_WrapAround_IsItm()
+    public void PlacedNpc_And_PlacedTrap_PlacementRotation_DegreeRounding_MatchesXEdit415s()
     {
         var comparator = CreateComparator();
         var npcKey = MasterForm(0x000802);
@@ -272,7 +284,7 @@ public sealed class SkyrimFloatColorAndUnusedRulesTests
         };
         var targetNpc = new PlacedNpc(npcKey, SkyrimRelease.SkyrimSE)
         {
-            Placement = new Placement { Rotation = new P3Float(2f * MathF.PI, -0.0f, 4f * MathF.PI) }
+            Placement = new Placement { Rotation = new P3Float(0.0000001f, -0.0f, 0.0000004f) }
         };
         Compare(masterNpc, targetNpc, comparator).IsItm.ShouldBeTrue();
 
@@ -282,7 +294,7 @@ public sealed class SkyrimFloatColorAndUnusedRulesTests
         };
         var targetArrow = new PlacedArrow(trapKey, SkyrimRelease.SkyrimSE)
         {
-            Placement = new Placement { Rotation = new P3Float(-MathF.PI, 2f * MathF.PI, -0.0f) }
+            Placement = new Placement { Rotation = new P3Float(MathF.PI + 0.0000001f, 0.0000001f, -0.0f) }
         };
         Compare(masterArrow, targetArrow, comparator).IsItm.ShouldBeTrue();
     }

@@ -140,11 +140,16 @@ public sealed class Fallout4SemanticRulesIntegrationTests
     {
         var (adapter, linkCache) = CreateAdapterAndLinkCache();
 
-        // 1. FO4 wbFloatAngle wrapping (PlacedObject.Rotation: 0 vs 2*pi radians => ITM; distinct angle => NOT ITM)
+        // 1. FO4 wbVec3PosRot(DATA) degree rounding & signed zero (PlacedObject.Rotation: 0 vs 1e-7 rad => ITM;
+        //    2*Pi => NOT ITM matching live FO4Edit 4.1.5s; distinct angle => NOT ITM)
         var refrKey = new FormKey(Fallout4Esm, 0x001020);
         var masterRef = new PlacedObject(refrKey, Fallout4Release.Fallout4)
         {
             Rotation = new P3Float(0f, 0f, 0f)
+        };
+        var roundedRef = new PlacedObject(refrKey, Fallout4Release.Fallout4)
+        {
+            Rotation = new P3Float(-0.0f, 0.0000001f, 0.0000004f)
         };
         var wrappedRef = new PlacedObject(refrKey, Fallout4Release.Fallout4)
         {
@@ -154,7 +159,8 @@ public sealed class Fallout4SemanticRulesIntegrationTests
         {
             Rotation = new P3Float(0f, 0f, 1.0f)
         };
-        adapter.IsSemanticItm(wrappedRef, [masterRef], linkCache).ShouldBeTrue();
+        adapter.IsSemanticItm(roundedRef, [masterRef], linkCache).ShouldBeTrue();
+        adapter.IsSemanticItm(wrappedRef, [masterRef], linkCache).ShouldBeFalse();
         adapter.IsSemanticItm(rotatedRef, [masterRef], linkCache).ShouldBeFalse();
 
         // 2. wbByteColors (LIGH.Color): unused Alpha ignored => ITM; differing RGB => NOT ITM

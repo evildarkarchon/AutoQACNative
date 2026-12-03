@@ -359,6 +359,55 @@ public sealed class XEditRunnerSelfTests : IDisposable
         observedGameIniText.ShouldContain($"sResourceArchiveList2={modArchive}");
     }
 
+    [Theory]
+    [InlineData(TargetGame.SkyrimSE, ".sseviewsettings")]
+    [InlineData(TargetGame.Fallout4, ".fo4viewsettings")]
+    public async Task XEditProcessRunner_SeedsAndCleansUpHeadlessViewSettingsWithoutCleaningOverrides(
+        TargetGame game,
+        string expectedExtension)
+    {
+        var caseDir = CreateSubDir($"runner-viewsettings-{game}");
+        var dataDir = Path.Combine(caseDir, "Data");
+        Directory.CreateDirectory(dataDir);
+
+        var stagedExe = Path.Combine(caseDir, "xEdit.exe");
+        var pluginsTxt = Path.Combine(caseDir, "plugins.txt");
+        File.WriteAllText(stagedExe, "FAKE");
+        File.WriteAllText(pluginsTxt, "*DirtyMod.esp\n");
+
+        var expectedViewSettingsPath = Path.ChangeExtension(pluginsTxt, expectedExtension);
+        string? observedViewSettings = null;
+
+        var launcher = Substitute.For<IProcessLauncher>();
+        launcher.LaunchAsync(Arg.Any<ProcessLaunchRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                File.Exists(expectedViewSettingsPath).ShouldBeTrue();
+                observedViewSettings = File.ReadAllText(expectedViewSettingsPath);
+                return Task.FromResult(new ProcessLaunchResult(0, TimedOut: false, TimeSpan.FromMilliseconds(10), "", ""));
+            });
+
+        var runner = new XEditProcessRunner(launcher, defaultTimeout: TimeSpan.FromSeconds(15));
+        var result = await runner.RunAsync(new XEditRunRequest
+        {
+            TargetGame = game,
+            StagedExecutablePath = stagedExe,
+            DataDirectory = dataDir,
+            PluginsTxtPath = pluginsTxt,
+            TargetPluginFileName = "DirtyMod.esp",
+            TempRootDirectory = CreateSubDir($"runner-viewsettings-temp-{game}")
+        }, TestContext.Current.CancellationToken);
+
+        result.Succeeded.ShouldBeTrue();
+        observedViewSettings.ShouldNotBeNullOrWhiteSpace();
+        observedViewSettings.ShouldContain("[DeveloperMessage]");
+        observedViewSettings.ShouldContain("Patron=1");
+        observedViewSettings.ShouldContain("ShowTip=0");
+        observedViewSettings.ShouldNotContain("UDRSetScale");
+        observedViewSettings.ShouldNotContain("SimpleRecords");
+        File.Exists(expectedViewSettingsPath).ShouldBeFalse("Newly seeded headless viewsettings must be cleaned up on passing runs.");
+    }
+
     [Fact]
     public async Task XEditProcessRunner_UsesDistinctFreshLogFiles_EnforcesSequentialLock_AndHandlesTimeouts()
     {

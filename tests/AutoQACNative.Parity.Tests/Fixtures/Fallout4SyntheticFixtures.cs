@@ -607,7 +607,7 @@ public static class Fallout4SyntheticFixtures
                     new Cell(extCompItmCellKey, Fallout4Release.Fallout4) { EditorID = "Fo4ExtCompItm", Grid = new CellGrid { Point = new P2Int(0, 0) } },
                     new Cell(extCompKeptCellKey, Fallout4Release.Fallout4) { EditorID = "Fo4ExtCompKept", Grid = new CellGrid { Point = new P2Int(1, 0) } });
 
-                master.Worldspaces.Add(new Worldspace(wrldUntouchedKey, Fallout4Release.Fallout4) { EditorID = "Fo4WrldUntouchedOfst" });
+                master.Worldspaces.Add(CreateCompleteFallout4Worldspace(wrldUntouchedKey, "Fo4WrldUntouchedOfst"));
 
                 // Target
                 var target = CreateTargetMod(targetKey, Fallout4Esm);
@@ -667,21 +667,46 @@ public static class Fallout4SyntheticFixtures
                     new Cell(extCompItmCellKey, Fallout4Release.Fallout4) { EditorID = "Fo4ExtCompItm", Grid = new CellGrid { Point = new P2Int(0, 0) } },
                     new Cell(extCompKeptCellKey, Fallout4Release.Fallout4) { EditorID = "Fo4ExtCompKeptModified", Grid = new CellGrid { Point = new P2Int(1, 0) } });
 
-                target.Worldspaces.Add(new Worldspace(wrldUntouchedKey, Fallout4Release.Fallout4) { EditorID = "Fo4WrldUntouchedOfstModified" });
+                target.Worldspaces.Add(CreateCompleteFallout4Worldspace(wrldUntouchedKey, "Fo4WrldUntouchedOfstModified"));
 
                 var targetBytes = RawBinaryFixtureHelpers.SerializeFallout4Mod(target);
                 byte[] staleOfst = [0x10, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00];
 
+                // Insert OFST right before CLSZ (exact FO4 WRLD schema order: OFST precedes CLSZ).
+                static byte[] InsertOfstBeforeClsz(byte[] raw, byte[] ofstPayload)
+                    => RawBinaryFixtureHelpers.ReplaceSubrecords(raw, subs =>
+                    {
+                        var result = new List<(string Signature, byte[] RawBytes)>();
+                        var inserted = false;
+                        foreach (var sub in subs)
+                        {
+                            if (!inserted && sub.Signature == "CLSZ")
+                            {
+                                result.Add(("OFST", RawBinaryFixtureHelpers.BuildSubrecord("OFST", ofstPayload)));
+                                inserted = true;
+                            }
+
+                            result.Add(sub);
+                        }
+
+                        if (!inserted)
+                        {
+                            result.Add(("OFST", RawBinaryFixtureHelpers.BuildSubrecord("OFST", ofstPayload)));
+                        }
+
+                        return result;
+                    });
+
                 targetBytes = RawBinaryFixtureHelpers.TransformSingleRecordInPlugin(
                     targetBytes, GameRelease.Fallout4, targetKey, wrldUncompKey, "WRLD",
-                    raw => RawBinaryFixtureHelpers.AppendSubrecord(raw, "OFST", staleOfst));
+                    raw => InsertOfstBeforeClsz(raw, staleOfst));
                 targetBytes = RawBinaryFixtureHelpers.TransformSingleRecordInPlugin(
                     targetBytes, GameRelease.Fallout4, targetKey, wrldCompKey, "WRLD",
                     raw => RawBinaryFixtureHelpers.CompressMajorRecordBytes(
-                        RawBinaryFixtureHelpers.AppendSubrecord(raw, "OFST", staleOfst)));
+                        InsertOfstBeforeClsz(raw, staleOfst)));
                 targetBytes = RawBinaryFixtureHelpers.TransformSingleRecordInPlugin(
                     targetBytes, GameRelease.Fallout4, targetKey, wrldUntouchedKey, "WRLD",
-                    raw => RawBinaryFixtureHelpers.AppendSubrecord(raw, "OFST", staleOfst));
+                    raw => InsertOfstBeforeClsz(raw, staleOfst));
 
                 return
                 [
@@ -728,7 +753,7 @@ public static class Fallout4SyntheticFixtures
                 var angleRefKey = new FormKey(Fallout4Esm, 0x000802);
                 var ciMiscKey = new FormKey(Fallout4Esm, 0x000803);
                 var csEdidWeapKey = new FormKey(Fallout4Esm, 0x000804);
-                var reorderWeapKey = new FormKey(Fallout4Esm, 0x000805);
+                var reorderRefKey = new FormKey(Fallout4Esm, 0x000805);
                 var sortedKwWeapKey = new FormKey(Fallout4Esm, 0x000806);
                 var compWeapKey = new FormKey(Fallout4Esm, 0x000807);
                 var compNpcKey = new FormKey(Fallout4Esm, 0x000808);
@@ -745,10 +770,19 @@ public static class Fallout4SyntheticFixtures
                 var masterAngleRef = new PlacedObject(angleRefKey, Fallout4Release.Fallout4)
                 {
                     Position = new P3Float(0.0f, 10.0f, 20.0f),
-                    Rotation = new P3Float(0.0f, 0.0f, 0.0f)
+                    Rotation = new P3Float(0.0f, 0.0f, (float)(45.0 * Math.PI / 180.0))
                 };
                 masterAngleRef.Base.FormKey = staticKey;
                 masterCell.Temporary.Add(masterAngleRef);
+
+                var masterReorderRef = new PlacedObject(reorderRefKey, Fallout4Release.Fallout4)
+                {
+                    Scale = 1.25f,
+                    Position = new P3Float(30.0f, 40.0f, 50.0f),
+                    Rotation = new P3Float(0.0f, 0.0f, 0.0f)
+                };
+                masterReorderRef.Base.FormKey = staticKey;
+                masterCell.Temporary.Add(masterReorderRef);
                 AddInteriorCell(master, masterCell);
 
                 master.MiscItems.Add(new MiscItem(ciMiscKey, Fallout4Release.Fallout4)
@@ -758,15 +792,6 @@ public static class Fallout4SyntheticFixtures
                 });
 
                 master.Weapons.Add(new Weapon(csEdidWeapKey, Fallout4Release.Fallout4) { EditorID = "Fo4CaseSensitiveRifle", BaseDamage = 15 });
-
-                master.Weapons.Add(new Weapon(reorderWeapKey, Fallout4Release.Fallout4)
-                {
-                    EditorID = "Fo4ReorderedSubGun",
-                    Name = "10mm Pistol",
-                    BaseDamage = 18,
-                    Value = 50,
-                    Weight = 3.5f
-                });
 
                 master.Weapons.Add(new Weapon(sortedKwWeapKey, Fallout4Release.Fallout4)
                 {
@@ -787,10 +812,19 @@ public static class Fallout4SyntheticFixtures
                 var targetAngleRef = new PlacedObject(angleRefKey, Fallout4Release.Fallout4)
                 {
                     Position = new P3Float(-0.0f, 10.0f, 20.0f),
-                    Rotation = new P3Float(MathF.PI * 2.0f, -0.0f, 0.0000001f)
+                    Rotation = new P3Float(-0.0f, 0.0000001f, (float)(45.00002 * Math.PI / 180.0))
                 };
                 targetAngleRef.Base.FormKey = staticKey;
                 targetCell.Temporary.Add(targetAngleRef);
+
+                var targetReorderRef = new PlacedObject(reorderRefKey, Fallout4Release.Fallout4)
+                {
+                    Scale = 1.25f,
+                    Position = new P3Float(30.0f, 40.0f, 50.0f),
+                    Rotation = new P3Float(0.0f, 0.0f, 0.0f)
+                };
+                targetReorderRef.Base.FormKey = staticKey;
+                targetCell.Temporary.Add(targetReorderRef);
                 AddInteriorCell(target, targetCell);
 
                 target.MiscItems.Add(new MiscItem(ciMiscKey, Fallout4Release.Fallout4)
@@ -800,15 +834,6 @@ public static class Fallout4SyntheticFixtures
                 });
 
                 target.Weapons.Add(new Weapon(csEdidWeapKey, Fallout4Release.Fallout4) { EditorID = "fo4casesensitiverifle", BaseDamage = 15 });
-
-                target.Weapons.Add(new Weapon(reorderWeapKey, Fallout4Release.Fallout4)
-                {
-                    EditorID = "Fo4ReorderedSubGun",
-                    Name = "10mm Pistol",
-                    BaseDamage = 18,
-                    Value = 50,
-                    Weight = 3.5f
-                });
 
                 target.Weapons.Add(new Weapon(sortedKwWeapKey, Fallout4Release.Fallout4)
                 {
@@ -824,13 +849,8 @@ public static class Fallout4SyntheticFixtures
                 var targetBytes = RawBinaryFixtureHelpers.SerializeFallout4Mod(target);
 
                 targetBytes = RawBinaryFixtureHelpers.TransformSingleRecordInPlugin(
-                    targetBytes, GameRelease.Fallout4, targetKey, reorderWeapKey, "WEAP",
-                    raw => RawBinaryFixtureHelpers.ReplaceSubrecords(raw, subs =>
-                    {
-                        var edid = subs.Where(static s => s.Signature == "EDID");
-                        var rest = subs.Where(static s => s.Signature != "EDID").Reverse();
-                        return edid.Concat(rest);
-                    }));
+                    targetBytes, GameRelease.Fallout4, targetKey, reorderRefKey, "REFR",
+                    raw => RawBinaryFixtureHelpers.ReplaceSubrecords(raw, subs => subs.Reverse()));
 
                 targetBytes = RawBinaryFixtureHelpers.TransformSingleRecordInPlugin(
                     targetBytes, GameRelease.Fallout4, targetKey, compWeapKey, "WEAP",
@@ -1526,11 +1546,9 @@ public static class Fallout4SyntheticFixtures
                 AddInteriorCell(master, masterPrecombineSortedItm);
 
                 // WRLD with MHDT MaxHeight (Target modifies MHDT -> cpBenign -> PRESERVED non-ITM on WRLD!)
-                master.Worldspaces.Add(new Worldspace(wrldMhdtKey, Fallout4Release.Fallout4)
-                {
-                    EditorID = "Fo4MhdtWorld",
-                    MaxHeight = new WorldspaceMaxHeight { Min = new P2Int16(0, 0), Max = new P2Int16(1, 1), CellData = new byte[] { 1, 2, 3, 4 } }
-                });
+                var masterMhdtWrld = CreateCompleteFallout4Worldspace(wrldMhdtKey, "Fo4MhdtWorld");
+                masterMhdtWrld.MaxHeight = new WorldspaceMaxHeight { Min = new P2Int16(0, 0), Max = new P2Int16(1, 1), CellData = new byte[] { 1, 2, 3, 4 } };
+                master.Worldspaces.Add(masterMhdtWrld);
 
                 // Target
                 var target = CreateTargetMod(targetKey, Fallout4Esm);
@@ -1590,11 +1608,9 @@ public static class Fallout4SyntheticFixtures
                 AddInteriorCell(target, targetPrecombineSortedItm);
 
                 // WRLD differing ONLY in MHDT -> PRESERVED (cpBenign on WRLD never removes)!
-                target.Worldspaces.Add(new Worldspace(wrldMhdtKey, Fallout4Release.Fallout4)
-                {
-                    EditorID = "Fo4MhdtWorld",
-                    MaxHeight = new WorldspaceMaxHeight { Min = new P2Int16(0, 0), Max = new P2Int16(1, 1), CellData = new byte[] { 9, 8, 7, 6 } }
-                });
+                var targetMhdtWrld = CreateCompleteFallout4Worldspace(wrldMhdtKey, "Fo4MhdtWorld");
+                targetMhdtWrld.MaxHeight = new WorldspaceMaxHeight { Min = new P2Int16(0, 0), Max = new P2Int16(1, 1), CellData = new byte[] { 9, 8, 7, 6 } };
+                target.Worldspaces.Add(targetMhdtWrld);
 
                 return
                 [
@@ -1614,24 +1630,10 @@ public static class Fallout4SyntheticFixtures
         mod.ModHeader.Flags |= Fallout4ModHeader.HeaderFlag.Master;
         mod.ModHeader.Stats.Version = RawBinaryFixtureHelpers.Fallout4HeaderVersion;
 
-        // Include PlayerRef (0x000014) in base Fallout4.esm so UDR XESP references resolve cleanly!
+        // Define Player [NPC_:00000007] in base Fallout4.esm (xEdit synthesizes PlayerRef [PLYR:00000014]
+        // automatically in Fallout4.exe; placing an ACHR at 0x000014 here conflicts with xEdit's PLYR).
         var playerNpcKey = new FormKey(Fallout4Esm, 0x000007);
         mod.Npcs.AddNew(playerNpcKey).EditorID = "Player";
-        var playerCell = new Cell(new FormKey(Fallout4Esm, 0x000010), Fallout4Release.Fallout4)
-        {
-            EditorID = "Fo4PlayerRefHolderCell",
-            Flags = Cell.Flag.IsInteriorCell
-        };
-        var playerRef = new PlacedNpc(PlayerRefKey, Fallout4Release.Fallout4)
-        {
-            EditorID = "PlayerRef",
-            MajorRecordFlagsRaw = unchecked((int)RawBinaryFixtureHelpers.PersistentFlag),
-            Position = new P3Float(0f, 0f, 0f),
-            Rotation = new P3Float(0f, 0f, 0f)
-        };
-        playerRef.Base.FormKey = playerNpcKey;
-        playerCell.Persistent.Add(playerRef);
-        AddInteriorCell(mod, playerCell);
         return mod;
     }
 
@@ -1680,9 +1682,25 @@ public static class Fallout4SyntheticFixtures
         mod.Worldspaces.Add(wrld);
     }
 
+    private static Worldspace CreateCompleteFallout4Worldspace(FormKey wrldKey, string editorId)
+    {
+        return new Worldspace(wrldKey, Fallout4Release.Fallout4)
+        {
+            EditorID = editorId,
+            Climate = new FormLinkNullable<IClimateGetter>(new FormKey(Fallout4Esm, 0x00015F)),
+            Water = new FormLinkNullable<IWaterGetter>(new FormKey(Fallout4Esm, 0x000018)),
+            LodWater = new FormLinkNullable<IWaterGetter>(new FormKey(Fallout4Esm, 0x000018)),
+            LodWaterHeight = 0f,
+            LandDefaults = new WorldspaceLandDefaults { DefaultLandHeight = 0f, DefaultWaterHeight = 0f },
+            MapData = new WorldspaceMap(),
+            DistantLodMultiplier = 1f,
+            CellSizeData = new byte[4]
+        };
+    }
+
     private static void AddWorldspaceWithTwoExteriorCells(Fallout4Mod mod, FormKey wrldKey, string editorId, Cell cell1, Cell cell2)
     {
-        var wrld = new Worldspace(wrldKey, Fallout4Release.Fallout4) { EditorID = editorId };
+        var wrld = CreateCompleteFallout4Worldspace(wrldKey, editorId);
         var subBlock = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
         subBlock.Items.Add(cell1);
         subBlock.Items.Add(cell2);

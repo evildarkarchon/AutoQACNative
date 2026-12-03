@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "Fallout4",
+  "fixtureId": "header-flags-and-esl-bounds",
+  "fixtureInputSha256": "14a614d317c9a9e94444d27614a54dc2c88258b5d9b650fb44408eeb3ce30474",
+  "modified": true,
+  "itmCount": 1,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Fo4LightFlagged.esp:000830",
+      "signature": "MISC"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Fallout4.esm"
+    ],
+    "numRecords": 2,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": true,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": [
+    {
+      "pluginFileName": "Fo4HeaderFlagLight.esl",
+      "modified": true,
+      "itmCount": 1,
+      "udrCount": 0,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 2,
+      "survivingRecords": [
+        {
+          "formKey": "Fo4HeaderFlagLight.esl:000820",
+          "signature": "MISC"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Fallout4.esm"
+        ],
+        "numRecords": 2,
+        "incc": 0,
+        "onamFormIds": [],
+        "isMaster": true,
+        "isLight": true,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    },
+    {
+      "pluginFileName": "Fo4HeaderFlagMaster.esm",
+      "modified": true,
+      "itmCount": 1,
+      "udrCount": 0,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 2,
+      "survivingRecords": [
+        {
+          "formKey": "Fo4HeaderFlagMaster.esm:000810",
+          "signature": "MISC"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Fallout4.esm"
+        ],
+        "numRecords": 2,
+        "incc": 0,
+        "onamFormIds": [],
+        "isMaster": true,
+        "isLight": false,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    }
+  ]
+}

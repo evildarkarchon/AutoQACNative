@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "Fallout4",
+  "fixtureId": "nested-cell-wrld-navm-navi",
+  "fixtureInputSha256": "4c8f5a468912ea2a44e3f05c299bf0f556cb9db43db3245cbc0ca1788e8de8b3",
+  "modified": true,
+  "itmCount": 6,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Fallout4.esm:000901",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Fallout4.esm:000905",
+      "signature": "NAVI"
+    },
+    {
+      "formKey": "Fallout4.esm:000906",
+      "signature": "REFR"
+    },
+    {
+      "formKey": "Fallout4.esm:000910",
+      "signature": "WRLD"
+    },
+    {
+      "formKey": "Fallout4.esm:000912",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Fallout4.esm:000920",
+      "signature": "WRLD"
+    },
+    {
+      "formKey": "Fallout4.esm:000922",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Fallout4.esm:000930",
+      "signature": "WRLD"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Fallout4.esm"
+    ],
+    "numRecords": 21,
+    "incc": 1,
+    "onamFormIds": [
+      2310
+    ],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "udr-all-signatures-and-rules",
+  "fixtureInputSha256": "1fd2e09c3e17ffd1e01aef136f52c8b408ed42545c074ecf53f335f2d203e13c",
+  "modified": true,
+  "itmCount": 0,
+  "udrCount": 12,
+  "deletedNavmeshCount": 1,
+  "unundeletableReferenceCount": 2,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Skyrim.esm:000900",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Skyrim.esm:000901",
+      "signature": "REFR"
+    },
+    {
+      "formKey": "Skyrim.esm:000902",
+      "signature": "REFR"
+    },
+    {
+      "formKey": "Skyrim.esm:000903",
+      "signature": "REFR"
+    },
+    {
+      "formKey": "Skyrim.esm:000904",
+      "signature": "ACHR"
+    },
+    {
+      "formKey": "Skyrim.esm:000905",
+      "signature": "PGRE"
+    },
+    {
+      "formKey": "Skyrim.esm:000906",
+      "signature": "PMIS"
+    },
+    {
+      "formKey": "Skyrim.esm:000907",
+      "signature": "PHZD"
+    },
+    {
+      "formKey": "Skyrim.esm:000908",
+      "signature": "PARW"
+    },
+    {
+      "formKey": "Skyrim.esm:000909",
+      "signature": "PBAR"
+    },
+    {
+      "formKey": "Skyrim.esm:00090A",
+      "signature": "PBEA"
+    },
+    {
+      "formKey": "Skyrim.esm:00090B",
+      "signature": "PCON"
+    },
+    {
+      "formKey": "Skyrim.esm:00090C",
+      "signature": "PFLA"
+    },
+    {
+      "formKey": "Skyrim.esm:00090D",
+      "signature": "REFR"
+    },
+    {
+      "formKey": "Skyrim.esm:00090E",
+      "signature": "NAVM"
+    },
+    {
+      "formKey": "SseUdrAllRules.esp:000950",
+      "signature": "REFR"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm",
+      "SseUdrMidMaster.esm"
+    ],
+    "numRecords": 22,
+    "incc": 1,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [
+    {
+      "formKey": "Skyrim.esm:000901",
+      "signature": "REFR",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:000902",
+      "signature": "REFR",
+      "isPersistent": true,
+      "positionZ": 777.5,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:000903",
+      "signature": "REFR",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:000904",
+      "signature": "ACHR",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:000905",
+      "signature": "PGRE",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:000906",
+      "signature": "PMIS",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:000907",
+      "signature": "PHZD",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:000908",
+      "signature": "PARW",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:000909",
+      "signature": "PBAR",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:00090A",
+      "signature": "PBEA",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:00090B",
+      "signature": "PCON",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    },
+    {
+      "formKey": "Skyrim.esm:00090C",
+      "signature": "PFLA",
+      "isPersistent": false,
+      "positionZ": -30000,
+      "initiallyDisabled": true,
+      "hasXtel": false,
+      "xespParentFormId": 20,
+      "xespFlags": 1
+    }
+  ],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

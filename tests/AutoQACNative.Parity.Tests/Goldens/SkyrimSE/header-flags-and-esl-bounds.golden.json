@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "header-flags-and-esl-bounds",
+  "fixtureInputSha256": "0a29fd2274c5cef1fa4775f1460aed93d860e9d0aa20b00aa6a02acaaad1b068",
+  "modified": true,
+  "itmCount": 1,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "SseLightFlagged.esp:000830",
+      "signature": "MISC"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm"
+    ],
+    "numRecords": 2,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": true,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": [
+    {
+      "pluginFileName": "SseHeaderFlagLight.esl",
+      "modified": true,
+      "itmCount": 1,
+      "udrCount": 0,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 2,
+      "survivingRecords": [
+        {
+          "formKey": "SseHeaderFlagLight.esl:000820",
+          "signature": "MISC"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Skyrim.esm"
+        ],
+        "numRecords": 2,
+        "incc": 0,
+        "onamFormIds": [],
+        "isMaster": true,
+        "isLight": true,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    },
+    {
+      "pluginFileName": "SseHeaderFlagMaster.esm",
+      "modified": true,
+      "itmCount": 1,
+      "udrCount": 0,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 2,
+      "survivingRecords": [
+        {
+          "formKey": "SseHeaderFlagMaster.esm:000810",
+          "signature": "MISC"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Skyrim.esm"
+        ],
+        "numRecords": 2,
+        "incc": 0,
+        "onamFormIds": [],
+        "isMaster": true,
+        "isLight": false,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    }
+  ]
+}

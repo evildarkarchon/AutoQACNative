@@ -1541,4 +1541,51 @@ public sealed class Fallout4NormalizationAndWorkaroundRulesTests
         qustTarget.Scenes.Add(new Scene(new FormKey(Fallout4Esm, 0x009006), Fallout4Release.Fallout4));
         EvaluatePair(comparator, qustMaster, qustTarget).IsItm.ShouldBeTrue();
     }
+
+    [Fact]
+    public void B8_3_Workaround16_NpcAidtUnknownBytes_PreservesNonItmWhenRawBytes7Or21Differ()
+    {
+        var comparator = CreateComparator();
+
+        static byte[] BuildNpcWithAidt(byte aggroUnknownByte7, byte unknownByte21)
+        {
+            var aidt = new byte[24];
+            aidt[0] = 1; // Aggression
+            aidt[1] = 3; // Confidence
+            aidt[2] = 50; // EnergyLevel
+            aidt[3] = 3; // Morality
+            aidt[6] = 1; // AggroRadiusBehaviorEnabled
+            aidt[7] = aggroUnknownByte7;
+            aidt[20] = 0; // NoSlowApproach
+            aidt[21] = unknownByte21; // wbFromVersion(29, wbByteArray('Unknown', 3))
+            return BuildMajorRecordBytes("NPC_", BaseKey.ID, 0u, 131, BuildSubrecord("AIDT", aidt));
+        }
+
+        var npcMaster = new Npc(BaseKey, Fallout4Release.Fallout4) { FormVersion = 131, AggroRadiusBehaviorEnabled = true, NoSlowApproach = false };
+        var npcTarget = new Npc(BaseKey, Fallout4Release.Fallout4) { FormVersion = 131, AggroRadiusBehaviorEnabled = true, NoSlowApproach = false };
+
+        // Identical raw AIDT bytes => ITM
+        EvaluatePair(
+            comparator,
+            npcMaster,
+            npcTarget,
+            masterSlice: CreateSlice(Fallout4Esm, BuildNpcWithAidt(0x00, 0x01)),
+            targetSlice: CreateSlice(PatchEsp, BuildNpcWithAidt(0x00, 0x01), Fallout4Esm)).IsItm.ShouldBeTrue();
+
+        // Differing byte 21 (DLCRobot NPC_ 0179FF regression: 0x01 vs 0x02) => NOT ITM
+        EvaluatePair(
+            comparator,
+            npcMaster,
+            npcTarget,
+            masterSlice: CreateSlice(Fallout4Esm, BuildNpcWithAidt(0x00, 0x01)),
+            targetSlice: CreateSlice(PatchEsp, BuildNpcWithAidt(0x00, 0x02), Fallout4Esm)).IsItm.ShouldBeFalse();
+
+        // Differing byte 7 (Aggro\Unknown itU8) => NOT ITM
+        EvaluatePair(
+            comparator,
+            npcMaster,
+            npcTarget,
+            masterSlice: CreateSlice(Fallout4Esm, BuildNpcWithAidt(0x00, 0x01)),
+            targetSlice: CreateSlice(PatchEsp, BuildNpcWithAidt(0x05, 0x01), Fallout4Esm)).IsItm.ShouldBeFalse();
+    }
 }

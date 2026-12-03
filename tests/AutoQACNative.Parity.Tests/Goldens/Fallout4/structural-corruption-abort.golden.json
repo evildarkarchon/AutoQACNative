@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "Fallout4",
+  "fixtureId": "structural-corruption-abort",
+  "fixtureInputSha256": "a1b448ece2c5358371345031051d744e8e12a4c7fe5aa9b779d8f476a9c85927",
+  "modified": false,
+  "itmCount": 0,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 0,
+  "survivingRecords": [],
+  "tes4": {
+    "masters": [],
+    "numRecords": 0,
+    "incc": null,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [
+    "StructuralCorruptionFailClosed"
+  ],
+  "additionalPluginVerdicts": []
+}

@@ -64,7 +64,13 @@ public static class DualDirectionIdempotencyValidator
             var malformedAllowance = options.HasDeliberate(FixtureDeliberateDivergenceKind.MalformedRecordBodyRecovered)
                 ? options.ExpectedMalformedRecordBodyRecoveredCount ?? 1
                 : 0;
-            var maxAllowedRecleanItms = multiLangAllowance + unknownSubAllowance + malformedAllowance;
+            var persistencePass2Allowance = options.HasDeliberate(FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm)
+                ? options.ExpectedXEditMasterUpdatePersistencePass2ItmCount ?? 0
+                : 0;
+            var udrContainerCellAllowance = options.HasDeliberate(FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained)
+                ? options.ExpectedSurgicalInPlaceUdrContainerCellRetainedCount ?? 0
+                : 0;
+            var maxAllowedRecleanItms = multiLangAllowance + unknownSubAllowance + malformedAllowance + persistencePass2Allowance + udrContainerCellAllowance;
 
             if (maxAllowedRecleanItms > 0 && xEditRecleanLog.TotalItmCount > 0 && xEditRecleanLog.TotalItmCount <= maxAllowedRecleanItms)
             {
@@ -94,10 +100,30 @@ public static class DualDirectionIdempotencyValidator
                 if (malformedAllowance > 0 && remaining > 0)
                 {
                     var used = Math.Min(remaining, malformedAllowance);
+                    remaining -= used;
                     divergences.Add(RecordedDivergence.Deliberate(
                         ParityLayer.DualDirectionIdempotency,
                         FixtureDeliberateDivergenceKind.MalformedRecordBodyRecovered,
                         $"xEdit re-clean removed {used} record(s) with malformed bodies intentionally preserved by AutoQACNative."));
+                }
+
+                if (persistencePass2Allowance > 0 && remaining > 0)
+                {
+                    var used = Math.Min(remaining, persistencePass2Allowance);
+                    remaining -= used;
+                    divergences.Add(RecordedDivergence.Deliberate(
+                        ParityLayer.DualDirectionIdempotency,
+                        FixtureDeliberateDivergenceKind.XEditMasterUpdatePersistencePass2Itm,
+                        $"xEdit re-clean removed {used} record(s) after MasterUpdateFixPersistence set Persistent on Pass 1."));
+                }
+
+                if (udrContainerCellAllowance > 0 && remaining > 0)
+                {
+                    var used = Math.Min(remaining, udrContainerCellAllowance);
+                    divergences.Add(RecordedDivergence.Deliberate(
+                        ParityLayer.DualDirectionIdempotency,
+                        FixtureDeliberateDivergenceKind.SurgicalInPlaceUdrContainerCellRetained,
+                        $"xEdit re-clean removed {used} container CELL record(s) retained by AutoQACNative for in-place UDR repairs."));
                 }
             }
             else
@@ -444,7 +470,17 @@ public sealed class ParityOracle
             var autoSnapshot = StructuralParityChecker.BuildSnapshot(input.AutoQacOutputBytes, autoIndex);
             var xEditSnapshot = StructuralParityChecker.BuildSnapshot(input.XEditOutputBytes, xEditIndex);
 
-            structuralResult = StructuralParityChecker.Compare(autoSnapshot, xEditSnapshot, options);
+            var structuralOptions = options;
+            if (!structuralOptions.AllowUntouchedPreExistingEmptyGrups
+                && input.AutoQacResult.Status == CleaningStatus.AlreadyClean
+                && input.InputPluginBytes is not null
+                && input.InputPluginBytes.AsSpan().SequenceEqual(input.AutoQacOutputBytes)
+                && input.InputPluginBytes.AsSpan().SequenceEqual(input.XEditOutputBytes))
+            {
+                structuralOptions = structuralOptions with { AllowUntouchedPreExistingEmptyGrups = true };
+            }
+
+            structuralResult = StructuralParityChecker.Compare(autoSnapshot, xEditSnapshot, structuralOptions);
             allViolations.AddRange(structuralResult.Violations);
             allDivergences.AddRange(structuralResult.Divergences);
 

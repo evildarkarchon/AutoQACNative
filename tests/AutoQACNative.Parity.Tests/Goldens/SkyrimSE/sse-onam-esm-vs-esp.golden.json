@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "sse-onam-esm-vs-esp",
+  "fixtureInputSha256": "995328b5564eff31dd92f50cbaf891c6e39409a321d6d96b57733b89ff9c2a68",
+  "modified": true,
+  "itmCount": 1,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Skyrim.esm:000900",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Skyrim.esm:000901",
+      "signature": "REFR"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm"
+    ],
+    "numRecords": 7,
+    "incc": 1,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": [
+    {
+      "pluginFileName": "SseOnamLight.esl",
+      "modified": true,
+      "itmCount": 1,
+      "udrCount": 0,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 2,
+      "survivingRecords": [
+        {
+          "formKey": "Skyrim.esm:000900",
+          "signature": "CELL"
+        },
+        {
+          "formKey": "Skyrim.esm:000901",
+          "signature": "REFR"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Skyrim.esm"
+        ],
+        "numRecords": 7,
+        "incc": 1,
+        "onamFormIds": [
+          2305
+        ],
+        "isMaster": true,
+        "isLight": true,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    },
+    {
+      "pluginFileName": "SseOnamMaster.esm",
+      "modified": true,
+      "itmCount": 1,
+      "udrCount": 0,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 2,
+      "survivingRecords": [
+        {
+          "formKey": "Skyrim.esm:000900",
+          "signature": "CELL"
+        },
+        {
+          "formKey": "Skyrim.esm:000901",
+          "signature": "REFR"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Skyrim.esm"
+        ],
+        "numRecords": 7,
+        "incc": 1,
+        "onamFormIds": [
+          2305
+        ],
+        "isMaster": true,
+        "isLight": false,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    }
+  ]
+}

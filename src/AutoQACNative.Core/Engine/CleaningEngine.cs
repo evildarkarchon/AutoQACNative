@@ -1176,6 +1176,7 @@ internal sealed class CleaningEngine : ICleaningEngine
                                 IReadOnlyList<SemanticChainEntry> masterChainEntries;
                                 IReadOnlyList<RawRecordValidationSlice>? preReadMasterSlices = null;
                                 ModKey originatingMasterModKey;
+                                IMajorRecordGetter? targetParentRecord = null;
 
                                 if (isNavm)
                                 {
@@ -1229,11 +1230,37 @@ internal sealed class CleaningEngine : ICleaningEngine
                                     }
 
                                     originatingMasterModKey = resolvedMasters[0].SourceModKey;
+
+                                    // For INFO records, resolve parent DIAL on target and masters so Skyrim FillPNAM
+                                    // has exact per-file TopicChildren INFO ordering (TES5Edit wbImplementation.pas:28248).
+                                    Dictionary<ModKey, IMajorRecordGetter>? masterParentRecordsByMod = null;
+                                    if (sig.Equals("INFO", StringComparison.Ordinal)
+                                        && frameIndex.Groups[rec.ParentGroupIndex] is { GroupType: PluginGroupType.TopicChildren, ParentRecordIndex: { } parentDialIdx })
+                                    {
+                                        var parentDialFormKey = frameIndex.Records[parentDialIdx].Identity.ToFormKey();
+                                        groupRecordMap.TryGetValue(parentDialFormKey, out targetParentRecord);
+                                        if (adapter.TryGetMajorRecordGetterType("DIAL", out var dialGetterType)
+                                            && pluginScope.TryResolveMasterOverrideChain(parentDialFormKey, dialGetterType, out var masterDials))
+                                        {
+                                            masterParentRecordsByMod = new Dictionary<ModKey, IMajorRecordGetter>(masterDials.Count);
+                                            for (var d = 0; d < masterDials.Count; d++)
+                                            {
+                                                masterParentRecordsByMod[masterDials[d].SourceModKey] = masterDials[d].Record;
+                                            }
+                                        }
+                                    }
+
                                     var entries = new SemanticChainEntry[resolvedMasters.Count];
                                     for (var m = 0; m < resolvedMasters.Count; m++)
                                     {
                                         var mr = resolvedMasters[m];
-                                        entries[m] = new SemanticChainEntry(mr.Record, mr.SourceModKey, mr.MasterReferences);
+                                        IMajorRecordGetter? masterParent = null;
+                                        masterParentRecordsByMod?.TryGetValue(mr.SourceModKey, out masterParent);
+                                        entries[m] = new SemanticChainEntry(
+                                            mr.Record,
+                                            mr.SourceModKey,
+                                            mr.MasterReferences,
+                                            ParentRecord: masterParent);
                                     }
 
                                     masterChainEntries = entries;
@@ -1253,7 +1280,8 @@ internal sealed class CleaningEngine : ICleaningEngine
                                 var targetEntry = new SemanticChainEntry(
                                     targetRecord,
                                     targetModKey,
-                                    targetMasterRefs);
+                                    targetMasterRefs,
+                                    ParentRecord: targetParentRecord);
 
                                 SemanticItmEvaluationResult evalResult;
                                 try
@@ -1306,12 +1334,14 @@ internal sealed class CleaningEngine : ICleaningEngine
                                     recordInWorldspace);
                                 validationSlices.Add(targetSlice);
 
+                                RawRecordValidationSlice?[]? masterSlicesByIndex = null;
                                 if (preReadMasterSlices is not null)
                                 {
                                     validationSlices.AddRange(preReadMasterSlices);
                                 }
                                 else
                                 {
+                                    masterSlicesByIndex = new RawRecordValidationSlice?[masterChainEntries.Count];
                                     for (var m = 0; m < masterChainEntries.Count; m++)
                                     {
                                         var masterEntry = masterChainEntries[m];
@@ -1327,6 +1357,7 @@ internal sealed class CleaningEngine : ICleaningEngine
                                             cancellationToken))
                                         {
                                             validationSlices.Add(masterSlice);
+                                            masterSlicesByIndex[m] = masterSlice;
                                         }
                                     }
                                 }
@@ -1340,6 +1371,50 @@ internal sealed class CleaningEngine : ICleaningEngine
                                     }
 
                                     continue;
+                                }
+
+                                // Re-evaluate candidate ITM with raw ValidationSlices attached so Mutagen binary-loss
+                                // workarounds (e.g., FO4 NPC_ AIDT unknown bytes, SSE QUST alias COCT) eliminate false positives.
+                                if (preReadTargetSlice is null && masterSlicesByIndex is not null)
+                                {
+                                    var enrichedTargetEntry = targetEntry with { ValidationSlice = targetSlice };
+                                    var enrichedMasterEntries = new SemanticChainEntry[masterChainEntries.Count];
+                                    for (var m = 0; m < masterChainEntries.Count; m++)
+                                    {
+                                        enrichedMasterEntries[m] = masterChainEntries[m] with { ValidationSlice = masterSlicesByIndex[m] };
+                                    }
+
+                                    try
+                                    {
+                                        var sliceEvalResult = adapter.EvaluateSemanticItm(
+                                            enrichedTargetEntry,
+                                            enrichedMasterEntries,
+                                            pluginScope.ScopedLinkCache,
+                                            isInjectedOverride: isInjected);
+                                        if (!sliceEvalResult.IsItm)
+                                        {
+                                            if (sliceEvalResult.Warning is not null && reportedRecordWarnings.Add(rec.FormKey))
+                                            {
+                                                warnings.Add(sliceEvalResult.Warning with { PassNumber = pass });
+                                            }
+
+                                            continue;
+                                        }
+                                    }
+                                    catch (Exception ex) when (IsRecoverableRecordException(ex))
+                                    {
+                                        if (reportedRecordWarnings.Add(rec.FormKey))
+                                        {
+                                            warnings.Add(new CleaningWarning(
+                                                CleaningWarningCategory.RecordParseSkipped,
+                                                $"Preserved {rec.Identity.DisplayLabel}: isolated slice semantic evaluation error ({ex.GetType().Name}).",
+                                                EnrichIdentity(rec.Identity, targetRecord.EditorID),
+                                                pass,
+                                                ex.Message));
+                                        }
+
+                                        continue;
+                                    }
                                 }
 
                                 // Confirmed ITM!

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "Fallout4",
+  "fixtureId": "semantic-normalizations",
+  "fixtureInputSha256": "1869e2dbad7df97883118e28fb7c85f17b5ac0d89661c452588b7b09fddb580e",
+  "modified": true,
+  "itmCount": 7,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Fallout4.esm:000710",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Fallout4.esm:000804",
+      "signature": "WEAP"
+    },
+    {
+      "formKey": "Fallout4.esm:000807",
+      "signature": "WEAP"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Fallout4.esm"
+    ],
+    "numRecords": 7,
+    "incc": 1,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [
+    "CompressedOnlyItm"
+  ],
+  "additionalPluginVerdicts": []
+}

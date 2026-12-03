@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "Fallout4",
+  "fixtureId": "chained-queue-propagation",
+  "fixtureInputSha256": "53c40ac6d92ff93fc5966952d127a1b43f43d5b1400f9f3f4b9ed1c7be611532",
+  "modified": true,
+  "itmCount": 2,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Fo4QueueDependent.esp:000820",
+      "signature": "MISC"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Fallout4.esm",
+      "Fo4QueueMaster.esm"
+    ],
+    "numRecords": 2,
+    "incc": 0,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": [
+    {
+      "pluginFileName": "Fo4QueueMaster.esm",
+      "modified": true,
+      "itmCount": 2,
+      "udrCount": 1,
+      "deletedNavmeshCount": 0,
+      "unundeletableReferenceCount": 0,
+      "passCount": 3,
+      "survivingRecords": [
+        {
+          "formKey": "Fo4QueueMaster.esm:000810",
+          "signature": "MISC"
+        }
+      ],
+      "tes4": {
+        "masters": [
+          "Fallout4.esm"
+        ],
+        "numRecords": 2,
+        "incc": 0,
+        "onamFormIds": [],
+        "isMaster": true,
+        "isLight": false,
+        "isLocalized": false
+      },
+      "repairedUdrs": []
+    }
+  ]
+}

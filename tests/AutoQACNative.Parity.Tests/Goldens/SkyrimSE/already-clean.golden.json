@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "already-clean",
+  "fixtureInputSha256": "ae239ad44d541dad8e1f7d1b72d1d7ae73976323a36a89fd80b70e32760a8430",
+  "modified": false,
+  "itmCount": 0,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 1,
+  "survivingRecords": [
+    {
+      "formKey": "Skyrim.esm:000801",
+      "signature": "WEAP"
+    },
+    {
+      "formKey": "SseAlreadyClean.esp:000810",
+      "signature": "MISC"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm"
+    ],
+    "numRecords": 4,
+    "incc": null,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

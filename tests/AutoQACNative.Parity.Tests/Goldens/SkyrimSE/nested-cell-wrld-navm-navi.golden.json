@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "SkyrimSE",
+  "fixtureId": "nested-cell-wrld-navm-navi",
+  "fixtureInputSha256": "c2a97d82d7ea226159562d6669c4bbfeb20613e5c065494d32fa7793724ca21b",
+  "modified": true,
+  "itmCount": 6,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Skyrim.esm:000901",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Skyrim.esm:000905",
+      "signature": "NAVI"
+    },
+    {
+      "formKey": "Skyrim.esm:000906",
+      "signature": "REFR"
+    },
+    {
+      "formKey": "Skyrim.esm:000910",
+      "signature": "WRLD"
+    },
+    {
+      "formKey": "Skyrim.esm:000912",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Skyrim.esm:000920",
+      "signature": "WRLD"
+    },
+    {
+      "formKey": "Skyrim.esm:000922",
+      "signature": "CELL"
+    },
+    {
+      "formKey": "Skyrim.esm:000930",
+      "signature": "WRLD"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Skyrim.esm"
+    ],
+    "numRecords": 21,
+    "incc": 1,
+    "onamFormIds": [],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

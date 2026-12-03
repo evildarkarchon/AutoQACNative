@@ -1,8 +1,11 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using AutoQACNative.Core.Adapters.SemanticComparison;
+using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Assets;
+using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
 using Mutagen.Bethesda.Skyrim.Assets;
 using Mutagen.Bethesda.Strings;
@@ -31,6 +34,14 @@ internal static class SkyrimNormalizationAndWorkaroundRules
     /// Lossy <c>wbDiv(1000, 2)</c> quantization parameters for <c>NPC_.ACBS\Level Mult</c>.
     /// </summary>
     private static readonly SemanticDivRule LevelMultDivRule = new(Divisor: 1000.0, Precision: 2);
+
+    private const uint CompressedMajorRecordFlag = 0x0004_0000u;
+    private const int SkyrimMajorRecordHeaderLength = 24;
+    private static readonly uint SigAlst = MakeSignature('A', 'L', 'S', 'T');
+    private static readonly uint SigAlls = MakeSignature('A', 'L', 'L', 'S');
+    private static readonly uint SigAled = MakeSignature('A', 'L', 'E', 'D');
+    private static readonly uint SigCoct = MakeSignature('C', 'O', 'C', 'T');
+    private static readonly uint SigXxxx = MakeSignature('X', 'X', 'X', 'X');
 
     /// <summary>
     /// Registers all audited Part A.7 and Part A.8 rules into <paramref name="builder"/>.
@@ -544,6 +555,29 @@ internal static class SkyrimNormalizationAndWorkaroundRules
         // (Idempotent with SkyrimFloatColorAndUnusedRules.)
         builder.ForRecord<IBodyTemplateGetter>(r => r
             .Ignore(static x => x.ActsLike44));
+
+        // Workaround #13: TREE.CNAM bytes [8..39] (Tree.xml:18 vs TES5:10181-10188)
+        // Mutagen models the 8 middle wbFloat fields (Trunk/Front/Back/Side Amplitude,
+        // Front/Back/Side Frequency, Leaf Flexibility) as an opaque 32-byte ByteArray (Unknown),
+        // causing 1-ULP IEEE-754 float differences (e.g. Dragonborn TREE 0EF5A2/0EF5A3/0EF5A5)
+        // to fail ITM comparison instead of normalizing at wbFloatDigits = 6.
+        builder.ForRecord<ITreeGetter>(r => r
+            .CustomKey(static x => x.Unknown, ExtractTreeCnamMiddleFloatsKey));
+
+        // Workaround #14: INFO.PNAM virtual FillPNAM (TES5Edit/Core/wbImplementation.pas:28248-28274)
+        // On load, SSEEdit fills absent PNAM on non-deleted INFOs from the immediately preceding
+        // non-deleted INFO in the same DIAL's TopicChildren group (or 00000000 if first).
+        // Emulate this read-only via context.ParentRecord (IDialogTopicGetter) without mutating disk bytes.
+        builder.ForRecord<IDialogResponsesGetter>(r => r
+            .CustomKey(static x => x.PreviousDialog, ExtractEffectiveInfoPreviousDialogKey));
+
+        // Workaround #15: QUST Reference Alias wbCOCT (TES5Edit/Core/wbDefinitionsTES5.pas:2219, 8869)
+        // wbCOCT is cpBenign (NOT cpIgnore), so an alias where Master omits COCT while Target writes COCT
+        // (e.g. Dragonborn QUST 01F142 Alias 1) is ctConflictBenign (non-ITM on QUST) in SSEEdit.
+        // Mutagen merges COCT into IQuestAliasGetter.Items and hides COCT presence; recover exact raw COCT
+        // state per ALST alias from ValidationSlice when available.
+        builder.ForRecord<IQuestAliasGetter>(r => r
+            .CustomKey(static x => x.ID, ExtractQuestAliasIdWithCoctKey));
     }
 
     // =========================================================================
@@ -933,6 +967,224 @@ internal static class SkyrimNormalizationAndWorkaroundRules
         {
             sb.Append("INT:");
             sb.Append(unchecked((ushort)edgeValue).ToString("X4", CultureInfo.InvariantCulture));
+        }
+    }
+
+    private static string ExtractTreeCnamMiddleFloatsKey(
+        ITreeGetter tree,
+        ReadOnlyMemorySlice<byte> unknown,
+        SemanticEvaluationContext context)
+    {
+        var span = unknown.Span;
+        if (span.Length != 32)
+        {
+            return Convert.ToHexString(span);
+        }
+
+        var sb = new StringBuilder(320);
+        for (var i = 0; i < 8; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append('|');
+            }
+
+            var f = BinaryPrimitives.ReadSingleLittleEndian(span.Slice(i * 4, 4));
+            sb.Append(SemanticValueNormalizers.NormalizeFloatKey(f, SemanticFloatRule.Default));
+        }
+
+        return sb.ToString();
+    }
+
+    private static string? ExtractEffectiveInfoPreviousDialogKey(
+        IDialogResponsesGetter info,
+        IFormLinkNullableGetter<IDialogResponsesGetter> previousDialog,
+        SemanticEvaluationContext context)
+    {
+        if (previousDialog.FormKeyNullable is { } explicitKey)
+        {
+            return SemanticValueNormalizers.FormatFormKey(explicitKey);
+        }
+
+        // Absent PNAM: emulate TES5Edit FillPNAM (wbImplementation.pas:28248-28274) for non-deleted INFOs
+        // when the owning DIAL TopicChildren container is provided on context.ParentRecord.
+        if (info.IsDeleted || context.ParentRecord is not IDialogTopicGetter parentDial)
+        {
+            return null;
+        }
+
+        var responses = parentDial.Responses;
+        var infoIndex = -1;
+        for (var i = 0; i < responses.Count; i++)
+        {
+            if (responses[i].FormKey == info.FormKey)
+            {
+                infoIndex = i;
+                break;
+            }
+        }
+
+        if (infoIndex < 0)
+        {
+            return null;
+        }
+
+        for (var i = infoIndex - 1; i >= 0; i--)
+        {
+            var prev = responses[i];
+            if (!prev.IsDeleted)
+            {
+                return SemanticValueNormalizers.FormatFormKey(prev.FormKey);
+            }
+        }
+
+        return SemanticValueNormalizers.FormatFormKey(FormKey.Null);
+    }
+
+    private static string ExtractQuestAliasIdWithCoctKey(
+        IQuestAliasGetter alias,
+        uint aliasId,
+        SemanticEvaluationContext context)
+    {
+        var baseKey = aliasId.ToString("X8", CultureInfo.InvariantCulture);
+        if (alias.Type != QuestAlias.TypeEnum.Reference
+            || !TryGetUncompressedRecordBody(context, out var body))
+        {
+            return baseKey;
+        }
+
+        if (!TryReadQuestReferenceAliasCoct(body, aliasId, out var hasCoct, out var coctValue))
+        {
+            return baseKey;
+        }
+
+        return hasCoct
+            ? string.Create(CultureInfo.InvariantCulture, $"{baseKey}|COCT:{coctValue:X8}")
+            : string.Create(CultureInfo.InvariantCulture, $"{baseKey}|COCT:ABSENT");
+    }
+
+    private static bool TryReadQuestReferenceAliasCoct(
+        ReadOnlySpan<byte> body,
+        uint targetAliasId,
+        out bool hasCoct,
+        out uint coctValue)
+    {
+        hasCoct = false;
+        coctValue = 0;
+
+        var pos = 0;
+        uint? pendingXxxxLength = null;
+        var inTargetRefAlias = false;
+        var foundTargetAlias = false;
+
+        while (pos + 6 <= body.Length)
+        {
+            var sig = BinaryPrimitives.ReadUInt32LittleEndian(body.Slice(pos, 4));
+            var len16 = BinaryPrimitives.ReadUInt16LittleEndian(body.Slice(pos + 4, 2));
+            pos += 6;
+
+            if (sig == SigXxxx && len16 == 4 && pos + 4 <= body.Length)
+            {
+                pendingXxxxLength = BinaryPrimitives.ReadUInt32LittleEndian(body.Slice(pos, 4));
+                pos += 4;
+                continue;
+            }
+
+            var len = pendingXxxxLength ?? len16;
+            pendingXxxxLength = null;
+
+            if (pos + (long)len > body.Length)
+            {
+                break;
+            }
+
+            var payload = body.Slice(pos, (int)len);
+            pos += (int)len;
+
+            if (sig == SigAlst && payload.Length == 4)
+            {
+                var currentId = BinaryPrimitives.ReadUInt32LittleEndian(payload);
+                inTargetRefAlias = currentId == targetAliasId;
+                if (inTargetRefAlias)
+                {
+                    foundTargetAlias = true;
+                }
+            }
+            else if (sig == SigAlls)
+            {
+                inTargetRefAlias = false;
+            }
+            else if (sig == SigAled)
+            {
+                if (inTargetRefAlias)
+                {
+                    return true;
+                }
+
+                inTargetRefAlias = false;
+            }
+            else if (inTargetRefAlias && sig == SigCoct && payload.Length == 4)
+            {
+                hasCoct = true;
+                coctValue = BinaryPrimitives.ReadUInt32LittleEndian(payload);
+            }
+        }
+
+        return foundTargetAlias;
+    }
+
+    private static uint MakeSignature(char c0, char c1, char c2, char c3)
+        => (uint)c0 | ((uint)c1 << 8) | ((uint)c2 << 16) | ((uint)c3 << 24);
+
+    private static bool TryGetUncompressedRecordBody(
+        SemanticEvaluationContext context,
+        out byte[] body)
+    {
+        body = [];
+        var slice = context.ValidationSlice;
+        if (slice is null || slice.RawRecordBytes.Length < SkyrimMajorRecordHeaderLength)
+        {
+            return false;
+        }
+
+        var raw = slice.RawRecordBytes.Span;
+        var dataSize = BinaryPrimitives.ReadUInt32LittleEndian(raw.Slice(4, 4));
+        var flags = BinaryPrimitives.ReadUInt32LittleEndian(raw.Slice(8, 4));
+        if (SkyrimMajorRecordHeaderLength + (long)dataSize > raw.Length)
+        {
+            return false;
+        }
+
+        var rawBody = raw.Slice(SkyrimMajorRecordHeaderLength, (int)dataSize);
+        if ((flags & CompressedMajorRecordFlag) == 0)
+        {
+            body = rawBody.ToArray();
+            return true;
+        }
+
+        if (rawBody.Length < 4)
+        {
+            return false;
+        }
+
+        var uncompressedSize = BinaryPrimitives.ReadUInt32LittleEndian(rawBody.Slice(0, 4));
+        if (uncompressedSize > 64u * 1024u * 1024u)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var compressedStream = new MemoryStream(rawBody.Slice(4).ToArray(), writable: false);
+            using var zlib = new ZLibStream(compressedStream, CompressionMode.Decompress);
+            var decompressed = new byte[uncompressedSize];
+            zlib.ReadExactly(decompressed);
+            body = decompressed;
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+        {
+            return false;
         }
     }
 }

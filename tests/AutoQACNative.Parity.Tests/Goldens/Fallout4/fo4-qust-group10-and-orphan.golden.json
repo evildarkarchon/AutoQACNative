@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "xEditVersion": "4.1.5s",
+  "targetGame": "Fallout4",
+  "fixtureId": "fo4-qust-group10-and-orphan",
+  "fixtureInputSha256": "e4544b18d3f5f59f39f86ff56fb878834fe33f2257336f3fe9bdc98fa6659524",
+  "modified": true,
+  "itmCount": 3,
+  "udrCount": 0,
+  "deletedNavmeshCount": 0,
+  "unundeletableReferenceCount": 0,
+  "passCount": 2,
+  "survivingRecords": [
+    {
+      "formKey": "Fallout4.esm:000813",
+      "signature": "DIAL"
+    }
+  ],
+  "tes4": {
+    "masters": [
+      "Fallout4.esm"
+    ],
+    "numRecords": 3,
+    "incc": 0,
+    "onamFormIds": [
+      2067
+    ],
+    "isMaster": false,
+    "isLight": false,
+    "isLocalized": false
+  },
+  "repairedUdrs": [],
+  "deliberateDivergences": [],
+  "additionalPluginVerdicts": []
+}

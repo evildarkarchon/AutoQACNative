@@ -125,6 +125,8 @@ public static class SkyrimSyntheticFixtures
                 master.Armors.Add(new Armor(armorKey, SkyrimRelease.SkyrimSE)
                 {
                     EditorID = "ModifiedIronCuirass",
+                    BodyTemplate = new BodyTemplate { FirstPersonFlags = BipedObjectFlag.Body, ArmorType = ArmorType.HeavyArmor },
+                    Description = "",
                     ArmorRating = 25f
                 });
 
@@ -142,6 +144,8 @@ public static class SkyrimSyntheticFixtures
                 target.Armors.Add(new Armor(armorKey, SkyrimRelease.SkyrimSE)
                 {
                     EditorID = "ModifiedIronCuirass",
+                    BodyTemplate = new BodyTemplate { FirstPersonFlags = BipedObjectFlag.Body, ArmorType = ArmorType.HeavyArmor },
+                    Description = "",
                     ArmorRating = 32f
                 });
                 target.MiscItems.Add(new MiscItem(new FormKey(targetKey, 0x000820), SkyrimRelease.SkyrimSE)
@@ -721,10 +725,7 @@ public static class SkyrimSyntheticFixtures
                     new Cell(extCompItmCellKey, SkyrimRelease.SkyrimSE) { EditorID = "ExtCompItm", Grid = new CellGrid { Point = new P2Int(0, 0) } },
                     new Cell(extCompKeptCellKey, SkyrimRelease.SkyrimSE) { EditorID = "ExtCompKept", Grid = new CellGrid { Point = new P2Int(1, 0) } });
 
-                master.Worldspaces.Add(new Worldspace(wrldUntouchedKey, SkyrimRelease.SkyrimSE)
-                {
-                    EditorID = "WrldUntouchedOfst"
-                });
+                master.Worldspaces.Add(CreateCompleteSkyrimWorldspace(wrldUntouchedKey, "WrldUntouchedOfst"));
 
                 // Build Target
                 var target = CreateTargetMod(targetKey, SkyrimEsm);
@@ -791,10 +792,7 @@ public static class SkyrimSyntheticFixtures
                     new Cell(extCompKeptCellKey, SkyrimRelease.SkyrimSE) { EditorID = "ExtCompKeptModified", Grid = new CellGrid { Point = new P2Int(1, 0) } });
 
                 // Worldspace 3 (untouched modified WRLD with OFST, no child removed) -> OFST preserved!
-                target.Worldspaces.Add(new Worldspace(wrldUntouchedKey, SkyrimRelease.SkyrimSE)
-                {
-                    EditorID = "WrldUntouchedOfstModified"
-                });
+                target.Worldspaces.Add(CreateCompleteSkyrimWorldspace(wrldUntouchedKey, "WrldUntouchedOfstModified"));
 
                 var targetBytes = RawBinaryFixtureHelpers.SerializeSkyrimMod(target);
                 byte[] staleOfst = [0x10, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00];
@@ -870,7 +868,7 @@ public static class SkyrimSyntheticFixtures
                 var angleRefKey = new FormKey(SkyrimEsm, 0x000802);
                 var ciActiKey = new FormKey(SkyrimEsm, 0x000803);
                 var csEdidWeapKey = new FormKey(SkyrimEsm, 0x000804);
-                var reorderWeapKey = new FormKey(SkyrimEsm, 0x000805);
+                var reorderRefKey = new FormKey(SkyrimEsm, 0x000805);
                 var sortedKwWeapKey = new FormKey(SkyrimEsm, 0x000806);
                 var compWeapKey = new FormKey(SkyrimEsm, 0x000807);
                 var compNpcKey = new FormKey(SkyrimEsm, 0x000808);
@@ -888,14 +886,26 @@ public static class SkyrimSyntheticFixtures
                     BasicStats = new WeaponBasicStats { Damage = 5, Value = 10, Weight = 0.0f }
                 });
 
-                // 2. Angle [0, 2π) on REFR rotation
+                // 2. Angle degree rounding & ±0.0/near-zero on REFR rotation + 5. Unordered REFR subrecord reordering
                 var masterCell = new Cell(cellKey, SkyrimRelease.SkyrimSE) { EditorID = "NormAngleCell", Flags = Cell.Flag.IsInteriorCell };
                 var masterAngleRef = new PlacedObject(angleRefKey, SkyrimRelease.SkyrimSE)
                 {
-                    Placement = new Placement { Position = new P3Float(0.0f, 10.0f, 20.0f), Rotation = new P3Float(0.0f, 0.0f, 0.0f) }
+                    Placement = new Placement
+                    {
+                        Position = new P3Float(0.0f, 10.0f, 20.0f),
+                        Rotation = new P3Float(0.0f, 0.0f, (float)(45.0 * Math.PI / 180.0))
+                    }
                 };
                 masterAngleRef.Base.FormKey = staticKey;
                 masterCell.Temporary.Add(masterAngleRef);
+
+                var masterReorderRef = new PlacedObject(reorderRefKey, SkyrimRelease.SkyrimSE)
+                {
+                    Scale = 1.25f,
+                    Placement = new Placement { Position = new P3Float(30.0f, 40.0f, 50.0f), Rotation = new P3Float(0.0f, 0.0f, 0.0f) }
+                };
+                masterReorderRef.Base.FormKey = staticKey;
+                masterCell.Temporary.Add(masterReorderRef);
                 AddInteriorCell(master, masterCell);
 
                 // 3. Case-insensitive ACTI.ActivateTextOverride (RNAM)
@@ -910,14 +920,6 @@ public static class SkyrimSyntheticFixtures
                 {
                     EditorID = "CaseSensitiveSword",
                     BasicStats = new WeaponBasicStats { Damage = 7, Value = 20, Weight = 3f }
-                });
-
-                // 5. Subrecord reordering on WEAP
-                master.Weapons.Add(new Weapon(reorderWeapKey, SkyrimRelease.SkyrimSE)
-                {
-                    EditorID = "ReorderedSubSword",
-                    Name = "Iron Blade",
-                    BasicStats = new WeaponBasicStats { Damage = 9, Value = 30, Weight = 5f }
                 });
 
                 // 6. Sorted KWDA array on WEAP
@@ -957,7 +959,7 @@ public static class SkyrimSyntheticFixtures
                     BasicStats = new WeaponBasicStats { Damage = 5, Value = 10, Weight = -0.0f }
                 });
 
-                // 2. Angle 2π radians (and -0.0f pos) -> ITM (cell kept because modified flag set)
+                // 2. Angle 4-decimal degree rounding & ±0.0/near-zero + 5. Reordered unordered REFR subrecords -> both ITM
                 var targetCell = new Cell(cellKey, SkyrimRelease.SkyrimSE)
                 {
                     EditorID = "NormAngleCell",
@@ -968,11 +970,19 @@ public static class SkyrimSyntheticFixtures
                     Placement = new Placement
                     {
                         Position = new P3Float(-0.0f, 10.0f, 20.0f),
-                        Rotation = new P3Float(MathF.PI * 2.0f, -0.0f, 0.0000001f)
+                        Rotation = new P3Float(-0.0f, 0.0000001f, (float)(45.00002 * Math.PI / 180.0))
                     }
                 };
                 targetAngleRef.Base.FormKey = staticKey;
                 targetCell.Temporary.Add(targetAngleRef);
+
+                var targetReorderRef = new PlacedObject(reorderRefKey, SkyrimRelease.SkyrimSE)
+                {
+                    Scale = 1.25f,
+                    Placement = new Placement { Position = new P3Float(30.0f, 40.0f, 50.0f), Rotation = new P3Float(0.0f, 0.0f, 0.0f) }
+                };
+                targetReorderRef.Base.FormKey = staticKey;
+                targetCell.Temporary.Add(targetReorderRef);
                 AddInteriorCell(target, targetCell);
 
                 // 3. Case-insensitive ACTI.RNAM ("ACTIVATE LEVER" vs "Activate Lever") -> ITM
@@ -987,14 +997,6 @@ public static class SkyrimSyntheticFixtures
                 {
                     EditorID = "casesensitivesword",
                     BasicStats = new WeaponBasicStats { Damage = 7, Value = 20, Weight = 3f }
-                });
-
-                // 5. Subrecord reordered WEAP (we swap FULL and DATA in raw bytes below) -> ITM
-                target.Weapons.Add(new Weapon(reorderWeapKey, SkyrimRelease.SkyrimSE)
-                {
-                    EditorID = "ReorderedSubSword",
-                    Name = "Iron Blade",
-                    BasicStats = new WeaponBasicStats { Damage = 9, Value = 30, Weight = 5f }
                 });
 
                 // 6. Reversed KWDA order -> ITM
@@ -1026,19 +1028,14 @@ public static class SkyrimSyntheticFixtures
 
                 var targetBytes = RawBinaryFixtureHelpers.SerializeSkyrimMod(target);
 
-                // Reorder FULL and DATA inside reorderWeapKey (keep EDID first, reverse remaining subrecords)
+                // Reorder subrecords inside unordered REFR reorderRefKey (NAME, XSCL, DATA -> DATA, XSCL, NAME)
                 targetBytes = RawBinaryFixtureHelpers.TransformSingleRecordInPlugin(
                     targetBytes,
                     GameRelease.SkyrimSE,
                     targetKey,
-                    reorderWeapKey,
-                    "WEAP",
-                    raw => RawBinaryFixtureHelpers.ReplaceSubrecords(raw, subs =>
-                    {
-                        var edid = subs.Where(static s => s.Signature == "EDID");
-                        var rest = subs.Where(static s => s.Signature != "EDID").Reverse();
-                        return edid.Concat(rest);
-                    }));
+                    reorderRefKey,
+                    "REFR",
+                    raw => RawBinaryFixtureHelpers.ReplaceSubrecords(raw, subs => subs.Reverse()));
 
                 // Compress compWeapKey and compNpcKey
                 targetBytes = RawBinaryFixtureHelpers.TransformSingleRecordInPlugin(
@@ -1586,34 +1583,48 @@ public static class SkyrimSyntheticFixtures
 
                 var master = CreateBaseSkyrimMod();
                 var masterDial = new DialogTopic(dialKey, SkyrimRelease.SkyrimSE) { EditorID = "PnamTestTopic" };
-                masterDial.Responses.Add(new DialogResponses(info1Key, SkyrimRelease.SkyrimSE) { EditorID = "PnamInfo1" });
+                masterDial.Responses.Add(new DialogResponses(info1Key, SkyrimRelease.SkyrimSE)
+                {
+                    EditorID = "PnamInfo1",
+                    PreviousDialog = new FormLinkNullable<IDialogResponsesGetter>(FormKey.Null),
+                    FavorLevel = FavorLevel.None
+                });
                 masterDial.Responses.Add(new DialogResponses(info2Key, SkyrimRelease.SkyrimSE)
                 {
                     EditorID = "PnamInfo2",
-                    PreviousDialog = new FormLinkNullable<IDialogResponsesGetter>(info1Key)
+                    PreviousDialog = new FormLinkNullable<IDialogResponsesGetter>(info1Key),
+                    FavorLevel = FavorLevel.None
                 });
                 masterDial.Responses.Add(new DialogResponses(info3Key, SkyrimRelease.SkyrimSE)
                 {
                     EditorID = "PnamInfo3",
-                    PreviousDialog = new FormLinkNullable<IDialogResponsesGetter>(info2Key)
+                    PreviousDialog = new FormLinkNullable<IDialogResponsesGetter>(info2Key),
+                    FavorLevel = FavorLevel.None
                 });
                 master.DialogTopics.Add(masterDial);
 
                 var target = CreateTargetMod(targetKey, SkyrimEsm);
                 var targetDial = new DialogTopic(dialKey, SkyrimRelease.SkyrimSE) { EditorID = "PnamTestTopic" };
-                // INFO 1: identical -> ITM removed!
-                targetDial.Responses.Add(new DialogResponses(info1Key, SkyrimRelease.SkyrimSE) { EditorID = "PnamInfo1" });
+                // INFO 1: identical (explicit PNAM=00000000 head of topic) -> ITM removed!
+                targetDial.Responses.Add(new DialogResponses(info1Key, SkyrimRelease.SkyrimSE)
+                {
+                    EditorID = "PnamInfo1",
+                    PreviousDialog = new FormLinkNullable<IDialogResponsesGetter>(FormKey.Null),
+                    FavorLevel = FavorLevel.None
+                });
                 // INFO 2: differs ONLY in PNAM (cpBenign -> preserved non-ITM on INFO!)
                 targetDial.Responses.Add(new DialogResponses(info2Key, SkyrimRelease.SkyrimSE)
                 {
                     EditorID = "PnamInfo2",
-                    PreviousDialog = new FormLinkNullable<IDialogResponsesGetter>(FormKey.Null)
+                    PreviousDialog = new FormLinkNullable<IDialogResponsesGetter>(FormKey.Null),
+                    FavorLevel = FavorLevel.None
                 });
                 // INFO 3: modified Prompt with original PNAM preserved verbatim
                 targetDial.Responses.Add(new DialogResponses(info3Key, SkyrimRelease.SkyrimSE)
                 {
                     EditorID = "PnamInfo3",
                     PreviousDialog = new FormLinkNullable<IDialogResponsesGetter>(info2Key),
+                    FavorLevel = FavorLevel.None,
                     Prompt = "Updated Prompt"
                 });
                 target.DialogTopics.Add(targetDial);
@@ -1665,7 +1676,7 @@ public static class SkyrimSyntheticFixtures
                 });
                 master.Worldspaces.Add(masterWrld);
 
-                master.Races.Add(new Race(raceKey, SkyrimRelease.SkyrimSE) { EditorID = "LegacyBodtRace" });
+                master.Races.Add(CreateCompleteSkyrimRace(raceKey, "LegacyBodtRace", name: null));
 
                 var masterCell = new Cell(cellKey, SkyrimRelease.SkyrimSE) { EditorID = "LegacyXptlCell", Flags = Cell.Flag.IsInteriorCell };
                 var masterRef = new PlacedObject(refrKey, SkyrimRelease.SkyrimSE)
@@ -1681,12 +1692,8 @@ public static class SkyrimSyntheticFixtures
                 target.Weapons.Add(new Weapon(weapItmKey, SkyrimRelease.SkyrimSE) { EditorID = "LegacyItmWeap" }); // ITM!
                 // WRLD differing ONLY in RNAM -> ITM (RNAM is cpIgnore)!
                 target.Worldspaces.Add(new Worldspace(wrldItmKey, SkyrimRelease.SkyrimSE) { EditorID = "RnamIgnoreWorld" });
-                // Modified RACE (will get legacy BODT subrecord injected verbatim)
-                target.Races.Add(new Race(raceKey, SkyrimRelease.SkyrimSE)
-                {
-                    EditorID = "LegacyBodtRace",
-                    Name = "Modified Legacy Race"
-                });
+                // Modified RACE (will get legacy BODT subrecord injected in the exact wbBODTBOD2 schema slot before DATA)
+                target.Races.Add(CreateCompleteSkyrimRace(raceKey, "LegacyBodtRace", name: "Modified Legacy Race"));
                 // Modified REFR with Lock (XLOC) + legacy XPTL subrecord injected verbatim so live SSEEdit removes XPTL
                 var targetCell = new Cell(cellKey, SkyrimRelease.SkyrimSE) { EditorID = "LegacyXptlCell", Flags = Cell.Flag.IsInteriorCell };
                 var targetRef = new PlacedObject(refrKey, SkyrimRelease.SkyrimSE)
@@ -1700,11 +1707,37 @@ public static class SkyrimSyntheticFixtures
                 AddInteriorCell(target, targetCell);
 
                 var targetBytes = RawBinaryFixtureHelpers.SerializeSkyrimMod(target);
-                // Append legacy 12-byte BODT on RACE (flags=0x01, unused=0, armorType=0)
+                // Insert legacy 12-byte BODT on RACE right before DATA (exact wbBODTBOD2 schema position, replacing any BOD2)
                 byte[] legacyBodt = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
                 targetBytes = RawBinaryFixtureHelpers.TransformSingleRecordInPlugin(
                     targetBytes, GameRelease.SkyrimSE, targetKey, raceKey, "RACE",
-                    raw => RawBinaryFixtureHelpers.AppendSubrecord(raw, "BODT", legacyBodt));
+                    raw => RawBinaryFixtureHelpers.ReplaceSubrecords(raw, subs =>
+                    {
+                        var result = new List<(string Signature, byte[] RawBytes)>();
+                        var inserted = false;
+                        foreach (var sub in subs)
+                        {
+                            if (sub.Signature == "BOD2" || sub.Signature == "BODT")
+                            {
+                                continue;
+                            }
+
+                            if (!inserted && sub.Signature == "DATA")
+                            {
+                                result.Add(("BODT", RawBinaryFixtureHelpers.BuildSubrecord("BODT", legacyBodt)));
+                                inserted = true;
+                            }
+
+                            result.Add(sub);
+                        }
+
+                        if (!inserted)
+                        {
+                            result.Add(("BODT", RawBinaryFixtureHelpers.BuildSubrecord("BODT", legacyBodt)));
+                        }
+
+                        return result;
+                    }));
 
                 // Append legacy 36-byte XPTL (Room Portal) on REFR
                 var legacyXptl = new byte[36];
@@ -1808,23 +1841,10 @@ public static class SkyrimSyntheticFixtures
         var mod = new SkyrimMod(SkyrimEsm, SkyrimRelease.SkyrimSE);
         mod.ModHeader.Flags |= SkyrimModHeader.HeaderFlag.Master;
         mod.ModHeader.Stats.Version = RawBinaryFixtureHelpers.SkyrimSeHeaderVersion;
-        // Include PlayerRef (0x000014) in base Skyrim.esm so UDR XESP references resolve cleanly!
+        // Define Player [NPC_:00000007] in base Skyrim.esm (xEdit synthesizes PlayerRef [PLYR:00000014]
+        // automatically in SkyrimSE.exe; placing an ACHR at 0x000014 here conflicts with xEdit's PLYR).
         var playerNpcKey = new FormKey(SkyrimEsm, 0x000007);
         mod.Npcs.AddNew(playerNpcKey).EditorID = "Player";
-        var playerCell = new Cell(new FormKey(SkyrimEsm, 0x000010), SkyrimRelease.SkyrimSE)
-        {
-            EditorID = "PlayerRefHolderCell",
-            Flags = Cell.Flag.IsInteriorCell
-        };
-        var playerRef = new PlacedNpc(PlayerRefKey, SkyrimRelease.SkyrimSE)
-        {
-            EditorID = "PlayerRef",
-            MajorRecordFlagsRaw = unchecked((int)RawBinaryFixtureHelpers.PersistentFlag),
-            Placement = new Placement { Position = new P3Float(0f, 0f, 0f), Rotation = new P3Float(0f, 0f, 0f) }
-        };
-        playerRef.Base.FormKey = playerNpcKey;
-        playerCell.Persistent.Add(playerRef);
-        AddInteriorCell(mod, playerCell);
         return mod;
     }
 
@@ -1873,9 +1893,42 @@ public static class SkyrimSyntheticFixtures
         mod.Worldspaces.Add(wrld);
     }
 
+    private static Race CreateCompleteSkyrimRace(FormKey raceKey, string editorId, string? name)
+    {
+        var race = new Race(raceKey, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = editorId,
+            SkeletalModel = new GenderedItem<SimpleModel?>(new SimpleModel(), new SimpleModel()),
+            BodyPartData = new FormLinkNullable<IBodyPartDataGetter>(new FormKey(SkyrimEsm, 0x00001D)),
+            EquipmentFlags = (EquipTypeFlag)0
+        };
+        race.MovementTypeNames.AddRange(["BLDO", "RUN1", "SNEK", "SWIM", "WALK"]);
+        if (name is not null)
+        {
+            race.Name = name;
+        }
+
+        return race;
+    }
+
+    private static Worldspace CreateCompleteSkyrimWorldspace(FormKey wrldKey, string editorId)
+    {
+        return new Worldspace(wrldKey, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = editorId,
+            Climate = new FormLinkNullable<IClimateGetter>(new FormKey(SkyrimEsm, 0x00015F)),
+            Water = new FormLinkNullable<IWaterGetter>(new FormKey(SkyrimEsm, 0x000018)),
+            LodWater = new FormLinkNullable<IWaterGetter>(new FormKey(SkyrimEsm, 0x000018)),
+            LodWaterHeight = 0f,
+            LandDefaults = new WorldspaceLandDefaults { DefaultLandHeight = 0f, DefaultWaterHeight = 0f },
+            MapData = new WorldspaceMap(),
+            DistantLodMultiplier = 1f
+        };
+    }
+
     private static void AddWorldspaceWithTwoExteriorCells(SkyrimMod mod, FormKey wrldKey, string editorId, Cell cell1, Cell cell2)
     {
-        var wrld = new Worldspace(wrldKey, SkyrimRelease.SkyrimSE) { EditorID = editorId };
+        var wrld = CreateCompleteSkyrimWorldspace(wrldKey, editorId);
         var subBlock = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
         subBlock.Items.Add(cell1);
         subBlock.Items.Add(cell2);

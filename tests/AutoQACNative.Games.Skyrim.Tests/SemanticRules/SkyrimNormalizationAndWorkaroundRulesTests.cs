@@ -1083,6 +1083,164 @@ public sealed class SkyrimNormalizationAndWorkaroundRulesTests
         EvaluatePair(comparator, MakeArmor(false), MakeArmor(true)).IsItm.ShouldBeTrue();
     }
 
+    [Fact]
+    public void Workaround13_TreeCnamMiddleFloats_NormalizesEightFloatsAtWbFloatDigits6()
+    {
+        var comparator = CreateComparator();
+
+        static byte[] MakeTreeUnknown(uint firstFloatBits)
+        {
+            var buf = new byte[32];
+            BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0, 4), firstFloatBits);
+            return buf;
+        }
+
+        // 0x3DA8F5C3 (0.082500003f) vs 0x3DA8F5C2 (0.082499996f) — 1 ULP in Dragonborn TREE 0EF5A2
+        var master = new Tree(BaseKey, SkyrimRelease.SkyrimSE) { Unknown = MakeTreeUnknown(0x3DA8_F5C3u) };
+        var target1Ulp = new Tree(BaseKey, SkyrimRelease.SkyrimSE) { Unknown = MakeTreeUnknown(0x3DA8_F5C2u) };
+        var targetDiff = new Tree(BaseKey, SkyrimRelease.SkyrimSE) { Unknown = MakeTreeUnknown(BitConverter.SingleToUInt32Bits(0.25f)) };
+
+        EvaluatePair(comparator, master, target1Ulp).IsItm.ShouldBeTrue();
+        EvaluatePair(comparator, master, targetDiff).IsItm.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Workaround14_InfoFillPnam_MatchesAbsentMasterPnamAgainstExplicitTargetPnamViaParentDial()
+    {
+        var comparator = CreateComparator();
+
+        var dialKey = new FormKey(SkyrimEsm, 0x000900);
+        var info1Key = new FormKey(SkyrimEsm, 0x000901);
+        var info2Key = new FormKey(SkyrimEsm, 0x000902);
+
+        // Master DIAL has [info1 (no PNAM), info2 (no PNAM)]
+        var masterDial = new DialogTopic(dialKey, SkyrimRelease.SkyrimSE);
+        var masterInfo1 = new DialogResponses(info1Key, SkyrimRelease.SkyrimSE);
+        var masterInfo2 = new DialogResponses(info2Key, SkyrimRelease.SkyrimSE);
+        masterDial.Responses.Add(masterInfo1);
+        masterDial.Responses.Add(masterInfo2);
+
+        // Target has explicit PNAM = Null on info1 and explicit PNAM = info1 on info2
+        var targetInfo1 = new DialogResponses(info1Key, SkyrimRelease.SkyrimSE);
+        targetInfo1.PreviousDialog.SetTo(FormKey.Null);
+        var targetInfo2Match = new DialogResponses(info2Key, SkyrimRelease.SkyrimSE);
+        targetInfo2Match.PreviousDialog.SetTo(info1Key);
+        var targetInfo2Diff = new DialogResponses(info2Key, SkyrimRelease.SkyrimSE);
+        targetInfo2Diff.PreviousDialog.SetTo(FormKey.Null);
+
+        var masterEntry1 = new SemanticChainEntry(masterInfo1, SkyrimEsm, ParentRecord: masterDial);
+        var masterEntry2 = new SemanticChainEntry(masterInfo2, SkyrimEsm, ParentRecord: masterDial);
+
+        comparator.Evaluate(new SemanticChainEntry(targetInfo1, PatchEsp), [masterEntry1]).IsItm.ShouldBeTrue();
+        comparator.Evaluate(new SemanticChainEntry(targetInfo2Match, PatchEsp), [masterEntry2]).IsItm.ShouldBeTrue();
+        comparator.Evaluate(new SemanticChainEntry(targetInfo2Diff, PatchEsp), [masterEntry2]).IsItm.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Workaround15_QuestAliasCoct_PreservesNonItmWhenMasterOmitsCoctAndTargetAddsCoct()
+    {
+        var comparator = CreateComparator();
+
+        static byte[] BuildQuestRawBytes(bool includeCoct)
+        {
+            using var body = new MemoryStream();
+            void WriteSub(string sig, byte[] payload)
+            {
+                body.Write(System.Text.Encoding.ASCII.GetBytes(sig));
+                var len = new byte[2];
+                BinaryPrimitives.WriteUInt16LittleEndian(len, (ushort)payload.Length);
+                body.Write(len);
+                body.Write(payload);
+            }
+
+            var alst = new byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(alst, 1u);
+            WriteSub("ALST", alst);
+            if (includeCoct)
+            {
+                var coct = new byte[4];
+                BinaryPrimitives.WriteUInt32LittleEndian(coct, 2u);
+                WriteSub("COCT", coct);
+            }
+
+            WriteSub("ALED", []);
+
+            var bodyBytes = body.ToArray();
+            var rec = new byte[24 + bodyBytes.Length];
+            System.Text.Encoding.ASCII.GetBytes("QUST", rec.AsSpan(0, 4));
+            BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(4, 4), (uint)bodyBytes.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(12, 4), BaseKey.ID);
+            BinaryPrimitives.WriteUInt16LittleEndian(rec.AsSpan(20, 2), 44);
+            bodyBytes.CopyTo(rec.AsSpan(24));
+            return rec;
+        }
+
+        Quest MakeQuest() => new(BaseKey, SkyrimRelease.SkyrimSE)
+        {
+            Aliases =
+            [
+                new QuestAlias { ID = 1, Type = QuestAlias.TypeEnum.Reference }
+            ]
+        };
+
+        var masterPkg = Mutagen.Bethesda.Plugins.Masters.SeparatedMasterPackage.Factory(
+            GameRelease.SkyrimSE,
+            SkyrimEsm,
+            MasterStyle.Full,
+            new Mutagen.Bethesda.Plugins.Masters.MasterReferenceCollection(SkyrimEsm),
+            masterFlagLookup: null);
+        var targetPkg = Mutagen.Bethesda.Plugins.Masters.SeparatedMasterPackage.Factory(
+            GameRelease.SkyrimSE,
+            PatchEsp,
+            MasterStyle.Full,
+            new Mutagen.Bethesda.Plugins.Masters.MasterReferenceCollection(PatchEsp, [new MasterReference { Master = SkyrimEsm }]),
+            masterFlagLookup: null);
+
+        var masterSliceNoCoct = new RawRecordValidationSlice(
+            SliceRole: ValidationSliceRole.OriginatingMaster,
+            SourceModKey: SkyrimEsm,
+            Release: GameRelease.SkyrimSE,
+            MasterReferences: masterPkg,
+            RawRecordBytes: BuildQuestRawBytes(includeCoct: false));
+        var targetSliceWithCoct = new RawRecordValidationSlice(
+            SliceRole: ValidationSliceRole.Target,
+            SourceModKey: PatchEsp,
+            Release: GameRelease.SkyrimSE,
+            MasterReferences: targetPkg,
+            RawRecordBytes: BuildQuestRawBytes(includeCoct: true));
+        var masterSliceWithCoct = new RawRecordValidationSlice(
+            SliceRole: ValidationSliceRole.OriginatingMaster,
+            SourceModKey: SkyrimEsm,
+            Release: GameRelease.SkyrimSE,
+            MasterReferences: masterPkg,
+            RawRecordBytes: BuildQuestRawBytes(includeCoct: true));
+
+        // Master omits COCT while Target writes COCT=2 (Dragonborn QUST 01F142 regression) => NOT ITM!
+        comparator.Evaluate(
+            new SemanticChainEntry(MakeQuest(), PatchEsp, ValidationSlice: targetSliceWithCoct),
+            [new SemanticChainEntry(MakeQuest(), SkyrimEsm, ValidationSlice: masterSliceNoCoct)]).IsItm.ShouldBeFalse();
+
+        // Both write COCT=2 => ITM!
+        comparator.Evaluate(
+            new SemanticChainEntry(MakeQuest(), PatchEsp, ValidationSlice: targetSliceWithCoct),
+            [new SemanticChainEntry(MakeQuest(), SkyrimEsm, ValidationSlice: masterSliceWithCoct)]).IsItm.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void OptionalEmptyString_MatchesAbsentSubrecordLikeXEditCellXnam()
+    {
+        var comparator = CreateComparator();
+
+        // Update CELL 023772 / Dawnguard 01EE7A / 0237C8 / Dragonborn 01B4CF regression:
+        // Master has XNAM = "" (empty string) while Target omits XNAM (<null>) => ITM!
+        var masterEmpty = new Cell(BaseKey, SkyrimRelease.SkyrimSE) { WaterNoiseTexture = string.Empty };
+        var targetAbsent = new Cell(BaseKey, SkyrimRelease.SkyrimSE) { WaterNoiseTexture = null };
+        var targetNonEmpty = new Cell(BaseKey, SkyrimRelease.SkyrimSE) { WaterNoiseTexture = @"Water\Noise.dds" };
+
+        EvaluatePair(comparator, masterEmpty, targetAbsent).IsItm.ShouldBeTrue();
+        EvaluatePair(comparator, masterEmpty, targetNonEmpty).IsItm.ShouldBeFalse();
+    }
+
     private sealed class FakeLocalizedString(uint stringsKey, string text) : ITranslatedStringGetter, IOptionalStringsKeyGetter
     {
         public uint? StringsKey => stringsKey;
