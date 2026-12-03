@@ -37,3 +37,4 @@ Desktop.ini
 ## Local Runtime Data & Portable Testing
 userdata/
 *.corrupt.*
+parity.local.json
