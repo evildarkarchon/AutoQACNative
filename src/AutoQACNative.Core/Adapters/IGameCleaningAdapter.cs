@@ -374,22 +374,41 @@ internal static class GameCleaningAdapterDefaults
         var map = new Dictionary<string, Mutagen.Bethesda.Plugins.Records.Mapping.RecordTypes>(StringComparer.Ordinal);
         foreach (var reg in MajorRecordTypeEnumerator.GetMajorRecordTypesFor(category))
         {
+            var foundAny = false;
             var attrs = reg.ClassType.GetCustomAttributes<AssociatedRecordTypesAttribute>(inherit: false);
             foreach (var attr in attrs)
             {
                 foreach (var recordType in attr.Types)
                 {
-                    if (!map.TryGetValue(recordType.Type, out var existing)
-                        || reg.ClassType.IsAssignableFrom(existing.ClassType)
-                        || (reg.ClassType.IsAbstract && !existing.ClassType.IsAbstract))
-                    {
-                        map[recordType.Type] = reg;
-                    }
+                    foundAny = true;
+                    AddRegistration(map, recordType.Type, reg);
+                }
+            }
+
+            if (!foundAny)
+            {
+                var grupField = reg.ClassType.GetField("GrupRecordType", BindingFlags.Public | BindingFlags.Static);
+                if (grupField?.GetValue(null) is RecordType grupRecordType)
+                {
+                    AddRegistration(map, grupRecordType.Type, reg);
                 }
             }
         }
 
         return map;
+    }
+
+    private static void AddRegistration(
+        Dictionary<string, Mutagen.Bethesda.Plugins.Records.Mapping.RecordTypes> map,
+        string signature,
+        Mutagen.Bethesda.Plugins.Records.Mapping.RecordTypes reg)
+    {
+        if (!map.TryGetValue(signature, out var existing)
+            || reg.ClassType.IsAssignableFrom(existing.ClassType)
+            || (reg.ClassType.IsAbstract && !existing.ClassType.IsAbstract))
+        {
+            map[signature] = reg;
+        }
     }
 
     private static Func<MutagenFrame, IMajorRecordGetter>? CompileCreateFromBinaryFactory(Type classType)
