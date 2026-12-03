@@ -1,5 +1,6 @@
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Adapters;
+using AutoQACNative.Core.Adapters.SemanticComparison;
 using AutoQACNative.Core.Discovery;
 using AutoQACNative.Core.Domain;
 using AutoQACNative.Core.Engine;
@@ -60,6 +61,8 @@ public static class CoreServiceCollectionExtensions
         services.TryAddSingleton<ISpillBufferManagerFactory, SpillBufferManagerFactory>();
         services.TryAddSingleton<IPluginFrameScanner, RecordLocatorFrameScanner>();
         services.TryAddSingleton<ISurgicalPluginPatcher, SurgicalPluginPatcher>();
+        services.TryAddSingleton<ICandidateItmUnknownSubrecordValidator, CandidateItmUnknownSubrecordValidator>();
+        services.TryAddSingleton<ISemanticItmComparatorFactory, CompiledSemanticItmComparatorFactory>();
 
         services.TryAddSingleton<IGameRegistry, GameRegistry>();
         services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();
