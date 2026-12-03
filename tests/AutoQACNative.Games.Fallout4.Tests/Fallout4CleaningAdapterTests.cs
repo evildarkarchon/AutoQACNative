@@ -7,6 +7,7 @@ using AutoQACNative.Core.Adapters;
 using AutoQACNative.Core.Adapters.SemanticComparison;
 using AutoQACNative.Core.Adapters.Udr;
 using AutoQACNative.Core.Domain;
+using AutoQACNative.Core.Runtime;
 using AutoQACNative.Games.Fallout4;
 using AutoQACNative.Games.Fallout4.SemanticRules;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,15 @@ public sealed class Fallout4CleaningAdapterTests
     private static readonly ModKey Fallout4Esm = ModKey.FromNameAndExtension("Fallout4.esm");
     private static readonly ModKey MidMasterEsm = ModKey.FromNameAndExtension("MidMaster.esm");
     private static readonly ModKey TargetEsp = ModKey.FromNameAndExtension("TargetPatch.esp");
+
+    private static IAppPaths CreateIsolatedAppPaths(string tempDir)
+        => AppPathsResolver.Resolve(new AppPathResolutionOptions
+        {
+            AppBaseDirectory = AppContext.BaseDirectory,
+            CliConfigDir = Path.Combine(tempDir, "config"),
+            LocalAppDataDirectory = Path.Combine(tempDir, "localappdata"),
+            TempDirectory = Path.Combine(tempDir, "temp")
+        });
 
     private static IGameCleaningAdapter CreateAdapter()
     {
@@ -657,6 +667,7 @@ public sealed class Fallout4CleaningAdapterTests
             File.WriteAllBytes(targetPath, Combine(tes4, qustTop));
 
             var services = new ServiceCollection();
+            services.AddSingleton<IAppPaths>(CreateIsolatedAppPaths(tempDir));
             services.AddAutoQACCore();
             services.AddAutoQACFallout4();
             using var provider = services.BuildServiceProvider();
@@ -736,6 +747,7 @@ public sealed class Fallout4CleaningAdapterTests
             File.WriteAllBytes(targetPath, Combine(tes4, qustTop));
 
             var services = new ServiceCollection();
+            services.AddSingleton<IAppPaths>(CreateIsolatedAppPaths(tempDir));
             services.AddAutoQACCore();
             services.AddAutoQACFallout4();
             using var provider = services.BuildServiceProvider();
@@ -814,6 +826,7 @@ public sealed class Fallout4CleaningAdapterTests
             File.WriteAllBytes(targetPath, Combine(targetTes4, targetQustTop));
 
             var services = new ServiceCollection();
+            services.AddSingleton<IAppPaths>(CreateIsolatedAppPaths(tempDir));
             services.AddAutoQACCore();
             services.AddAutoQACFallout4();
             using var provider = services.BuildServiceProvider();
@@ -886,6 +899,7 @@ public sealed class Fallout4CleaningAdapterTests
             File.WriteAllBytes(targetPath, Combine(tes4, qustTop));
 
             var services = new ServiceCollection();
+            services.AddSingleton<IAppPaths>(CreateIsolatedAppPaths(tempDir));
             services.AddAutoQACCore();
             services.AddAutoQACFallout4();
             using var provider = services.BuildServiceProvider();
@@ -970,6 +984,7 @@ public sealed class Fallout4CleaningAdapterTests
             targetMod.WriteToBinary(targetPath);
 
             var services = new ServiceCollection();
+            services.AddSingleton<IAppPaths>(CreateIsolatedAppPaths(tempDir));
             services.AddAutoQACCore();
             services.AddAutoQACFallout4();
             using var provider = services.BuildServiceProvider();

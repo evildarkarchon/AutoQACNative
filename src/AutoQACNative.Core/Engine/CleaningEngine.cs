@@ -52,6 +52,7 @@ internal sealed class CleaningEngine : ICleaningEngine
     private readonly ISurgicalPluginPatcher _surgicalPatcher;
     private readonly ICandidateItmUnknownSubrecordValidator _unknownSubrecordValidator;
     private readonly ISettingsService? _settingsService;
+    private readonly IReportHistoryService? _reportHistoryService;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<CleaningEngine> _logger;
 
@@ -77,7 +78,8 @@ internal sealed class CleaningEngine : ICleaningEngine
         ICandidateItmUnknownSubrecordValidator unknownSubrecordValidator,
         ISettingsService? settingsService = null,
         TimeProvider? timeProvider = null,
-        ILogger<CleaningEngine>? logger = null)
+        ILogger<CleaningEngine>? logger = null,
+        IReportHistoryService? reportHistoryService = null)
     {
         _adapterRegistry = adapterRegistry ?? throw new ArgumentNullException(nameof(adapterRegistry));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
@@ -95,6 +97,7 @@ internal sealed class CleaningEngine : ICleaningEngine
         _surgicalPatcher = surgicalPatcher ?? throw new ArgumentNullException(nameof(surgicalPatcher));
         _unknownSubrecordValidator = unknownSubrecordValidator ?? throw new ArgumentNullException(nameof(unknownSubrecordValidator));
         _settingsService = settingsService;
+        _reportHistoryService = reportHistoryService;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<CleaningEngine>.Instance;
     }
@@ -172,9 +175,9 @@ internal sealed class CleaningEngine : ICleaningEngine
             if (normalizedDataDir is null || !Directory.Exists(normalizedDataDir))
             {
                 fatalError = $"Active Data directory '{request.DataDirectory}' does not exist or is invalid.";
-                return CompleteFatalRun(
+                return await CompleteFatalRunAsync(
                     runId, request, request.DataDirectory, startedAtUtc,
-                    deduplicatedSelection, results, runWarnings, fatalError, tracker);
+                    deduplicatedSelection, results, runWarnings, fatalError, tracker).ConfigureAwait(false);
             }
 
             tracker.ReportPreFlight("Validating Skip List and storage preconditions...");
@@ -187,9 +190,9 @@ internal sealed class CleaningEngine : ICleaningEngine
             catch (SkipListCorruptException ex)
             {
                 fatalError = ex.Message;
-                return CompleteFatalRun(
+                return await CompleteFatalRunAsync(
                     runId, request, normalizedDataDir, startedAtUtc,
-                    deduplicatedSelection, results, runWarnings, fatalError, tracker);
+                    deduplicatedSelection, results, runWarnings, fatalError, tracker).ConfigureAwait(false);
             }
 
             // Storage & disk-space pre-flight validation.
@@ -213,19 +216,19 @@ internal sealed class CleaningEngine : ICleaningEngine
             if (!storagePreFlight.IsValid)
             {
                 fatalError = string.Join(" ", storagePreFlight.HardErrors);
-                return CompleteFatalRun(
+                return await CompleteFatalRunAsync(
                     runId, request, normalizedDataDir, startedAtUtc,
-                    deduplicatedSelection, results, runWarnings, fatalError, tracker);
+                    deduplicatedSelection, results, runWarnings, fatalError, tracker).ConfigureAwait(false);
             }
 
             if (cancellationToken.IsCancellationRequested)
             {
                 wasCancelled = true;
                 AppendNotRunResults(deduplicatedSelection, results, tracker);
-                return BuildAndReportRunCompleted(
+                return await BuildAndReportRunCompletedAsync(
                     runId, request, normalizedDataDir, startedAtUtc,
                     wasCancelled, fatalError: null, backupDirectory: null, alternateOutputPath: null,
-                    results, runWarnings, tracker);
+                    results, runWarnings, tracker).ConfigureAwait(false);
             }
 
             // Resolve Load Order snapshot & topologically sort Cleaning Queue.
@@ -258,10 +261,10 @@ internal sealed class CleaningEngine : ICleaningEngine
             {
                 wasCancelled = true;
                 AppendNotRunResults(deduplicatedSelection, results, tracker);
-                return BuildAndReportRunCompleted(
+                return await BuildAndReportRunCompletedAsync(
                     runId, request, normalizedDataDir, startedAtUtc,
                     wasCancelled, fatalError: null, backupDirectory: null, alternateOutputPath: null,
-                    results, runWarnings, tracker);
+                    results, runWarnings, tracker).ConfigureAwait(false);
             }
 
             // Build full execution order list for RunStartedProgressEvent (runnable + blockers in plan order).
@@ -342,10 +345,10 @@ internal sealed class CleaningEngine : ICleaningEngine
                     tracker.ReportPluginCompleted(notRunResult, emittedPluginIndex++, incrementCompleted: false);
                 }
 
-                return BuildAndReportRunCompleted(
+                return await BuildAndReportRunCompletedAsync(
                     runId, request, normalizedDataDir, startedAtUtc,
                     wasCancelled: false, fatalError: null, backupDirectory: null, alternateOutputPath: null,
-                    results, runWarnings, tracker);
+                    results, runWarnings, tracker).ConfigureAwait(false);
             }
 
             // Prepare run-scoped resources: virtual delegating IFileSystem, spill manager, Master cache, Backup/AltOutput.
@@ -705,7 +708,7 @@ internal sealed class CleaningEngine : ICleaningEngine
                 masterCache.CompleteRun();
             }
 
-            return BuildAndReportRunCompleted(
+            return await BuildAndReportRunCompletedAsync(
                 runId,
                 request,
                 normalizedDataDir,
@@ -716,7 +719,7 @@ internal sealed class CleaningEngine : ICleaningEngine
                 alternateOutputPath,
                 results,
                 runWarnings,
-                tracker);
+                tracker).ConfigureAwait(false);
         }
         finally
         {
@@ -1917,7 +1920,7 @@ internal sealed class CleaningEngine : ICleaningEngine
         };
     }
 
-    private CleaningRunReport CompleteFatalRun(
+    private Task<CleaningRunReport> CompleteFatalRunAsync(
         Guid runId,
         CleaningQueueRequest request,
         string dataDirectory,
@@ -1929,7 +1932,7 @@ internal sealed class CleaningEngine : ICleaningEngine
         CleaningProgressTracker tracker)
     {
         AppendNotRunResults(deduplicatedPlugins, results, tracker);
-        return BuildAndReportRunCompleted(
+        return BuildAndReportRunCompletedAsync(
             runId,
             request,
             dataDirectory,
@@ -1960,7 +1963,7 @@ internal sealed class CleaningEngine : ICleaningEngine
         }
     }
 
-    private CleaningRunReport BuildAndReportRunCompleted(
+    private async Task<CleaningRunReport> BuildAndReportRunCompletedAsync(
         Guid runId,
         CleaningQueueRequest request,
         string dataDirectory,
@@ -1989,8 +1992,45 @@ internal sealed class CleaningEngine : ICleaningEngine
             RunWarnings = runWarnings
         };
 
+        await TryPersistRunReportAsync(report).ConfigureAwait(false);
         tracker.ReportRunCompleted(report);
         return report;
+    }
+
+    private async Task TryPersistRunReportAsync(CleaningRunReport report)
+    {
+        if (_reportHistoryService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var backupRunId = !string.IsNullOrWhiteSpace(report.BackupDirectory)
+                ? report.RunId
+                : (Guid?)null;
+            var outputArchivePath = !string.IsNullOrWhiteSpace(report.AlternateOutputPath)
+                && report.AlternateOutputPath.Trim().EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                ? report.AlternateOutputPath
+                : null;
+
+            await _reportHistoryService.PersistReportAsync(
+                report,
+                new ReportHistoryPersistOptions
+                {
+                    BackupRunId = backupRunId,
+                    OutputArchivePath = outputArchivePath
+                },
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to persist Cleaning Report for run {RunId} ({TargetGame}). Continuing fail-open without affecting cleaning result.",
+                report.RunId,
+                report.TargetGame);
+        }
     }
 
     private void EnsureWarmup(IGameCleaningAdapter adapter)

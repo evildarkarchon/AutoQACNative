@@ -2,6 +2,7 @@ using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Adapters;
 using AutoQACNative.Core.Adapters.MasterCache;
 using AutoQACNative.Core.Adapters.SemanticComparison;
+using AutoQACNative.Core.Diagnostics;
 using AutoQACNative.Core.Discovery;
 using AutoQACNative.Core.Domain;
 using AutoQACNative.Core.Engine;
@@ -10,6 +11,7 @@ using AutoQACNative.Core.Logging;
 using AutoQACNative.Core.Loot;
 using AutoQACNative.Core.Patching;
 using AutoQACNative.Core.Registry;
+using AutoQACNative.Core.Reporting;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
 using AutoQACNative.Core.SkipList;
@@ -65,6 +67,15 @@ public static class CoreServiceCollectionExtensions
         services.TryAddSingleton<ICandidateItmUnknownSubrecordValidator, CandidateItmUnknownSubrecordValidator>();
         services.TryAddSingleton<ISemanticItmComparatorFactory, CompiledSemanticItmComparatorFactory>();
         services.TryAddSingleton<IMasterRunCacheFactory, MasterRunCacheFactory>();
+
+        services.TryAddSingleton<IPlainTextReportFormatter, PlainTextReportFormatter>();
+        services.TryAddSingleton<ICsvReportFormatter, CsvReportFormatter>();
+        services.TryAddSingleton<ILootYamlReportFormatter, LootYamlReportFormatter>();
+        services.TryAddSingleton<IJsonReportFormatter, JsonReportFormatter>();
+        services.TryAddSingleton<IReportHistoryService, ReportHistoryService>();
+        services.TryAddSingleton<IPrivacyRedactor, PrivacyRedactor>();
+        services.TryAddSingleton<IDiagnosticLatestReportProvider, ReportHistoryDiagnosticLatestReportProvider>();
+        services.TryAddSingleton<IDiagnosticBundleService, DiagnosticBundleService>();
 
         services.TryAddSingleton<IGameRegistry, GameRegistry>();
         services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();
