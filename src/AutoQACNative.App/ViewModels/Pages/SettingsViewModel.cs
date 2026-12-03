@@ -1,3 +1,4 @@
+using AutoQACNative.App.Services;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Settings;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -9,12 +10,14 @@ namespace AutoQACNative.App.ViewModels.Pages;
 /// View host ViewModel for Settings (Appearance, Paths &amp; Output, Backups, Execution &amp; LOOT,
 /// Diagnostics &amp; Logging, and About &amp; Licenses; ready for Slice 16).
 /// </summary>
-public sealed partial class SettingsViewModel : PageViewModelBase
+public sealed partial class SettingsViewModel : PageViewModelBase, IDisposable
 {
     private readonly ISettingsService _settingsService;
+    private readonly IThemeService? _themeService;
     private bool _suppressPersistence;
+    private bool _disposed;
 
-    public SettingsViewModel(ISettingsService settingsService)
+    public SettingsViewModel(ISettingsService settingsService, IThemeService? themeService = null)
         : base(
             NavigationSection.Settings,
             title: "Settings",
@@ -23,8 +26,15 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             emptyStateActionLabel: "Reset Window Layout")
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+        _themeService = themeService;
         HasContent = true;
         LoadFromSettings(_settingsService.Current);
+
+        if (_themeService is not null)
+        {
+            UpdatePlatformBackdropCapabilities(_themeService.IsHighContrastActive, _themeService.IsMicaSupportedOnPlatform);
+            _themeService.ThemeChanged += OnThemeServiceChanged;
+        }
     }
 
     public IReadOnlyList<AppThemeMode> AvailableThemeModes { get; } =
@@ -167,7 +177,27 @@ public sealed partial class SettingsViewModel : PageViewModelBase
     private async Task PersistUiUpdateAsync(Func<UiPreferences, UiPreferences> updater)
     {
         var updated = await _settingsService.UpdateAsync(s => s with { Ui = updater(s.Ui) });
+        _themeService?.ApplyPreferences(updated.Ui);
         AppearancePreferencesChanged?.Invoke(this, updated.Ui);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_themeService is not null)
+        {
+            _themeService.ThemeChanged -= OnThemeServiceChanged;
+        }
+    }
+
+    private void OnThemeServiceChanged(object? sender, ThemeStateSnapshot state)
+    {
+        UpdatePlatformBackdropCapabilities(state.IsHighContrastActive, state.IsMicaSupportedOnPlatform);
     }
 
     protected override void OnEmptyStateAction()

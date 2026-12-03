@@ -1,10 +1,15 @@
+using AutoQACNative.App.Accessibility;
+using AutoQACNative.App.Services;
 using AutoQACNative.App.ViewModels.Pages;
+using AutoQACNative.App.Windowing;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Domain;
+using AutoQACNative.Core.Logging;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AutoQACNative.App.ViewModels;
 
@@ -23,8 +28,9 @@ public sealed class AutoSwitchReportEventArgs(bool shouldMoveFocus) : EventArgs
 /// <summary>
 /// Root Split Workbench ViewModel for the Avalonia 12 desktop shell.
 /// Coordinates the 5 NavigationView pages, persistent Environment &amp; Action Ribbon,
-/// Safety Banners, Quiet Left-Rail Footer, responsive collapse thresholds, 32-DIP title bar text,
-/// active-run edit locking, and non-cancellable atomic commit window tracking for the close guard.
+/// Safety Banners, Quiet Left-Rail Footer, Live Log Drawer, responsive collapse thresholds,
+/// 32-DIP title bar text, active-run edit locking, UIA announcements, and close-guard /
+/// atomic commit window delegation via <see cref="IActiveRunCloseGuard"/>.
 /// Consumes only Mutagen-free Core contracts.
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
@@ -34,10 +40,54 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private readonly ISettingsService _settingsService;
     private readonly ISkipListService _skipListService;
+    private readonly IActiveRunCloseGuard _closeGuard;
+    private readonly IUiaAnnouncementService _uiaAnnouncements;
+    private readonly IReducedMotionService? _reducedMotionService;
     private readonly PageViewModelBase[] _allPages;
-    private readonly Lock _atomicCommitLock = new();
-    private TaskCompletionSource? _atomicCommitCompletedTcs;
+
+    private IDisposable? _activeRunGuardHandle;
+    private IDisposable? _atomicCommitGuardHandle;
+    private string _lastAssertiveBannerText = string.Empty;
     private bool _disposed;
+
+    [ActivatorUtilitiesConstructor]
+    public MainWindowViewModel(
+        IGameRegistry gameRegistry,
+        ISettingsService settingsService,
+        LaunchOptions launchOptions,
+        IGameDiscoveryService gameDiscoveryService,
+        ISkipListService skipListService,
+        ILootMetadataService lootMetadataService,
+        IAlternateOutputService alternateOutputService,
+        IDiskSpaceProbe diskSpaceProbe,
+        IPlatformShellService platformShellService,
+        IThemeService themeService,
+        IActiveRunCloseGuard activeRunCloseGuard,
+        IUiaAnnouncementService uiaAnnouncementService,
+        IReducedMotionService reducedMotionService,
+        ILogRingBuffer logRingBuffer,
+        ILogSinkHealthMonitor logSinkHealthMonitor,
+        IAppPaths appPaths)
+        : this(
+            gameRegistry,
+            settingsService,
+            launchOptions,
+            gameDiscoveryService,
+            skipListService,
+            lootMetadataService,
+            alternateOutputService,
+            diskSpaceProbe,
+            platformShellService,
+            themeService,
+            activeRunCloseGuard,
+            uiaAnnouncementService,
+            reducedMotionService,
+            logRingBuffer,
+            logSinkHealthMonitor,
+            appPaths,
+            timeProvider: null)
+    {
+    }
 
     public MainWindowViewModel(
         IGameRegistry gameRegistry,
@@ -59,6 +109,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             alternateOutputService,
             diskSpaceProbe,
             platformShellService,
+            themeService: null,
+            activeRunCloseGuard: new ActiveRunCloseGuard(),
+            uiaAnnouncementService: new UiaAnnouncementService(),
+            reducedMotionService: null,
+            logRingBuffer: null,
+            logSinkHealthMonitor: null,
+            appPaths: null,
             timeProvider: null)
     {
     }
@@ -73,6 +130,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IAlternateOutputService alternateOutputService,
         IDiskSpaceProbe diskSpaceProbe,
         IPlatformShellService platformShellService,
+        IThemeService? themeService,
+        IActiveRunCloseGuard activeRunCloseGuard,
+        IUiaAnnouncementService uiaAnnouncementService,
+        IReducedMotionService? reducedMotionService,
+        ILogRingBuffer? logRingBuffer,
+        ILogSinkHealthMonitor? logSinkHealthMonitor,
+        IAppPaths? appPaths,
         TimeProvider? timeProvider)
     {
         ArgumentNullException.ThrowIfNull(gameRegistry);
@@ -84,12 +148,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(alternateOutputService);
         ArgumentNullException.ThrowIfNull(diskSpaceProbe);
         ArgumentNullException.ThrowIfNull(platformShellService);
+        _closeGuard = activeRunCloseGuard ?? throw new ArgumentNullException(nameof(activeRunCloseGuard));
+        _uiaAnnouncements = uiaAnnouncementService ?? throw new ArgumentNullException(nameof(uiaAnnouncementService));
+        _reducedMotionService = reducedMotionService;
 
         CleanPage = new CleanViewModel();
         ReportPage = new ReportViewModel();
         BackupsPage = new BackupsViewModel();
         SkipListPage = new SkipListViewModel();
-        SettingsPage = new SettingsViewModel(_settingsService);
+        SettingsPage = new SettingsViewModel(_settingsService, themeService);
 
         _allPages = [CleanPage, ReportPage, BackupsPage, SkipListPage, SettingsPage];
 
@@ -112,11 +179,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             platformShellService,
             timeProvider);
 
+        if (logRingBuffer is not null && logSinkHealthMonitor is not null && appPaths is not null)
+        {
+            LiveLogDrawer = new LiveLogDrawerViewModel(
+                logRingBuffer,
+                logSinkHealthMonitor,
+                appPaths,
+                platformShellService);
+            LiveLogDrawer.PropertyChanged += OnLiveLogDrawerPropertyChanged;
+        }
+
         // Apply initial UI preferences (log drawer always starts collapsed per #16/#17).
         var uiPrefs = _settingsService.Current.Ui.Normalize();
         CleanPage.ApplyUiPreferences(uiPrefs);
         LogDrawerHeight = uiPrefs.LogDrawerHeight;
         IsLogDrawerExpanded = false;
+        IsReducedMotionEnabled = _reducedMotionService?.IsReducedMotionEnabled ?? false;
 
         // Wire inter-ViewModel synchronization.
         EnvironmentRibbon.GameSelectionChanged += OnRibbonGameSelectionChanged;
@@ -126,6 +204,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SafetyBanners.BannersChanged += OnSafetyBannersChanged;
         SafetyBanners.SkipListRecovered += OnSkipListRecovered;
         _settingsService.SettingsChanged += OnSettingsChanged;
+
+        if (_reducedMotionService is not null)
+        {
+            _reducedMotionService.ReducedMotionChanged += OnReducedMotionChanged;
+        }
 
         foreach (var page in _allPages)
         {
@@ -155,6 +238,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public SafetyBannerViewModel SafetyBanners { get; }
 
     public QuietFooterViewModel QuietFooter { get; }
+
+    public LiveLogDrawerViewModel? LiveLogDrawer { get; }
+
+    public IUiaAnnouncementService UiaAnnouncements => _uiaAnnouncements;
+
+    public IActiveRunCloseGuard ActiveRunCloseGuard => _closeGuard;
 
     public CleanViewModel CleanPage { get; }
 
@@ -188,6 +277,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private double _logDrawerHeight = UiPreferences.DefaultLogDrawerHeight;
 
     [ObservableProperty]
+    private bool _isReducedMotionEnabled;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditConfiguration))]
     [NotifyPropertyChangedFor(nameof(CanCloseImmediately))]
     [NotifyPropertyChangedFor(nameof(IsCloseConfirmationRequired))]
@@ -199,6 +291,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ActiveRunTitleSuffix))]
     [NotifyPropertyChangedFor(nameof(TitleBarDisplayText))]
+    [NotifyPropertyChangedFor(nameof(CloseGuardPromptMessage))]
     private CleaningMode? _activeRunMode;
 
     [ObservableProperty]
@@ -227,9 +320,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public bool CanEditConfiguration => !IsRunActive;
 
-    public bool CanCloseImmediately => !IsRunActive;
+    public bool CanCloseImmediately => !_closeGuard.ShouldInterceptClose();
 
-    public bool IsCloseConfirmationRequired => IsRunActive;
+    public bool IsCloseConfirmationRequired => _closeGuard.ShouldInterceptClose();
 
     public string ActiveGameTitleSuffix => SelectedGame?.DisplayName ?? string.Empty;
 
@@ -261,8 +354,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    public string CloseGuardPromptMessage =>
-        $"A cleaning run is in progress ({RunCurrentPluginIndex}/{RunTotalPlugins}). Cancel safely and exit?";
+    public string CloseGuardPromptMessage => ActiveRunMode == CleaningMode.DryRun
+        ? $"A Dry Run is in progress ({RunCurrentPluginIndex}/{RunTotalPlugins}). Cancel safely and exit?"
+        : $"A cleaning run is in progress ({RunCurrentPluginIndex}/{RunTotalPlugins}). Cancel safely and exit?";
 
     public event EventHandler? RunCancellationRequested;
 
@@ -288,9 +382,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CleanPage.ApplyResponsiveInspectorCollapse(IsInspectorCollapsedByWidth);
     }
 
-    public void BeginRun(CleaningMode mode, int totalPlugins)
+    public void BeginRun(CleaningMode mode, int totalPlugins, Task? runCompletionTask = null)
     {
         var safeTotal = Math.Max(0, totalPlugins);
+
+        _atomicCommitGuardHandle?.Dispose();
+        _atomicCommitGuardHandle = null;
+        _activeRunGuardHandle?.Dispose();
+        _activeRunGuardHandle = _closeGuard.BeginRun(
+            safeTotal,
+            isDryRun: mode == CleaningMode.DryRun,
+            requestCancel: RequestCancelRun,
+            runCompletionTask: runCompletionTask);
 
         IsRunActive = true;
         ActiveRunMode = mode;
@@ -299,9 +402,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ActiveRunPhase = CleaningPhase.PreFlight;
         ActiveRunPluginName = null;
         IsCancelRequested = false;
-        SetAtomicCommitWindow(false);
+        IsInAtomicCommitWindow = false;
 
+        _closeGuard.UpdateRunProgress(RunCurrentPluginIndex, RunTotalPlugins, ActiveRunPluginName);
         PropagateRunStateToChildren();
+
+        var modeLabel = mode == CleaningMode.DryRun ? "Dry Run" : "Quick Auto Clean";
+        var gameLabel = SelectedGame?.DisplayName ?? "Target Game";
+        _uiaAnnouncements.AnnouncePolite(
+            $"Started {modeLabel} for {gameLabel} ({safeTotal} Plugins).",
+            category: "run-lifecycle",
+            bypassThrottle: true);
     }
 
     public void ApplyProgressEvent(CleaningProgressEvent progressEvent)
@@ -341,6 +452,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 break;
         }
 
+        _closeGuard.UpdateRunProgress(RunCurrentPluginIndex, RunTotalPlugins, ActiveRunPluginName);
+
         var inCommitWindow = progressEvent.IsNonCancellable || progressEvent.Phase == CleaningPhase.Committing;
         SetAtomicCommitWindow(inCommitWindow);
         PropagateRunStateToChildren();
@@ -348,23 +461,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void SetAtomicCommitWindow(bool inCommitWindow)
     {
-        TaskCompletionSource? tcsToRelease = null;
-
-        lock (_atomicCommitLock)
+        if (inCommitWindow)
         {
-            if (inCommitWindow)
-            {
-                _atomicCommitCompletedTcs ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            }
-            else if (_atomicCommitCompletedTcs is not null)
-            {
-                tcsToRelease = _atomicCommitCompletedTcs;
-                _atomicCommitCompletedTcs = null;
-            }
+            _atomicCommitGuardHandle ??= _closeGuard.EnterNonCancellableCommitWindow(ActiveRunPluginName);
+        }
+        else if (_atomicCommitGuardHandle is not null)
+        {
+            _atomicCommitGuardHandle.Dispose();
+            _atomicCommitGuardHandle = null;
         }
 
-        IsInAtomicCommitWindow = inCommitWindow;
-        tcsToRelease?.TrySetResult();
+        IsInAtomicCommitWindow = _closeGuard.IsInNonCancellableCommit;
 
         if (IsRunActive)
         {
@@ -377,20 +484,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// active-run close guard proceeds with cooperative cancellation and shutdown.
     /// </summary>
     public Task WaitForAtomicCommitWindowAsync(CancellationToken cancellationToken = default)
-    {
-        TaskCompletionSource? currentTcs;
-        lock (_atomicCommitLock)
-        {
-            currentTcs = _atomicCommitCompletedTcs;
-        }
-
-        if (currentTcs is null)
-        {
-            return Task.CompletedTask;
-        }
-
-        return currentTcs.Task.WaitAsync(cancellationToken);
-    }
+        => _closeGuard.WaitForNonCancellableCommitToFinishAsync(cancellationToken);
 
     public void RequestCancelRun()
     {
@@ -402,11 +496,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IsCancelRequested = true;
         PropagateRunStateToChildren();
         RunCancellationRequested?.Invoke(this, EventArgs.Empty);
+
+        _uiaAnnouncements.AnnouncePolite(
+            "Cancellation requested. Waiting for the next safe checkpoint.",
+            category: "run-lifecycle",
+            bypassThrottle: true);
     }
 
     public void CompleteRun(bool autoSwitchToReport = true, bool isModalOpen = false)
     {
+        var completedMode = ActiveRunMode;
+
         SetAtomicCommitWindow(false);
+        _activeRunGuardHandle?.Dispose();
+        _activeRunGuardHandle = null;
 
         IsRunActive = false;
         ActiveRunMode = null;
@@ -422,6 +525,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             SelectedSection = NavigationSection.Report;
             AutoSwitchedToReport?.Invoke(this, new AutoSwitchReportEventArgs(shouldMoveFocus: !isModalOpen));
+
+            var modeLabel = completedMode == CleaningMode.DryRun ? "Dry Run" : "Quick Auto Clean";
+            var gameLabel = SelectedGame?.DisplayName ?? "Target Game";
+            _uiaAnnouncements.AnnouncePolite(
+                $"{modeLabel} finished for {gameLabel}. Showing Cleaning Report.",
+                category: "run-complete",
+                bypassThrottle: true);
         }
     }
 
@@ -454,6 +564,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IsLogDrawerExpanded = !IsLogDrawerExpanded;
     }
 
+    partial void OnIsLogDrawerExpandedChanged(bool value)
+    {
+        if (LiveLogDrawer is not null && LiveLogDrawer.IsExpanded != value)
+        {
+            LiveLogDrawer.IsExpanded = value;
+        }
+    }
+
     partial void OnSelectedSectionChanged(NavigationSection value)
     {
         CurrentPageViewModel = value switch
@@ -484,12 +602,40 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SafetyBanners.SkipListRecovered -= OnSkipListRecovered;
         _settingsService.SettingsChanged -= OnSettingsChanged;
 
+        if (_reducedMotionService is not null)
+        {
+            _reducedMotionService.ReducedMotionChanged -= OnReducedMotionChanged;
+        }
+
+        if (LiveLogDrawer is not null)
+        {
+            LiveLogDrawer.PropertyChanged -= OnLiveLogDrawerPropertyChanged;
+            LiveLogDrawer.Dispose();
+        }
+
+        SettingsPage.Dispose();
+
         foreach (var page in _allPages)
         {
             page.NavigationRequested -= OnPageNavigationRequested;
         }
 
         SetAtomicCommitWindow(false);
+        _activeRunGuardHandle?.Dispose();
+        _activeRunGuardHandle = null;
+    }
+
+    private void OnLiveLogDrawerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LiveLogDrawerViewModel.IsExpanded) && LiveLogDrawer is not null)
+        {
+            IsLogDrawerExpanded = LiveLogDrawer.IsExpanded;
+        }
+    }
+
+    private void OnReducedMotionChanged(object? sender, bool isReducedMotionEnabled)
+    {
+        IsReducedMotionEnabled = isReducedMotionEnabled;
     }
 
     private void OnRibbonGameSelectionChanged(object? sender, ITargetGameDescriptor? descriptor)
@@ -523,6 +669,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         EnvironmentRibbon.UpdateExecutionBlock(
             SafetyBanners.IsExecutionBlocked,
             SafetyBanners.ExecutionBlockedReason);
+
+        var assertiveText = SafetyBanners.AssertiveAnnouncementText;
+        if (!string.IsNullOrWhiteSpace(assertiveText)
+            && !string.Equals(assertiveText, _lastAssertiveBannerText, StringComparison.Ordinal))
+        {
+            _lastAssertiveBannerText = assertiveText;
+            _uiaAnnouncements.AnnounceAssertive(assertiveText, category: "safety-banner");
+        }
+        else if (string.IsNullOrWhiteSpace(assertiveText))
+        {
+            _lastAssertiveBannerText = string.Empty;
+        }
     }
 
     private void OnSkipListRecovered(object? sender, EventArgs e)

@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:AutoQACNative.App.Controls"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
+             x:Class="AutoQACNative.App.Views.Pages.ReportView"
+             x:DataType="pages:ReportViewModel">
+  <Grid RowDefinitions="Auto,*" RowSpacing="10" Margin="14,12">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+      <Border x:Name="ReportSummaryFocusHost"
+              Grid.Column="0"
+              Focusable="True"
+              VerticalAlignment="Center"
+              AutomationProperties.Name="Cleaning Report Summary">
+        <TextBlock Text="Cleaning Report"
+                   Classes="heading-1"
+                   AutomationProperties.HeadingLevel="1" />
+      </Border>
+
+      <TextBox x:Name="RecordsSearchBox"
+               Grid.Column="1"
+               Classes="hit-target"
+               PlaceholderText="Search affected records (FormID, EditorID, Signature)..."
+               Text="{Binding SearchQuery, Mode=TwoWay}"
+               ToolTip.Tip="Search Cleaning Report records (Ctrl+F)"
+               AutomationProperties.LandmarkType="Search"
+               AutomationProperties.AccessibilityView="Control"
+               AutomationProperties.Name="Search Cleaning Report records"
+               AutomationProperties.AcceleratorKey="Ctrl+F" />
+
+      <Button Grid.Column="2"
+              Classes="hit-target"
+              Command="{Binding RefreshCommand}"
+              ToolTip.Tip="Refresh Cleaning Report (F5)"
+              AutomationProperties.Name="Refresh Cleaning Report"
+              AutomationProperties.AcceleratorKey="F5">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <fi:SymbolIcon Symbol="ArrowSync"
+                         IconVariant="Regular"
+                         FontSize="14"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock Text="Refresh" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+    </Grid>
+
+    <Border Grid.Row="1"
+            Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="16">
+      <controls:EmptyStateView IconSymbol="CheckmarkCircle"
+                               Title="{Binding EmptyStateTitle}"
+                               Description="{Binding EmptyStateDescription}"
+                               ActionText="{Binding EmptyStateActionLabel}"
+                               ActionCommand="{Binding EmptyStateActionCommand}" />
+    </Border>
+  </Grid>
+</UserControl>

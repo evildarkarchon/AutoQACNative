@@ -1,0 +1,249 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:abstractions="using:AutoQACNative.Core.Abstractions"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:vm="using:AutoQACNative.App.ViewModels"
+             x:Class="AutoQACNative.App.Views.Shell.EnvironmentRibbonView"
+             x:DataType="vm:EnvironmentRibbonViewModel">
+  <UserControl.Styles>
+    <Style Selector="ToggleButton.backup-warning">
+      <Setter Property="Background" Value="{DynamicResource StatusErrorBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusErrorForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusErrorBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+          BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+          BorderThickness="0,0,0,1"
+          Padding="12,8">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <!-- Left: Target Game selector, Store/Install dropdown, Passive Environment Badge -->
+      <WrapPanel Grid.Column="0"
+                 Orientation="Horizontal"
+                 VerticalAlignment="Center"
+                 ItemSpacing="8"
+                 LineSpacing="6">
+        <ComboBox x:Name="TargetGameSelector"
+                  Classes="hit-target"
+                  MinWidth="156"
+                  ItemsSource="{Binding SupportedGames}"
+                  SelectedItem="{Binding SelectedGame, Mode=TwoWay}"
+                  IsEnabled="{Binding CanEditConfiguration}"
+                  ToolTip.Tip="Select active Target Game"
+                  AutomationProperties.Name="Target Game">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="abstractions:ITargetGameDescriptor">
+              <TextBlock Text="{Binding DisplayName}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <ComboBox x:Name="InstallSourceSelector"
+                  Classes="hit-target"
+                  MinWidth="172"
+                  ItemsSource="{Binding AvailableInstallOptions}"
+                  SelectedItem="{Binding SelectedInstallOption, Mode=TwoWay}"
+                  IsEnabled="{Binding CanEditConfiguration}"
+                  ToolTip.Tip="Select detected store edition or Manual Data/ Override"
+                  AutomationProperties.Name="Target Game Installation">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:InstallSourceOption">
+              <TextBlock Text="{Binding DisplayLabel}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <Border x:Name="EnvironmentBadge"
+                Background="{DynamicResource StatusNeutralBackgroundBrush}"
+                BorderBrush="{DynamicResource StatusNeutralBorderBrush}"
+                BorderThickness="{DynamicResource BadgeBorderThickness}"
+                CornerRadius="{DynamicResource BadgeCornerRadius}"
+                Padding="10,4"
+                MinHeight="32"
+                VerticalAlignment="Center"
+                ToolTip.Tip="{Binding EnvironmentHelpTooltip}"
+                AutomationProperties.Name="{Binding EnvironmentBadgeLabel}"
+                AutomationProperties.HelpText="{Binding EnvironmentHelpTooltip}">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Info"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           Foreground="{DynamicResource StatusNeutralForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="{Binding EnvironmentBadgeLabel}"
+                       Foreground="{DynamicResource StatusNeutralForegroundBrush}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </WrapPanel>
+
+      <!-- Right: Output/Backup Status Pill + Quick Popover, Dry Run (N), Clean (N) / Cancel Run -->
+      <StackPanel Grid.Column="1"
+                  Orientation="Horizontal"
+                  Spacing="8"
+                  VerticalAlignment="Center">
+        <Panel>
+          <ToggleButton x:Name="OutputStatusPillButton"
+                        Classes="pill-button"
+                        Classes.backup-warning="{Binding IsBackupDisabledWarning}"
+                        IsChecked="{Binding IsOutputPopoverOpen, Mode=TwoWay}"
+                        ToolTip.Tip="{Binding OutputStatusPillTooltip}"
+                        AutomationProperties.Name="{Binding OutputStatusPillLabel}"
+                        AutomationProperties.HelpText="{Binding OutputStatusPillTooltip}">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="ShieldTask"
+                             IconVariant="Regular"
+                             FontSize="14"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock Text="{Binding OutputStatusPillLabel}"
+                         FontSize="12"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+
+          <Popup x:Name="OutputQuickPopover"
+                 PlacementTarget="{Binding #OutputStatusPillButton}"
+                 Placement="BottomEdgeAlignedRight"
+                 IsLightDismissEnabled="True"
+                 IsOpen="{Binding IsOutputPopoverOpen, Mode=TwoWay}">
+            <Border Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+                    BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14"
+                    Width="360">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Output &amp; Backup Mode"
+                           Classes="heading-3"
+                           AutomationProperties.HeadingLevel="3" />
+
+                <RadioButton GroupName="OutputMode"
+                             Content="In-Place (Modify Data/)"
+                             Classes="hit-target"
+                             IsChecked="{Binding IsInPlaceOutputEnabled, Mode=OneWay}"
+                             Command="{Binding SelectInPlaceOutputCommand}"
+                             IsEnabled="{Binding CanEditConfiguration}" />
+
+                <StackPanel Margin="24,0,0,0"
+                            Spacing="8"
+                            IsVisible="{Binding IsInPlaceOutputEnabled}">
+                  <CheckBox Content="Create copy-first Backup before modifying"
+                            Classes="hit-target"
+                            IsChecked="{Binding BackupEnabled, Mode=TwoWay}"
+                            IsEnabled="{Binding CanEditConfiguration}" />
+                  <TextBlock Classes="caption"
+                             Text="{Binding OutputStatusPillTooltip}"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+
+                <RadioButton GroupName="OutputMode"
+                             Content="Alternate Output Directory (Data/ read-only)"
+                             Classes="hit-target"
+                             IsChecked="{Binding IsAlternateOutputEnabled, Mode=OneWay}"
+                             Command="{Binding SelectAlternateOutputCommand}"
+                             IsEnabled="{Binding CanEditConfiguration}" />
+
+                <StackPanel Margin="24,0,0,0"
+                            Spacing="8"
+                            IsVisible="{Binding IsAlternateOutputEnabled}">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBox x:Name="AlternateOutputDirTextBox"
+                             Grid.Column="0"
+                             Classes="hit-target mono"
+                             PlaceholderText="Path outside Data/..."
+                             Text="{Binding AlternateOutputDirectory, Mode=OneWay}"
+                             IsEnabled="{Binding CanEditConfiguration}"
+                             AutomationProperties.Name="Alternate Output Directory path" />
+                    <Button x:Name="ApplyAlternateOutputDirButton"
+                            Grid.Column="1"
+                            Content="Apply"
+                            Classes="hit-target"
+                            IsEnabled="{Binding CanEditConfiguration}"
+                            Click="OnApplyAlternateOutputDirClick"
+                            ToolTip.Tip="Validate and save Alternate Output Directory path" />
+                  </Grid>
+
+                  <CheckBox Content="Package cleaned Plugins as mod-manager .zip"
+                            Classes="hit-target"
+                            IsChecked="{Binding AlternateOutputZip, Mode=TwoWay}"
+                            IsEnabled="{Binding CanEditConfiguration}" />
+
+                  <TextBlock Text="{Binding AlternateOutputValidationError}"
+                             Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                             IsVisible="{Binding !IsAlternateOutputValid}"
+                             TextWrapping="Wrap"
+                             FontSize="12" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Spacing="8">
+                  <Button Content="Close"
+                          Classes="hit-target"
+                          Command="{Binding CloseOutputPopoverCommand}"
+                          ToolTip.Tip="Close Output &amp; Backup popover (Esc)" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </Popup>
+        </Panel>
+
+        <Button x:Name="DryRunButton"
+                Classes="hit-target"
+                IsVisible="{Binding ShowRunActionButtons}"
+                Command="{Binding DryRunCommand}"
+                ToolTip.Tip="{Binding DryRunTooltip}"
+                AutomationProperties.Name="{Binding DryRunButtonLabel}"
+                AutomationProperties.AcceleratorKey="Ctrl+Shift+D">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Beaker"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="{Binding DryRunButtonLabel}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Button x:Name="CleanButton"
+                Classes="accent hit-target"
+                IsVisible="{Binding ShowRunActionButtons}"
+                Command="{Binding CleanCommand}"
+                ToolTip.Tip="{Binding CleanTooltip}"
+                AutomationProperties.Name="{Binding CleanButtonLabel}">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="CheckmarkCircle"
+                           IconVariant="Filled"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="{Binding CleanButtonLabel}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Button x:Name="CancelRunButton"
+                Classes="hit-target"
+                IsVisible="{Binding ShowCancelButton}"
+                Command="{Binding CancelRunCommand}"
+                ToolTip.Tip="Cancel the active run cooperatively at the next safe checkpoint"
+                AutomationProperties.Name="{Binding CancelRunButtonLabel}">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="DismissCircle"
+                           IconVariant="Filled"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="{Binding CancelRunButtonLabel}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

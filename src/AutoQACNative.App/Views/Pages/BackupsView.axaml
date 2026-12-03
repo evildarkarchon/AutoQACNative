@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:AutoQACNative.App.Controls"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
+             x:Class="AutoQACNative.App.Views.Pages.BackupsView"
+             x:DataType="pages:BackupsViewModel">
+  <Grid RowDefinitions="Auto,*" RowSpacing="10" Margin="14,12">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock Grid.Column="0"
+                 Text="Backups"
+                 Classes="heading-1"
+                 VerticalAlignment="Center"
+                 AutomationProperties.HeadingLevel="1" />
+
+      <Button x:Name="BackupsRefreshButton"
+              Grid.Column="1"
+              Classes="hit-target"
+              Command="{Binding RefreshCommand}"
+              ToolTip.Tip="Refresh Backups (F5)"
+              AutomationProperties.Name="Refresh Backups"
+              AutomationProperties.AcceleratorKey="F5">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <fi:SymbolIcon Symbol="ArrowSync"
+                         IconVariant="Regular"
+                         FontSize="14"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock Text="Refresh" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+    </Grid>
+
+    <Border Grid.Row="1"
+            Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="16">
+      <controls:EmptyStateView IconSymbol="ShieldTask"
+                               Title="{Binding EmptyStateTitle}"
+                               Description="{Binding EmptyStateDescription}"
+                               ActionText="{Binding EmptyStateActionLabel}"
+                               ActionCommand="{Binding EmptyStateActionCommand}" />
+    </Border>
+  </Grid>
+</UserControl>

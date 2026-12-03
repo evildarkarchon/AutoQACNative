@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:vm="using:AutoQACNative.App.ViewModels"
+             x:Class="AutoQACNative.App.Views.Shell.QuietFooterView"
+             x:DataType="vm:QuietFooterViewModel">
+  <Border BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+          BorderThickness="0,1,0,0"
+          Padding="10,8"
+          AutomationProperties.Name="{Binding LootFooterAutomationName}">
+    <StackPanel Spacing="8">
+      <!-- Quiet dismissible application update pill slot (never a top safety banner) -->
+      <Border x:Name="AppUpdatePillBorder"
+              IsVisible="{Binding IsAppUpdatePillVisible}"
+              Background="{DynamicResource StatusDryRunBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
+              BorderThickness="{DynamicResource BadgeBorderThickness}"
+              CornerRadius="{DynamicResource BadgeCornerRadius}"
+              Padding="6,4">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+          <Button Grid.Column="0"
+                  Classes="hit-target"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Left"
+                  Padding="4,2"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Command="{Binding OpenAppUpdateReleaseCommand}"
+                  ToolTip.Tip="{Binding AppUpdateTooltip}"
+                  AutomationProperties.Name="{Binding AppUpdatePillLabel}">
+            <TextBlock Text="{Binding AppUpdatePillLabel}"
+                       Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis" />
+          </Button>
+          <Button Grid.Column="1"
+                  Classes="icon-button"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Command="{Binding DismissAppUpdateCommand}"
+                  ToolTip.Tip="Dismiss this update version"
+                  AutomationProperties.Name="Dismiss application update notification">
+            <fi:SymbolIcon Symbol="Dismiss"
+                           IconVariant="Regular"
+                           FontSize="12"
+                           Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                           AutomationProperties.AccessibilityView="Raw" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <!-- Quiet LOOT metadata freshness & manual Check Update widget -->
+      <StackPanel Spacing="3">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding LootRepositoryDisplay}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+          <Button x:Name="CheckLootUpdateButton"
+                  Grid.Column="1"
+                  Classes="icon-button"
+                  Command="{Binding CheckLootUpdateCommand}"
+                  ToolTip.Tip="Check for LOOT masterlist updates"
+                  AutomationProperties.Name="Check LOOT Masterlist Update">
+            <fi:SymbolIcon Symbol="ArrowSync"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           AutomationProperties.AccessibilityView="Raw" />
+          </Button>
+        </Grid>
+
+        <TextBlock Text="{Binding LootSourceSummary}"
+                   Classes="caption"
+                   TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{Binding LootFreshnessSummary}"
+                   Classes="caption"
+                   TextTrimming="CharacterEllipsis" />
+
+        <!-- Subdued outline-only advisory LOOT error/warning tooltip indicator -->
+        <Border x:Name="SubduedLootIssueBadge"
+                IsVisible="{Binding HasSubduedIssue}"
+                Background="{DynamicResource AdvisoryLootBackgroundBrush}"
+                BorderBrush="{DynamicResource AdvisoryLootBorderBrush}"
+                BorderThickness="{DynamicResource BadgeBorderThickness}"
+                CornerRadius="{DynamicResource BadgeCornerRadius}"
+                Padding="6,3"
+                Margin="0,2,0,0"
+                ToolTip.Tip="{Binding SubduedIssueTooltip}"
+                AutomationProperties.Name="{Binding SubduedIssueLabel}"
+                AutomationProperties.HelpText="{Binding SubduedIssueTooltip}">
+          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Info"
+                           IconVariant="Regular"
+                           FontSize="12"
+                           Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="{Binding SubduedIssueLabel}"
+                       Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                       FontSize="11"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

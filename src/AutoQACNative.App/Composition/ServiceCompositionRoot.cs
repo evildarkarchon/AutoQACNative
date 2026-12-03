@@ -1,6 +1,9 @@
+using AutoQACNative.App.Accessibility;
+using AutoQACNative.App.Input;
 using AutoQACNative.App.Logging;
 using AutoQACNative.App.Services;
 using AutoQACNative.App.ViewModels;
+using AutoQACNative.App.Windowing;
 using AutoQACNative.Core;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Runtime;
@@ -53,7 +56,18 @@ public static class ServiceCompositionRoot
         services.AddSingleton<ILoggerProvider>(
             static sp => sp.GetRequiredService<DiagnosticLoggingHost>().CreateLoggerProvider());
 
+        // Platform, theming, accessibility, input, and windowing services.
         services.TryAddSingleton<IPlatformShellService, PlatformShellService>();
+        services.TryAddSingleton<IThemePlatformProbe>(_ => new PlatformThemeProbe());
+        services.TryAddSingleton<IThemeService, ThemeService>();
+        services.TryAddSingleton<IReducedMotionPlatformProbe>(_ => new WindowsReducedMotionPlatformProbe());
+        services.TryAddSingleton<IReducedMotionService, WindowsReducedMotionService>();
+        services.TryAddSingleton<IUiaAnnouncementService>(_ => new UiaAnnouncementService());
+        services.TryAddSingleton<IKeyboardShortcutRouter, KeyboardShortcutRouter>();
+        services.TryAddTransient<ILandmarkFocusCycler, WorkbenchLandmarkCycler>();
+        services.TryAddSingleton<IWindowBoundsManager, WindowBoundsManager>();
+        services.TryAddSingleton<IActiveRunCloseGuard, ActiveRunCloseGuard>();
+
         services.TryAddTransient<MainWindowViewModel>();
 
         return services;

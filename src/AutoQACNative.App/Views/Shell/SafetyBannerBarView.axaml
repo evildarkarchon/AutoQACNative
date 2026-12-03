@@ -1,0 +1,90 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:vm="using:AutoQACNative.App.ViewModels"
+             x:Class="AutoQACNative.App.Views.Shell.SafetyBannerBarView"
+             x:DataType="vm:SafetyBannerViewModel"
+             IsVisible="{Binding HasBanners}">
+  <UserControl.Styles>
+    <Style Selector="Border.safety-banner">
+      <Setter Property="Background" Value="{DynamicResource StatusWarningBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusWarningBorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="Border.safety-banner.critical">
+      <Setter Property="Background" Value="{DynamicResource StatusErrorBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusErrorBorderBrush}" />
+    </Style>
+    <Style Selector="Border.safety-banner TextBlock.banner-text">
+      <Setter Property="Foreground" Value="{DynamicResource StatusWarningForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.safety-banner.critical TextBlock.banner-text">
+      <Setter Property="Foreground" Value="{DynamicResource StatusErrorForegroundBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <ItemsControl ItemsSource="{Binding Banners}"
+                AutomationProperties.Name="Safety and Blocking Alerts">
+    <ItemsControl.ItemTemplate>
+      <DataTemplate x:DataType="vm:SafetyBannerItem">
+        <Border Classes="safety-banner"
+                Classes.critical="{Binding IsCritical}">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <fi:SymbolIcon Grid.Column="0"
+                           Symbol="Warning"
+                           IconVariant="Filled"
+                           FontSize="16"
+                           VerticalAlignment="Center"
+                           IsVisible="{Binding !IsCritical}"
+                           Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <fi:SymbolIcon Grid.Column="0"
+                           Symbol="ErrorCircle"
+                           IconVariant="Filled"
+                           FontSize="16"
+                           VerticalAlignment="Center"
+                           IsVisible="{Binding IsCritical}"
+                           Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                           AutomationProperties.AccessibilityView="Raw" />
+
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Title}"
+                         Classes="banner-text"
+                         FontWeight="SemiBold"
+                         FontSize="13" />
+              <TextBlock Text="{Binding Message}"
+                         Classes="banner-text"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2"
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        VerticalAlignment="Center">
+              <Button Content="{Binding PrimaryActionLabel}"
+                      Command="{Binding PrimaryActionCommand}"
+                      IsVisible="{Binding HasPrimaryAction}"
+                      Classes="hit-target" />
+              <Button Content="{Binding SecondaryActionLabel}"
+                      Command="{Binding SecondaryActionCommand}"
+                      IsVisible="{Binding HasSecondaryAction}"
+                      Classes="hit-target" />
+              <Button Command="{Binding DismissCommand}"
+                      IsVisible="{Binding IsDismissible}"
+                      Classes="icon-button"
+                      ToolTip.Tip="Dismiss banner"
+                      AutomationProperties.Name="Dismiss safety banner">
+                <fi:SymbolIcon Symbol="Dismiss"
+                               IconVariant="Regular"
+                               FontSize="14"
+                               AutomationProperties.AccessibilityView="Raw" />
+              </Button>
+            </StackPanel>
+          </Grid>
+        </Border>
+      </DataTemplate>
+    </ItemsControl.ItemTemplate>
+  </ItemsControl>
+</UserControl>

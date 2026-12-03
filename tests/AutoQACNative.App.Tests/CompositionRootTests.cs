@@ -12,6 +12,7 @@ using Xunit;
 
 namespace AutoQACNative.App.Tests;
 
+[Collection("HeadlessMainWindow")]
 public sealed class CompositionRootTests : IDisposable
 {
     private readonly string _sandboxRoot;
@@ -133,6 +134,7 @@ public sealed class CompositionRootTests : IDisposable
         finally
         {
             window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
         }
     }
 }

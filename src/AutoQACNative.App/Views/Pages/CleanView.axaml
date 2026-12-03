@@ -1,0 +1,100 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:AutoQACNative.App.Controls"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
+             x:Class="AutoQACNative.App.Views.Pages.CleanView"
+             x:DataType="pages:CleanViewModel">
+  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="14,12">
+    <!-- Left: Cleaning Queue master pane -->
+    <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="10">
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+        <TextBlock Grid.Column="0"
+                   Text="Cleaning Queue"
+                   Classes="heading-1"
+                   VerticalAlignment="Center"
+                   AutomationProperties.HeadingLevel="1" />
+
+        <TextBox x:Name="QueueSearchBox"
+                 Grid.Column="1"
+                 Classes="hit-target"
+                 PlaceholderText="Search Plugins in Cleaning Queue..."
+                 Text="{Binding SearchQuery, Mode=TwoWay}"
+                 ToolTip.Tip="Search Plugins in Cleaning Queue (Ctrl+F)"
+                 AutomationProperties.LandmarkType="Search"
+                 AutomationProperties.AccessibilityView="Control"
+                 AutomationProperties.Name="Search Plugins in Cleaning Queue"
+                 AutomationProperties.AcceleratorKey="Ctrl+F" />
+
+        <Button Grid.Column="2"
+                Classes="hit-target"
+                Command="{Binding RefreshCommand}"
+                ToolTip.Tip="Refresh Cleaning Queue (F5)"
+                AutomationProperties.Name="Refresh Cleaning Queue"
+                AutomationProperties.AcceleratorKey="F5">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="ArrowSync"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Refresh" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <ToggleButton Grid.Column="3"
+                      Classes="hit-target"
+                      IsChecked="{Binding IsInspectorExpanded, Mode=OneWay}"
+                      Command="{Binding ToggleInspectorCommand}"
+                      IsEnabled="{Binding !IsInspectorCollapsedByWidth}"
+                      ToolTip.Tip="Toggle Plugin Inspector pane"
+                      AutomationProperties.Name="Toggle Plugin Inspector">
+          <TextBlock Text="Inspector" VerticalAlignment="Center" />
+        </ToggleButton>
+      </Grid>
+
+      <Border Grid.Row="1"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="16">
+        <controls:EmptyStateView IconSymbol="Info"
+                                 Title="{Binding EmptyStateTitle}"
+                                 Description="{Binding EmptyStateDescription}"
+                                 ActionText="{Binding EmptyStateActionLabel}"
+                                 ActionCommand="{Binding EmptyStateActionCommand}" />
+      </Border>
+    </Grid>
+
+    <!-- Right: Collapsible Plugin Inspector (collapses automatically below 1024 DIPs) -->
+    <Border x:Name="PluginInspectorPane"
+            Grid.Column="1"
+            Width="{Binding InspectorWidth}"
+            IsVisible="{Binding IsInspectorEffectivelyVisible}"
+            Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="14"
+            AutomationProperties.LandmarkType="Complementary"
+            AutomationProperties.AccessibilityView="Control"
+            AutomationProperties.Name="Plugin Inspector">
+      <StackPanel Spacing="10">
+        <TextBlock Text="Plugin Inspector"
+                   Classes="heading-2"
+                   AutomationProperties.HeadingLevel="2" />
+        <TextBlock Classes="caption"
+                   Text="Select a Plugin from the Cleaning Queue to inspect Masters, Skip List protections, and advisory LOOT Cleaning Status."
+                   TextWrapping="Wrap" />
+        <StackPanel Spacing="4">
+          <TextBlock Text="Active Target Game" Classes="heading-3" AutomationProperties.HeadingLevel="3" />
+          <TextBlock Text="{Binding ActiveGameDisplayName}" />
+          <TextBlock Text="{Binding ActiveDataDirectory}"
+                     Classes="tabular-mono caption"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

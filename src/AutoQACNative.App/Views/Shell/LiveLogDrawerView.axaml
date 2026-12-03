@@ -1,0 +1,141 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:logging="using:AutoQACNative.Core.Logging"
+             xmlns:vm="using:AutoQACNative.App.ViewModels"
+             x:Class="AutoQACNative.App.Views.Shell.LiveLogDrawerView"
+             x:DataType="vm:LiveLogDrawerViewModel">
+  <Border Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+          BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+          BorderThickness="0,1,0,0">
+    <Grid RowDefinitions="Auto,*">
+      <!-- Slim persistent footer bar (always visible, collapsed by default) -->
+      <Grid Grid.Row="0"
+            ColumnDefinitions="Auto,Auto,*,Auto"
+            ColumnSpacing="8"
+            Margin="8,4">
+        <Button x:Name="ToggleLogDrawerButton"
+                Grid.Column="0"
+                Classes="hit-target"
+                Command="{Binding ToggleExpandedCommand}"
+                ToolTip.Tip="{Binding ToggleButtonTooltip}"
+                AutomationProperties.Name="Toggle Live Log Drawer"
+                AutomationProperties.AcceleratorKey="Ctrl+L">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="ChevronUp"
+                           IconVariant="Regular"
+                           FontSize="12"
+                           IsVisible="{Binding !IsExpanded}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <fi:SymbolIcon Symbol="ChevronDown"
+                           IconVariant="Regular"
+                           FontSize="12"
+                           IsVisible="{Binding IsExpanded}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Logs" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <StackPanel Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    VerticalAlignment="Center">
+          <Border IsVisible="{Binding HasUnreadWarnings}"
+                  Background="{DynamicResource StatusWarningBackgroundBrush}"
+                  BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="6,2">
+            <TextBlock Text="{Binding UnreadWarningCount, StringFormat='Warn: {0}'}"
+                       Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                       Classes="tabular-mono"
+                       FontSize="11"
+                       FontWeight="SemiBold" />
+          </Border>
+          <Border IsVisible="{Binding HasUnreadErrors}"
+                  Background="{DynamicResource StatusErrorBackgroundBrush}"
+                  BorderBrush="{DynamicResource StatusErrorBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="6,2">
+            <TextBlock Text="{Binding UnreadErrorCount, StringFormat='Err: {0}'}"
+                       Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                       Classes="tabular-mono"
+                       FontSize="11"
+                       FontWeight="SemiBold" />
+          </Border>
+        </StackPanel>
+
+        <TextBlock Grid.Column="2"
+                   Text="{Binding LatestPreviewLine}"
+                   Classes="tabular-mono caption"
+                   TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center" />
+
+        <TextBlock Grid.Column="3"
+                   IsVisible="{Binding IsFileSinkDegraded}"
+                   Text="{Binding FileSinkDegradedMessage}"
+                   Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                   FontSize="11"
+                   VerticalAlignment="Center" />
+      </Grid>
+
+      <!-- Expanded live log workbench drawer -->
+      <Grid Grid.Row="1"
+            IsVisible="{Binding IsExpanded}"
+            RowDefinitions="Auto,*"
+            Height="200">
+        <Border Grid.Row="0"
+                BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                BorderThickness="0,1,0,1"
+                Padding="8,4">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <ComboBox Grid.Column="0"
+                      Classes="hit-target"
+                      MinWidth="100"
+                      ItemsSource="{Binding LevelFilterOptions}"
+                      SelectedItem="{Binding SelectedLevelFilter, Mode=TwoWay}"
+                      ToolTip.Tip="Filter log entries by severity level"
+                      AutomationProperties.Name="Log level filter" />
+
+            <TextBox x:Name="LogSearchBox"
+                     Grid.Column="1"
+                     Classes="hit-target"
+                     PlaceholderText="Filter logs..."
+                     Text="{Binding SearchQuery, Mode=TwoWay}"
+                     ToolTip.Tip="Filter live log entries (Ctrl+F)"
+                     AutomationProperties.Name="Search live logs" />
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <CheckBox Content="Auto-scroll"
+                        Classes="hit-target"
+                        IsChecked="{Binding AutoScroll, Mode=TwoWay}" />
+              <Button Content="Clear"
+                      Classes="hit-target"
+                      Command="{Binding ClearLogsCommand}"
+                      ToolTip.Tip="Clear in-memory live log buffer" />
+              <Button Content="Open Logs Folder"
+                      Classes="hit-target"
+                      Command="{Binding OpenLogsFolderCommand}"
+                      ToolTip.Tip="Open the rolling diagnostic log folder in Explorer" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <ListBox Grid.Row="1"
+                 ItemsSource="{Binding FilteredEntries}"
+                 AutomationProperties.Name="Live log entries">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="logging:LogEntry">
+              <TextBlock Classes="tabular-mono"
+                         FontSize="12"
+                         Text="{Binding Message}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

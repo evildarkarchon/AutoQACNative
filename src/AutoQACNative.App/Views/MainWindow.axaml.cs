@@ -1,11 +1,568 @@
+using System.ComponentModel;
+using AutoQACNative.App.Accessibility;
+using AutoQACNative.App.Input;
+using AutoQACNative.App.Services;
+using AutoQACNative.App.ViewModels;
+using AutoQACNative.App.Windowing;
+using AutoQACNative.Core.Abstractions;
+using AutoQACNative.Core.Settings;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using FluentAvalonia.UI.Controls;
+using FluentAvalonia.UI.Windowing;
 
 namespace AutoQACNative.App.Views;
 
-public partial class MainWindow : Window
+public partial class MainWindow : FAAppWindow
 {
+    private static readonly Uri AppIconAssetUri = new("avares://AutoQACNative.App/Assets/AutoQACNative.ico");
+
+    private readonly IThemeService? _themeService;
+    private readonly IWindowBoundsManager _windowBoundsManager;
+    private readonly IActiveRunCloseGuard? _injectedCloseGuard;
+    private readonly IKeyboardShortcutRouter _shortcutRouter;
+    private readonly ILandmarkFocusCycler _landmarkCycler;
+    private readonly ISettingsService? _settingsService;
+
+    private MainWindowViewModel? _attachedViewModel;
+    private IDisposable? _closeGuardAttachment;
+    private WindowBoundsSettings? _lastNormalBounds;
+    private bool _wasMaximizedBeforeMinimize;
+    private bool _isSyncingNavigationSelection;
+    private bool _isModalDialogOpen;
+    private bool _initializedOnOpen;
+
     public MainWindow()
+        : this(
+            viewModel: null,
+            themeService: null,
+            windowBoundsManager: null,
+            activeRunCloseGuard: null,
+            shortcutRouter: null,
+            landmarkCycler: null,
+            uiaAnnouncementService: null,
+            settingsService: null)
     {
+    }
+
+    public MainWindow(
+        MainWindowViewModel? viewModel,
+        IThemeService? themeService,
+        IWindowBoundsManager? windowBoundsManager,
+        IActiveRunCloseGuard? activeRunCloseGuard,
+        IKeyboardShortcutRouter? shortcutRouter,
+        ILandmarkFocusCycler? landmarkCycler,
+        IUiaAnnouncementService? uiaAnnouncementService,
+        ISettingsService? settingsService)
+    {
+        _themeService = themeService;
+        _windowBoundsManager = windowBoundsManager ?? new WindowBoundsManager();
+        _injectedCloseGuard = activeRunCloseGuard;
+        _shortcutRouter = shortcutRouter ?? new KeyboardShortcutRouter();
+        _landmarkCycler = landmarkCycler ?? new WorkbenchLandmarkCycler();
+        _settingsService = settingsService;
+        _ = uiaAnnouncementService;
+
         InitializeComponent();
+
+        TitleBar.ExtendsContentIntoTitleBar = true;
+        TitleBar.Height = 32;
+        TryLoadAppIcon();
+
+        AddHandler(KeyDownEvent, OnWindowTunnelKeyDown, RoutingStrategies.Tunnel);
+
+        Opened += OnWindowOpened;
+        Closing += OnWindowClosing;
+        Closed += OnWindowClosed;
+
+        if (viewModel is not null)
+        {
+            DataContext = viewModel;
+        }
+    }
+
+    /// <summary>
+    /// Optional test/host override for the active-run close guard confirmation prompt.
+    /// Defaults to a FluentAvalonia FAContentDialog on live desktop windows.
+    /// </summary>
+    public Func<ActiveRunClosePrompt, Task<bool>>? CloseConfirmationHandler { get; set; }
+
+    public ILandmarkFocusCycler LandmarkCycler => _landmarkCycler;
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        AttachViewModel(DataContext as MainWindowViewModel);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        if (change.Property == BoundsProperty)
+        {
+            var width = Bounds.Width;
+            if (width > 0 && double.IsFinite(width))
+            {
+                _attachedViewModel?.UpdateViewportWidth(width);
+            }
+
+            CaptureLastNormalBounds();
+        }
+        else if (change.Property == WindowStateProperty)
+        {
+            var previousState = change.GetOldValue<WindowState>();
+            var newState = change.GetNewValue<WindowState>();
+            if (newState == WindowState.Minimized)
+            {
+                _wasMaximizedBeforeMinimize = previousState == WindowState.Maximized;
+            }
+            else if (newState == WindowState.Normal)
+            {
+                _wasMaximizedBeforeMinimize = false;
+                CaptureLastNormalBounds();
+            }
+            else if (newState == WindowState.Maximized)
+            {
+                _wasMaximizedBeforeMinimize = true;
+            }
+        }
+    }
+
+    private void TryLoadAppIcon()
+    {
+        if (!AssetLoader.Exists(AppIconAssetUri))
+        {
+            return;
+        }
+
+        try
+        {
+            using var windowIconStream = AssetLoader.Open(AppIconAssetUri);
+            ((Window)this).Icon = new WindowIcon(windowIconStream);
+
+            using var bitmapStream = AssetLoader.Open(AppIconAssetUri);
+            var bitmap = new Bitmap(bitmapStream);
+            Icon = bitmap;
+            if (TitleBarAppIcon is not null)
+            {
+                TitleBarAppIcon.Source = bitmap;
+            }
+        }
+        catch
+        {
+            // Headless or restricted environments may not support decoding ICO bitmaps.
+        }
+    }
+
+    private void OnWindowOpened(object? sender, EventArgs e)
+    {
+        if (!_initializedOnOpen)
+        {
+            _initializedOnOpen = true;
+
+            _themeService?.AttachWindow(this);
+
+            if (_settingsService is not null)
+            {
+                _windowBoundsManager.ApplyToWindow(this, _settingsService.Current.Ui.WindowBounds);
+            }
+
+            RegisterLandmarks();
+            AttachCloseGuard();
+
+            if (_attachedViewModel is not null)
+            {
+                var width = Bounds.Width > 0 ? Bounds.Width : Width;
+                _attachedViewModel.UpdateViewportWidth(width);
+                SyncNavigationUiFromViewModel();
+                ViewModelTaskHelpers.FireAndForgetSafe(() => _attachedViewModel.InitializeAsync());
+            }
+        }
+    }
+
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (e.Cancel || _settingsService is null)
+        {
+            return;
+        }
+
+        var captured = _windowBoundsManager.CaptureFromWindow(this, _lastNormalBounds, _wasMaximizedBeforeMinimize);
+        if (captured is not null)
+        {
+            ViewModelTaskHelpers.FireAndForgetSafe(
+                () => _settingsService.UpdateAsync(s => s with { Ui = s.Ui with { WindowBounds = captured } }));
+        }
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        Opened -= OnWindowOpened;
+        Closing -= OnWindowClosing;
+        Closed -= OnWindowClosed;
+        RemoveHandler(KeyDownEvent, OnWindowTunnelKeyDown);
+
+        _closeGuardAttachment?.Dispose();
+        _closeGuardAttachment = null;
+
+        var vmToDispose = _attachedViewModel;
+        AttachViewModel(null);
+        vmToDispose?.Dispose();
+    }
+
+    private void AttachViewModel(MainWindowViewModel? next)
+    {
+        if (ReferenceEquals(_attachedViewModel, next))
+        {
+            return;
+        }
+
+        if (_attachedViewModel is not null)
+        {
+            _attachedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _attachedViewModel.AutoSwitchedToReport -= OnAutoSwitchedToReport;
+            _attachedViewModel.SettingsPage.ResetWindowLayoutRequested -= OnResetWindowLayoutRequested;
+        }
+
+        _attachedViewModel = next;
+
+        if (_attachedViewModel is not null)
+        {
+            _attachedViewModel.PropertyChanged += OnViewModelPropertyChanged;
+            _attachedViewModel.AutoSwitchedToReport += OnAutoSwitchedToReport;
+            _attachedViewModel.SettingsPage.ResetWindowLayoutRequested += OnResetWindowLayoutRequested;
+
+            if (Bounds.Width > 0)
+            {
+                _attachedViewModel.UpdateViewportWidth(Bounds.Width);
+            }
+            else if (Width > 0 && double.IsFinite(Width))
+            {
+                _attachedViewModel.UpdateViewportWidth(Width);
+            }
+
+            SyncNavigationUiFromViewModel();
+            if (_initializedOnOpen)
+            {
+                AttachCloseGuard();
+            }
+        }
+    }
+
+    private void AttachCloseGuard()
+    {
+        _closeGuardAttachment?.Dispose();
+        _closeGuardAttachment = null;
+
+        var closeGuard = _injectedCloseGuard ?? _attachedViewModel?.ActiveRunCloseGuard;
+        if (closeGuard is not null)
+        {
+            _closeGuardAttachment = closeGuard.AttachToWindow(this, ConfirmActiveRunCloseAsync);
+        }
+    }
+
+    private async Task<bool> ConfirmActiveRunCloseAsync(ActiveRunClosePrompt prompt)
+    {
+        if (CloseConfirmationHandler is { } customHandler)
+        {
+            _isModalDialogOpen = true;
+            try
+            {
+                return await customHandler(prompt);
+            }
+            finally
+            {
+                _isModalDialogOpen = false;
+            }
+        }
+
+        _isModalDialogOpen = true;
+        try
+        {
+            var dialog = new FAContentDialog
+            {
+                Title = prompt.Title,
+                Content = prompt.Message,
+                PrimaryButtonText = "Cancel Run & Exit",
+                CloseButtonText = "Keep Running",
+                DefaultButton = FAContentDialogButton.Close
+            };
+
+            var result = await dialog.ShowAsync(this);
+            return result == FAContentDialogResult.Primary;
+        }
+        finally
+        {
+            _isModalDialogOpen = false;
+        }
+    }
+
+    private void RegisterLandmarks()
+    {
+        if (WorkbenchNavigationView is not null)
+        {
+            _landmarkCycler.RegisterLandmark(WorkbenchLandmarkId.LeftRail, WorkbenchNavigationView, () => NavCleanItem);
+        }
+
+        if (EnvironmentRibbon is not null)
+        {
+            _landmarkCycler.RegisterLandmark(WorkbenchLandmarkId.TopRibbon, EnvironmentRibbon);
+        }
+
+        if (MainContentHost is not null)
+        {
+            _landmarkCycler.RegisterLandmark(WorkbenchLandmarkId.MainContent, MainContentHost);
+        }
+
+        if (CleanPageView?.InspectorContainer is { } inspector)
+        {
+            _landmarkCycler.RegisterLandmark(WorkbenchLandmarkId.Inspector, inspector);
+        }
+
+        if (LiveLogDrawer is not null)
+        {
+            _landmarkCycler.RegisterLandmark(WorkbenchLandmarkId.LiveLogDrawer, LiveLogDrawer);
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainWindowViewModel.SelectedSection)
+            or nameof(MainWindowViewModel.IsNavigationRailCompact))
+        {
+            SyncNavigationUiFromViewModel();
+        }
+    }
+
+    private void OnAutoSwitchedToReport(object? sender, AutoSwitchReportEventArgs e)
+    {
+        SyncNavigationUiFromViewModel();
+
+        if (e.ShouldMoveFocus && !_isModalDialogOpen)
+        {
+            ReportPageView?.FocusSummaryHeading();
+        }
+    }
+
+    private void OnResetWindowLayoutRequested(object? sender, EventArgs e)
+    {
+        var screenDescriptors = Screens?.All
+            .Select(ScreenDescriptor.FromAvaloniaScreen)
+            .ToArray() ?? [];
+
+        var resetBounds = _windowBoundsManager.CreateResetPlacementSettings(screenDescriptors);
+        _windowBoundsManager.ApplyToWindow(this, resetBounds);
+        _lastNormalBounds = resetBounds;
+    }
+
+    private void OnNavigationSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e)
+    {
+        if (_isSyncingNavigationSelection || _attachedViewModel is null)
+        {
+            return;
+        }
+
+        if (e.SelectedItem is FANavigationViewItem { Tag: NavigationSection section })
+        {
+            _attachedViewModel.NavigateToSection(section);
+            FocusPrimaryControlForSection(section);
+        }
+    }
+
+    private void SyncNavigationUiFromViewModel()
+    {
+        if (_attachedViewModel is null)
+        {
+            return;
+        }
+
+        _isSyncingNavigationSelection = true;
+        try
+        {
+            if (WorkbenchNavigationView is not null)
+            {
+                var desiredDisplayMode = _attachedViewModel.IsNavigationRailCompact
+                    ? FANavigationViewPaneDisplayMode.LeftCompact
+                    : FANavigationViewPaneDisplayMode.Left;
+
+                if (WorkbenchNavigationView.PaneDisplayMode != desiredDisplayMode)
+                {
+                    WorkbenchNavigationView.PaneDisplayMode = desiredDisplayMode;
+                }
+
+                var targetItem = _attachedViewModel.SelectedSection switch
+                {
+                    NavigationSection.Clean => NavCleanItem,
+                    NavigationSection.Report => NavReportItem,
+                    NavigationSection.Backups => NavBackupsItem,
+                    NavigationSection.SkipList => NavSkipListItem,
+                    NavigationSection.Settings => NavSettingsItem,
+                    _ => NavCleanItem
+                };
+
+                if (!ReferenceEquals(WorkbenchNavigationView.SelectedItem, targetItem))
+                {
+                    WorkbenchNavigationView.SelectedItem = targetItem;
+                }
+            }
+
+            if (CleanPageView is not null) CleanPageView.IsVisible = _attachedViewModel.SelectedSection == NavigationSection.Clean;
+            if (ReportPageView is not null) ReportPageView.IsVisible = _attachedViewModel.SelectedSection == NavigationSection.Report;
+            if (BackupsPageView is not null) BackupsPageView.IsVisible = _attachedViewModel.SelectedSection == NavigationSection.Backups;
+            if (SkipListPageView is not null) SkipListPageView.IsVisible = _attachedViewModel.SelectedSection == NavigationSection.SkipList;
+            if (SettingsPageView is not null) SettingsPageView.IsVisible = _attachedViewModel.SelectedSection == NavigationSection.Settings;
+        }
+        finally
+        {
+            _isSyncingNavigationSelection = false;
+        }
+    }
+
+    private void OnWindowTunnelKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_attachedViewModel is null)
+        {
+            return;
+        }
+
+        var vm = _attachedViewModel;
+        var hasClearableSearch = !string.IsNullOrWhiteSpace(vm.CurrentPageViewModel.SearchQuery)
+            || (vm.LiveLogDrawer is not null && !string.IsNullOrWhiteSpace(vm.LiveLogDrawer.SearchQuery));
+
+        var context = new KeyboardShortcutContext
+        {
+            IsRunActive = vm.IsRunActive,
+            CanStartDryRun = vm.EnvironmentRibbon.DryRunCommand.CanExecute(null),
+            IsPopoverOpen = vm.EnvironmentRibbon.IsOutputPopoverOpen,
+            IsModalDialogOpen = _isModalDialogOpen,
+            IsDrawerOrInspectorDismissible = vm.IsLogDrawerExpanded,
+            HasClearableSearchOrSelection = hasClearableSearch,
+            IsTextInputFocused = _shortcutRouter.IsTextInputElement(e.Source)
+        };
+
+        var handlers = new KeyboardShortcutHandlers
+        {
+            SwitchView = view =>
+            {
+                var section = (NavigationSection)(int)view;
+                vm.NavigateToSection(section);
+                FocusPrimaryControlForSection(section);
+                return true;
+            },
+            CycleLandmark = forward => _landmarkCycler.Cycle(forward),
+            ToggleLiveLogDrawer = () =>
+            {
+                vm.ToggleLogDrawerCommand.Execute(null);
+                return true;
+            },
+            FocusActiveSearch = FocusActiveSearchBox,
+            RefreshActiveView = () =>
+            {
+                if (vm.CurrentPageViewModel.RefreshCommand.CanExecute(null))
+                {
+                    vm.CurrentPageViewModel.RefreshCommand.Execute(null);
+                    return true;
+                }
+
+                return false;
+            },
+            StartDryRun = () =>
+            {
+                if (vm.EnvironmentRibbon.DryRunCommand.CanExecute(null))
+                {
+                    vm.EnvironmentRibbon.DryRunCommand.Execute(null);
+                    return true;
+                }
+
+                return false;
+            },
+            ClosePopover = vm.TryDismissOpenPopover,
+            CloseDrawerOrInspector = () =>
+            {
+                if (vm.IsLogDrawerExpanded)
+                {
+                    vm.IsLogDrawerExpanded = false;
+                    return true;
+                }
+
+                return false;
+            },
+            ClearSearchOrSelection = () =>
+            {
+                if (LiveLogDrawer?.IsKeyboardFocusWithin == true
+                    && vm.LiveLogDrawer is not null
+                    && !string.IsNullOrWhiteSpace(vm.LiveLogDrawer.SearchQuery))
+                {
+                    vm.LiveLogDrawer.ClearSearch();
+                    return true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(vm.CurrentPageViewModel.SearchQuery))
+                {
+                    vm.CurrentPageViewModel.ClearSearch();
+                    return true;
+                }
+
+                return false;
+            }
+        };
+
+        _shortcutRouter.HandleKeyDown(e, context, handlers);
+    }
+
+    private bool FocusActiveSearchBox()
+    {
+        if (_attachedViewModel is null)
+        {
+            return false;
+        }
+
+        if (_attachedViewModel.IsLogDrawerExpanded && LiveLogDrawer?.IsKeyboardFocusWithin == true)
+        {
+            return LiveLogDrawer.FocusSearchBox();
+        }
+
+        return _attachedViewModel.SelectedSection switch
+        {
+            NavigationSection.Clean => CleanPageView?.FocusSearchBox() == true,
+            NavigationSection.Report => ReportPageView?.FocusSearchBox() == true,
+            NavigationSection.SkipList => SkipListPageView?.FocusSearchBox() == true,
+            _ => false
+        };
+    }
+
+    private void FocusPrimaryControlForSection(NavigationSection section)
+    {
+        _ = section switch
+        {
+            NavigationSection.Clean => CleanPageView?.FocusPrimaryControl(),
+            NavigationSection.Report => ReportPageView?.FocusSummaryHeading(),
+            NavigationSection.Backups => BackupsPageView?.FocusPrimaryControl(),
+            NavigationSection.SkipList => SkipListPageView?.FocusPrimaryControl(),
+            NavigationSection.Settings => SettingsPageView?.FocusPrimaryControl(),
+            _ => false
+        };
+    }
+
+    private void CaptureLastNormalBounds()
+    {
+        if (WindowState == WindowState.Normal
+            && Bounds.Width > 0
+            && Bounds.Height > 0
+            && double.IsFinite(Bounds.Width)
+            && double.IsFinite(Bounds.Height))
+        {
+            _lastNormalBounds = new WindowBoundsSettings(
+                Position.X,
+                Position.Y,
+                Bounds.Width,
+                Bounds.Height,
+                IsMaximized: false);
+        }
     }
 }

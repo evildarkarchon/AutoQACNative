@@ -1,0 +1,80 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
+             x:Class="AutoQACNative.App.Views.Pages.SettingsView"
+             x:DataType="pages:SettingsViewModel">
+  <ScrollViewer Padding="14,12">
+    <StackPanel Spacing="14" MaxWidth="760" HorizontalAlignment="Left">
+      <TextBlock Text="Settings"
+                 Classes="heading-1"
+                 AutomationProperties.HeadingLevel="1" />
+
+      <!-- Appearance (placed first per #17) -->
+      <Border Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="16">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Appearance"
+                     Classes="heading-2"
+                     AutomationProperties.HeadingLevel="2" />
+
+          <Grid ColumnDefinitions="200,*" ColumnSpacing="12">
+            <TextBlock x:Name="ThemeLabel"
+                       Grid.Column="0"
+                       Text="Theme"
+                       VerticalAlignment="Center" />
+            <ComboBox x:Name="ThemeModeComboBox"
+                      Grid.Column="1"
+                      Classes="hit-target"
+                      MinWidth="180"
+                      ItemsSource="{Binding AvailableThemeModes}"
+                      SelectedItem="{Binding ThemeMode, Mode=TwoWay}"
+                      AutomationProperties.LabeledBy="{Binding #ThemeLabel}"
+                      AutomationProperties.Name="Theme mode" />
+          </Grid>
+
+          <CheckBox Content="Follow Windows accent color"
+                    Classes="hit-target"
+                    IsChecked="{Binding FollowSystemAccentColor, Mode=TwoWay}" />
+
+          <StackPanel Spacing="4">
+            <CheckBox Content="Use Mica backdrop"
+                      Classes="hit-target"
+                      IsChecked="{Binding UseMicaBackdrop, Mode=TwoWay}"
+                      IsEnabled="{Binding CanToggleMicaBackdrop}" />
+            <TextBlock Text="{Binding MicaBackdropStatusNote}"
+                       Classes="caption"
+                       IsVisible="{Binding !CanToggleMicaBackdrop}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <Button Content="Reset window layout"
+                  Classes="hit-target"
+                  Command="{Binding ResetWindowLayoutCommand}"
+                  ToolTip.Tip="Reset window size, position, Inspector width, and log drawer height to defaults" />
+        </StackPanel>
+      </Border>
+
+      <!-- Diagnostics & Updates -->
+      <Border Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="16">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Diagnostics &amp; Updates"
+                     Classes="heading-2"
+                     AutomationProperties.HeadingLevel="2" />
+          <CheckBox Content="Enable verbose diagnostic logging (Debug)"
+                    Classes="hit-target"
+                    IsChecked="{Binding VerboseDiagnosticLogging, Mode=TwoWay}" />
+          <CheckBox Content="Check for application updates on launch"
+                    Classes="hit-target"
+                    IsChecked="{Binding CheckForAppUpdatesOnLaunch, Mode=TwoWay}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

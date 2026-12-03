@@ -1,23 +1,202 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:abstractions="using:AutoQACNative.Core.Abstractions"
-        xmlns:vm="using:AutoQACNative.App.ViewModels"
-        x:Class="AutoQACNative.App.Views.MainWindow"
-        x:DataType="vm:MainWindowViewModel"
-        Title="{Binding ApplicationTitle}"
-        Width="1120"
-        Height="720"
-        MinWidth="960"
-        MinHeight="640">
-  <StackPanel Margin="24" Spacing="12">
-    <TextBlock Text="{Binding ApplicationTitle}" FontSize="24" FontWeight="SemiBold" />
-    <TextBlock Text="Supported Target Games" FontWeight="Medium" />
-    <ItemsControl ItemsSource="{Binding SupportedGames}">
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="abstractions:ITargetGameDescriptor">
-          <TextBlock Text="{Binding DisplayName}" />
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
-  </StackPanel>
-</Window>
+<windowing:FAAppWindow xmlns="https://github.com/avaloniaui"
+                       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                       xmlns:a11y="using:AutoQACNative.App.Accessibility"
+                       xmlns:fa="using:FluentAvalonia.UI.Controls"
+                       xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+                       xmlns:pages="using:AutoQACNative.App.Views.Pages"
+                       xmlns:shell="using:AutoQACNative.App.Views.Shell"
+                       xmlns:vm="using:AutoQACNative.App.ViewModels"
+                       xmlns:windowing="using:FluentAvalonia.UI.Windowing"
+                       x:Class="AutoQACNative.App.Views.MainWindow"
+                       x:DataType="vm:MainWindowViewModel"
+                       Title="{Binding ApplicationTitle}"
+                       Width="1200"
+                       Height="740"
+                       MinWidth="960"
+                       MinHeight="620"
+                       FontFamily="{StaticResource UiFontFamily}">
+  <windowing:FAAppWindow.Styles>
+    <Style Selector="fa|FANavigationViewItem fi|SymbolIcon">
+      <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
+    </Style>
+  </windowing:FAAppWindow.Styles>
+
+  <Panel>
+    <Grid RowDefinitions="32,*">
+      <!-- Slim 32-DIP integrated FAAppWindow title bar -->
+      <Grid x:Name="TitleBarHost"
+            Grid.Row="0"
+            Height="32"
+            ColumnDefinitions="Auto,*,Auto"
+            Margin="12,0,140,0"
+            IsHitTestVisible="False">
+        <Image x:Name="TitleBarAppIcon"
+               Grid.Column="0"
+               Width="16"
+               Height="16"
+               Margin="0,0,8,0"
+               VerticalAlignment="Center"
+               AutomationProperties.AccessibilityView="Raw" />
+        <TextBlock x:Name="TitleBarDisplayTextBlock"
+                   Grid.Column="1"
+                   Text="{Binding TitleBarDisplayText}"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
+      </Grid>
+
+      <!-- Split Workbench: 5-item FANavigationView left rail + Ribbon + Safety Banners + Page Hosts + Live Log Drawer -->
+      <fa:FANavigationView x:Name="WorkbenchNavigationView"
+                           Grid.Row="1"
+                           IsBackButtonVisible="False"
+                           IsSettingsVisible="False"
+                           IsPaneToggleButtonVisible="False"
+                           PaneDisplayMode="Left"
+                           OpenPaneLength="220"
+                           CompactPaneLength="56"
+                           CompactModeThresholdWidth="0"
+                           ExpandedModeThresholdWidth="0"
+                           SelectionChanged="OnNavigationSelectionChanged"
+                           AutomationProperties.LandmarkType="Navigation"
+                           AutomationProperties.AccessibilityView="Control"
+                           AutomationProperties.Name="Workbench Navigation">
+        <fa:FANavigationView.MenuItems>
+          <fa:FANavigationViewItem x:Name="NavCleanItem"
+                                   Content="Clean"
+                                   Tag="{x:Static vm:NavigationSection.Clean}"
+                                   ToolTip.Tip="Clean — Cleaning Queue (Ctrl+1)"
+                                   AutomationProperties.Name="Clean"
+                                   AutomationProperties.AcceleratorKey="Ctrl+1">
+            <fa:FANavigationViewItem.IconSource>
+              <fi:SymbolIconSource Symbol="CheckmarkCircle" IconVariant="Regular" />
+            </fa:FANavigationViewItem.IconSource>
+          </fa:FANavigationViewItem>
+
+          <fa:FANavigationViewItem x:Name="NavReportItem"
+                                   Content="Report"
+                                   Tag="{x:Static vm:NavigationSection.Report}"
+                                   ToolTip.Tip="Report — Cleaning Report (Ctrl+2)"
+                                   AutomationProperties.Name="Report"
+                                   AutomationProperties.AcceleratorKey="Ctrl+2">
+            <fa:FANavigationViewItem.IconSource>
+              <fi:SymbolIconSource Symbol="Document" IconVariant="Regular" />
+            </fa:FANavigationViewItem.IconSource>
+          </fa:FANavigationViewItem>
+
+          <fa:FANavigationViewItem x:Name="NavBackupsItem"
+                                   Content="Backups"
+                                   Tag="{x:Static vm:NavigationSection.Backups}"
+                                   ToolTip.Tip="Backups (Ctrl+3)"
+                                   AutomationProperties.Name="Backups"
+                                   AutomationProperties.AcceleratorKey="Ctrl+3">
+            <fa:FANavigationViewItem.IconSource>
+              <fi:SymbolIconSource Symbol="ShieldTask" IconVariant="Regular" />
+            </fa:FANavigationViewItem.IconSource>
+          </fa:FANavigationViewItem>
+
+          <fa:FANavigationViewItem x:Name="NavSkipListItem"
+                                   Content="Skip List"
+                                   Tag="{x:Static vm:NavigationSection.SkipList}"
+                                   ToolTip.Tip="Skip List (Ctrl+4)"
+                                   AutomationProperties.Name="Skip List"
+                                   AutomationProperties.AcceleratorKey="Ctrl+4">
+            <fa:FANavigationViewItem.IconSource>
+              <fi:SymbolIconSource Symbol="Prohibited" IconVariant="Regular" />
+            </fa:FANavigationViewItem.IconSource>
+          </fa:FANavigationViewItem>
+
+          <fa:FANavigationViewItem x:Name="NavSettingsItem"
+                                   Content="Settings"
+                                   Tag="{x:Static vm:NavigationSection.Settings}"
+                                   ToolTip.Tip="Settings (Ctrl+5)"
+                                   AutomationProperties.Name="Settings"
+                                   AutomationProperties.AcceleratorKey="Ctrl+5">
+            <fa:FANavigationViewItem.IconSource>
+              <fi:SymbolIconSource Symbol="Settings" IconVariant="Regular" />
+            </fa:FANavigationViewItem.IconSource>
+          </fa:FANavigationViewItem>
+        </fa:FANavigationView.MenuItems>
+
+        <fa:FANavigationView.PaneFooter>
+          <Panel>
+            <Panel IsVisible="{Binding !IsNavigationRailCompact}">
+              <shell:QuietFooterView x:Name="QuietFooter"
+                                     DataContext="{Binding QuietFooter}" />
+            </Panel>
+            <Button x:Name="CompactLootRefreshButton"
+                    IsVisible="{Binding IsNavigationRailCompact}"
+                    Classes="icon-button"
+                    HorizontalAlignment="Center"
+                    Margin="4"
+                    Command="{Binding QuietFooter.CheckLootUpdateCommand}"
+                    ToolTip.Tip="{Binding QuietFooter.LootFooterAutomationName}"
+                    AutomationProperties.Name="Check LOOT Masterlist Update">
+              <fi:SymbolIcon Symbol="ArrowSync"
+                             IconVariant="Regular"
+                             FontSize="16"
+                             AutomationProperties.AccessibilityView="Raw" />
+            </Button>
+          </Panel>
+        </fa:FANavigationView.PaneFooter>
+
+        <!-- Main Split Workbench Body -->
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+          <!-- Top Persistent Environment & Action Ribbon -->
+          <shell:EnvironmentRibbonView x:Name="EnvironmentRibbon"
+                                       Grid.Row="0"
+                                       DataContext="{Binding EnvironmentRibbon}"
+                                       AutomationProperties.LandmarkType="Banner"
+                                       AutomationProperties.AccessibilityView="Control"
+                                       AutomationProperties.Name="Environment and Action Ribbon" />
+
+          <!-- Top Safety Banner Bar (strictly actionable safety/blocking conditions) -->
+          <shell:SafetyBannerBarView x:Name="SafetyBannerBar"
+                                     Grid.Row="1"
+                                     DataContext="{Binding SafetyBanners}"
+                                     AutomationProperties.LandmarkType="Region"
+                                     AutomationProperties.AccessibilityView="Control"
+                                     AutomationProperties.Name="Safety Banners" />
+
+          <!-- 5 View Hosts ready for Slices 14–16 -->
+          <Border x:Name="MainContentHost"
+                  Grid.Row="2"
+                  AutomationProperties.LandmarkType="Main"
+                  AutomationProperties.AccessibilityView="Control"
+                  AutomationProperties.Name="Workbench Content">
+            <Panel>
+              <pages:CleanView x:Name="CleanPageView"
+                               DataContext="{Binding CleanPage}" />
+              <pages:ReportView x:Name="ReportPageView"
+                                DataContext="{Binding ReportPage}"
+                                IsVisible="False" />
+              <pages:BackupsView x:Name="BackupsPageView"
+                                 DataContext="{Binding BackupsPage}"
+                                 IsVisible="False" />
+              <pages:SkipListView x:Name="SkipListPageView"
+                                  DataContext="{Binding SkipListPage}"
+                                  IsVisible="False" />
+              <pages:SettingsView x:Name="SettingsPageView"
+                                  DataContext="{Binding SettingsPage}"
+                                  IsVisible="False" />
+            </Panel>
+          </Border>
+
+          <!-- Collapsible Workbench-Wide Live Log Drawer (Ctrl+L; collapsed by default) -->
+          <Panel Grid.Row="3"
+                 IsVisible="{Binding LiveLogDrawer, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <shell:LiveLogDrawerView x:Name="LiveLogDrawer"
+                                     DataContext="{Binding LiveLogDrawer}"
+                                     AutomationProperties.LandmarkType="Region"
+                                     AutomationProperties.AccessibilityView="Control"
+                                     AutomationProperties.Name="Live Log Drawer" />
+          </Panel>
+        </Grid>
+      </fa:FANavigationView>
+    </Grid>
+
+    <!-- Hidden Windows UIA Live Region Host (Polite + Assertive) -->
+    <a11y:UiaLiveRegionHost x:Name="LiveRegionHost"
+                            Service="{Binding UiaAnnouncements}" />
+  </Panel>
+</windowing:FAAppWindow>

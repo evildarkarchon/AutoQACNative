@@ -1,0 +1,619 @@
+using AutoQACNative.App.Accessibility;
+using AutoQACNative.App.Composition;
+using AutoQACNative.App.Input;
+using AutoQACNative.App.Services;
+using AutoQACNative.App.Tests.ViewModels;
+using AutoQACNative.App.ViewModels;
+using AutoQACNative.App.Views;
+using AutoQACNative.App.Windowing;
+using AutoQACNative.Core.Abstractions;
+using AutoQACNative.Core.Domain;
+using AutoQACNative.Core.Logging;
+using AutoQACNative.Core.Runtime;
+using AutoQACNative.Core.Settings;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using FluentAvalonia.Styling;
+using FluentAvalonia.UI.Controls;
+using FluentAvalonia.UI.Windowing;
+using FluentIcons.Avalonia.Fluent;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using Shouldly;
+using Xunit;
+
+namespace AutoQACNative.App.Tests.Shell;
+
+[Collection("HeadlessMainWindow")]
+public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
+{
+    private readonly string _sandboxRoot;
+    private readonly IAppPaths _appPaths;
+
+    public SplitWorkbenchShellIntegrationTests()
+    {
+        _sandboxRoot = Path.Combine(Path.GetTempPath(), "AutoQACNative.Tests", $"Shell_{Guid.NewGuid():N}");
+        var appDir = Path.Combine(_sandboxRoot, "app");
+        Directory.CreateDirectory(appDir);
+
+        _appPaths = AppPathsResolver.Resolve(new AppPathResolutionOptions
+        {
+            AppBaseDirectory = appDir,
+            CliConfigDir = Path.Combine(_sandboxRoot, "config"),
+            LocalAppDataDirectory = Path.Combine(_sandboxRoot, "localappdata"),
+            TempDirectory = Path.Combine(_sandboxRoot, "temp")
+        });
+    }
+
+    public void Dispose()
+    {
+        HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        if (Directory.Exists(_sandboxRoot))
+        {
+            Directory.Delete(_sandboxRoot, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public void MainWindow_BootsOnClean_WithFAAppWindowChrome_5NavItems_Landmarks_AndLiveRegion()
+    {
+        using var provider = ServiceCompositionRoot.BuildServiceProvider(_appPaths);
+        var window = CreateDiMainWindow(provider);
+
+        window.Show();
+        try
+        {
+            window.ShouldBeAssignableTo<FAAppWindow>();
+            window.Title.ShouldBe("AutoQACNative");
+            window.TitleBar.ExtendsContentIntoTitleBar.ShouldBeTrue();
+            window.TitleBar.Height.ShouldBe(32);
+
+            var vm = (MainWindowViewModel)window.DataContext!;
+            vm.SelectedSection.ShouldBe(NavigationSection.Clean);
+
+            var navView = window.FindControl<FANavigationView>("WorkbenchNavigationView");
+            navView.ShouldNotBeNull();
+            navView!.MenuItems.Count.ShouldBe(5);
+            AutomationProperties.GetLandmarkType(navView).ShouldBe(AutomationLandmarkType.Navigation);
+            AutomationProperties.GetAccessibilityView(navView).ShouldBe(AccessibilityView.Control);
+
+            var ribbon = window.FindControl<Control>("EnvironmentRibbon");
+            ribbon.ShouldNotBeNull();
+            AutomationProperties.GetLandmarkType(ribbon!).ShouldBe(AutomationLandmarkType.Banner);
+            AutomationProperties.GetAccessibilityView(ribbon!).ShouldBe(AccessibilityView.Control);
+
+            var mainHost = window.FindControl<Control>("MainContentHost");
+            mainHost.ShouldNotBeNull();
+            AutomationProperties.GetLandmarkType(mainHost!).ShouldBe(AutomationLandmarkType.Main);
+            AutomationProperties.GetAccessibilityView(mainHost!).ShouldBe(AccessibilityView.Control);
+
+            var liveRegion = window.FindControl<UiaLiveRegionHost>("LiveRegionHost");
+            liveRegion.ShouldNotBeNull();
+            liveRegion!.Service.ShouldBeSameAs(vm.UiaAnnouncements);
+
+            var titleBarText = window.FindControl<TextBlock>("TitleBarDisplayTextBlock");
+            titleBarText.ShouldNotBeNull();
+            titleBarText!.Text.ShouldNotBeNull();
+            titleBarText.Text!.ShouldContain("AutoQACNative");
+            titleBarText.Text!.ShouldContain(vm.SelectedGame!.DisplayName);
+
+            window.FindControl<Control>("CleanPageView")!.IsVisible.ShouldBeTrue();
+            window.FindControl<Control>("ReportPageView")!.IsVisible.ShouldBeFalse();
+            window.FindControl<Control>("BackupsPageView")!.IsVisible.ShouldBeFalse();
+            window.FindControl<Control>("SkipListPageView")!.IsVisible.ShouldBeFalse();
+            window.FindControl<Control>("SettingsPageView")!.IsVisible.ShouldBeFalse();
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public void MainWindow_SwitchesThemesAcrossLightDarkAndHighContrast_AcrossAll5ViewsWithoutErrors()
+    {
+        var themeProbe = new FakeThemePlatformProbe();
+        using var themeService = new ThemeService(themeProbe);
+        var reducedMotionProbe = Substitute.For<IReducedMotionPlatformProbe>();
+        var reducedMotion = new WindowsReducedMotionService(reducedMotionProbe);
+
+        var app = Application.Current!;
+        var originalVariant = app.RequestedThemeVariant;
+
+        themeService.Initialize(app, UiPreferences.Default);
+        themeService.ThemeChanged += (_, s) => reducedMotion.SetHighContrastOverride(s.IsHighContrastActive);
+
+        using var provider = ServiceCompositionRoot.BuildServiceProvider(_appPaths);
+        var vm = provider.GetRequiredService<MainWindowViewModel>();
+        var window = new MainWindow(
+            vm,
+            themeService,
+            provider.GetRequiredService<IWindowBoundsManager>(),
+            provider.GetRequiredService<IActiveRunCloseGuard>(),
+            provider.GetRequiredService<IKeyboardShortcutRouter>(),
+            provider.GetRequiredService<ILandmarkFocusCycler>(),
+            provider.GetRequiredService<IUiaAnnouncementService>(),
+            provider.GetRequiredService<ISettingsService>());
+
+        window.Show();
+        try
+        {
+            ThemeVariant[] variants =
+            [
+                ThemeVariant.Light,
+                ThemeVariant.Dark,
+                FluentAvaloniaTheme.HighContrastTheme
+            ];
+
+            foreach (var variant in variants)
+            {
+                if (variant == FluentAvaloniaTheme.HighContrastTheme)
+                {
+                    themeProbe.SetHighContrast(true);
+                    reducedMotion.IsReducedMotionEnabled.ShouldBeTrue();
+                }
+                else
+                {
+                    themeProbe.SetHighContrast(false);
+                    themeService.SetThemeMode(variant == ThemeVariant.Dark ? AppThemeMode.Dark : AppThemeMode.Light);
+                }
+
+                app.RequestedThemeVariant.ShouldBe(variant);
+
+                foreach (var section in Enum.GetValues<NavigationSection>())
+                {
+                    vm.NavigateToSection(section);
+                    vm.IsLogDrawerExpanded = true;
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                window.TryFindResource("WorkbenchSurfaceCardBrush", variant, out var cardBrush).ShouldBeTrue();
+                cardBrush.ShouldNotBeNull();
+                window.TryFindResource("FocusRingBrush", variant, out var focusBrush).ShouldBeTrue();
+                focusBrush.ShouldNotBeNull();
+            }
+        }
+        finally
+        {
+            themeProbe.SetHighContrast(false);
+            app.RequestedThemeVariant = originalVariant;
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public void MainWindow_VisualTreeAccessibilityAudit_ExposesAccessibleNamesAndRawDecorativeIcons()
+    {
+        using var provider = ServiceCompositionRoot.BuildServiceProvider(_appPaths);
+        var window = CreateDiMainWindow(provider);
+        var vm = (MainWindowViewModel)window.DataContext!;
+
+        window.Show();
+        try
+        {
+            vm.IsLogDrawerExpanded = true;
+
+            foreach (var section in Enum.GetValues<NavigationSection>())
+            {
+                vm.NavigateToSection(section);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+
+                foreach (var descendant in window.GetVisualDescendants())
+                {
+                    if (descendant is SymbolIcon icon)
+                    {
+                        var view = AutomationProperties.GetAccessibilityView(icon);
+                        view.ShouldBe(AccessibilityView.Raw, $"Decorative SymbolIcon ({icon.Symbol}) must use AccessibilityView.Raw.");
+                    }
+
+                    if (descendant is Button button && button.IsVisible && button.IsEffectivelyVisible && button.Focusable)
+                    {
+                        var hasVisibleText = button.Content is string s && !string.IsNullOrWhiteSpace(s)
+                            || button.GetVisualDescendants().OfType<TextBlock>().Any(static tb => tb.IsVisible && !string.IsNullOrWhiteSpace(tb.Text));
+                        var autoName = AutomationProperties.GetName(button);
+                        var labeledBy = AutomationProperties.GetLabeledBy(button);
+
+                        if (!hasVisibleText)
+                        {
+                            (string.IsNullOrWhiteSpace(autoName) && labeledBy is null)
+                                .ShouldBeFalse($"Icon-only {button.GetType().Name} '{button.Name ?? "(unnamed)"}' (TemplatedParent={button.TemplatedParent?.GetType().Name ?? "none"}) must expose AutomationProperties.Name or LabeledBy.");
+                        }
+                    }
+
+                    if (descendant is TextBox textBox && textBox.IsVisible)
+                    {
+                        var autoName = AutomationProperties.GetName(textBox);
+                        var labeledBy = AutomationProperties.GetLabeledBy(textBox);
+                        (string.IsNullOrWhiteSpace(autoName) && labeledBy is null)
+                            .ShouldBeFalse($"TextBox '{textBox.Name ?? "(unnamed)"}' must expose AutomationProperties.Name or LabeledBy.");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public void MainWindow_ResponsiveCollapse_CollapsesRailBelow1100AndInspectorBelow1024()
+    {
+        using var provider = ServiceCompositionRoot.BuildServiceProvider(_appPaths);
+        var window = CreateDiMainWindow(provider);
+        var vm = (MainWindowViewModel)window.DataContext!;
+
+        window.Show();
+        try
+        {
+            var navView = window.FindControl<FANavigationView>("WorkbenchNavigationView")!;
+            var cleanView = window.FindControl<Views.Pages.CleanView>("CleanPageView")!;
+            var inspector = cleanView.InspectorContainer!;
+
+            vm.UpdateViewportWidth(1200);
+            navView.PaneDisplayMode.ShouldBe(FANavigationViewPaneDisplayMode.Left);
+            inspector.IsVisible.ShouldBeTrue();
+
+            vm.UpdateViewportWidth(1060);
+            navView.PaneDisplayMode.ShouldBe(FANavigationViewPaneDisplayMode.LeftCompact);
+            inspector.IsVisible.ShouldBeTrue();
+
+            vm.UpdateViewportWidth(980);
+            navView.PaneDisplayMode.ShouldBe(FANavigationViewPaneDisplayMode.LeftCompact);
+            inspector.IsVisible.ShouldBeFalse();
+
+            vm.UpdateViewportWidth(1200);
+            navView.PaneDisplayMode.ShouldBe(FANavigationViewPaneDisplayMode.Left);
+            inspector.IsVisible.ShouldBeTrue();
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public void MainWindow_KeyboardShortcuts_RouteViewsDrawerSearchRefreshDryRun_NoLiveClean_AndEscSafety()
+    {
+        var harness = CreateMockedWindow();
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        var dryRunCount = 0;
+        var cleanCount = 0;
+        var refreshCount = 0;
+        vm.EnvironmentRibbon.DryRunRequested += (_, _) => dryRunCount++;
+        vm.EnvironmentRibbon.CleanRequested += (_, _) => cleanCount++;
+        vm.CleanPage.RefreshRequested += (_, _) => refreshCount++;
+        vm.EnvironmentRibbon.QueuedPluginCount = 2;
+
+        window.Show();
+        try
+        {
+            // Ctrl+2..Ctrl+5, Ctrl+1 view navigation.
+            RaiseTunnelKey(window, Key.D2, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Report);
+
+            RaiseTunnelKey(window, Key.D3, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Backups);
+
+            RaiseTunnelKey(window, Key.D4, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.SkipList);
+
+            RaiseTunnelKey(window, Key.D5, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Settings);
+
+            RaiseTunnelKey(window, Key.D1, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Clean);
+
+            // Ctrl+L toggles Live Log Drawer.
+            vm.IsLogDrawerExpanded.ShouldBeFalse();
+            RaiseTunnelKey(window, Key.L, KeyModifiers.Control);
+            vm.IsLogDrawerExpanded.ShouldBeTrue();
+
+            // F5 refreshes active view.
+            RaiseTunnelKey(window, Key.F5, KeyModifiers.None);
+            refreshCount.ShouldBe(1);
+
+            // Ctrl+Shift+D triggers Dry Run.
+            RaiseTunnelKey(window, Key.D, KeyModifiers.Control | KeyModifiers.Shift);
+            dryRunCount.ShouldBe(1);
+
+            // Live Clean intentionally has NO global hotkey.
+            RaiseTunnelKey(window, Key.C, KeyModifiers.Control | KeyModifiers.Shift);
+            RaiseTunnelKey(window, Key.Enter, KeyModifiers.Control);
+            cleanCount.ShouldBe(0);
+
+            // Hierarchical Esc: Popover -> Drawer -> Search, NEVER cancelling active runs.
+            vm.EnvironmentRibbon.ToggleOutputPopoverCommand.Execute(null);
+            vm.CleanPage.SearchQuery = "Dawnguard";
+            vm.BeginRun(CleaningMode.DryRun, totalPlugins: 2);
+            vm.EnvironmentRibbon.IsOutputPopoverOpen.ShouldBeFalse(); // run auto-closes popover
+
+            vm.IsLogDrawerExpanded = true;
+            RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            vm.IsLogDrawerExpanded.ShouldBeFalse();
+            vm.IsRunActive.ShouldBeTrue();
+            vm.IsCancelRequested.ShouldBeFalse();
+
+            RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            vm.CleanPage.SearchQuery.ShouldBeEmpty();
+            vm.IsRunActive.ShouldBeTrue();
+            vm.IsCancelRequested.ShouldBeFalse();
+
+            vm.CompleteRun(autoSwitchToReport: false);
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_ActiveRunCloseGuard_InterceptsCloseAndWaitsForAtomicCommitWindow()
+    {
+        var harness = CreateMockedWindow();
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        var runTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelRequested = false;
+        vm.RunCancellationRequested += (_, _) => cancelRequested = true;
+
+        ActiveRunClosePrompt? receivedPrompt = null;
+        window.CloseConfirmationHandler = prompt =>
+        {
+            receivedPrompt = prompt;
+            return Task.FromResult(true);
+        };
+
+        var windowClosed = false;
+        window.Closed += (_, _) => windowClosed = true;
+
+        window.Show();
+        vm.BeginRun(CleaningMode.LiveClean, totalPlugins: 3, runCompletionTask: runTcs.Task);
+        vm.SetAtomicCommitWindow(true);
+
+        // User triggers Close during non-cancellable atomic commit window.
+        window.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        receivedPrompt.ShouldNotBeNull();
+        receivedPrompt!.IsInNonCancellableCommit.ShouldBeTrue();
+        cancelRequested.ShouldBeTrue();
+        windowClosed.ShouldBeFalse();
+
+        // Releasing the atomic commit window and finishing the run allows teardown.
+        vm.SetAtomicCommitWindow(false);
+        runTcs.TrySetResult();
+
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Dispatcher.UIThread.RunJobs();
+
+        windowClosed.ShouldBeTrue();
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_SafetyBannerVsQuietFooter_RoutesCriticalBannerToAssertiveUiaAndKeepsLootQuiet()
+    {
+        var corruptUserlistSnapshot = await ViewModelTestHarness.CreateRealLootSnapshotAsync(
+            _sandboxRoot,
+            TargetGame.SkyrimSE,
+            customUserlistYaml: "plugins: [invalid");
+
+        var harness = CreateMockedWindow(corruptUserlistSnapshot);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(TestContext.Current.CancellationToken);
+            Dispatcher.UIThread.RunJobs();
+
+            // Corrupt LOOT userlist stays strictly in QuietFooter; top SafetyBannerBar stays hidden.
+            vm.QuietFooter.HasSubduedIssue.ShouldBeTrue();
+            vm.SafetyBanners.HasBanners.ShouldBeFalse();
+            window.FindControl<Control>("SafetyBannerBar")!.IsVisible.ShouldBeFalse();
+
+            // Disabling in-place Backups surfaces a Critical SafetyBanner AND emits an Assertive UIA announcement.
+            await vm.EnvironmentRibbon.SetBackupEnabledAsync(false);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.SafetyBanners.HasCriticalBanner.ShouldBeTrue();
+            window.FindControl<Control>("SafetyBannerBar")!.IsVisible.ShouldBeTrue();
+            var liveRegion = window.FindControl<UiaLiveRegionHost>("LiveRegionHost")!;
+            liveRegion.AssertiveRegion.Text.ShouldNotBeNull();
+            liveRegion.AssertiveRegion.Text!.ShouldContain("In-Place Backups Disabled");
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_BoundsClampingAndResetWindowLayout_RestoresSafePlacement()
+    {
+        var boundsManager = new WindowBoundsManager();
+        var primaryScreen = new ScreenDescriptor(
+            Bounds: new PixelRect(0, 0, 1920, 1080),
+            WorkingArea: new PixelRect(0, 0, 1920, 1040),
+            Scaling: 1.5,
+            IsPrimary: true,
+            DisplayName: "Laptop 150%");
+
+        // Off-screen persisted bounds clamp cleanly onto the primary screen's working area.
+        var offscreenPersisted = new WindowBoundsSettings(-9000, -4000, 1200, 740, IsMaximized: false);
+        var resolved = boundsManager.ResolvePlacement(offscreenPersisted, [primaryScreen]);
+        resolved.WasClampedOrReset.ShouldBeTrue();
+        resolved.Position.X.ShouldBeGreaterThanOrEqualTo(0);
+        resolved.Position.Y.ShouldBeGreaterThanOrEqualTo(0);
+
+        // Reset Window Layout command in SettingsViewModel clears persisted WindowBounds and triggers MainWindow reset.
+        var harness = CreateMockedWindow();
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        window.Show();
+        try
+        {
+            await vm.SettingsPage.ResetWindowLayoutCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+
+            window.Width.ShouldBeGreaterThanOrEqualTo(WindowBoundsManager.MinWidth);
+            window.Height.ShouldBeGreaterThanOrEqualTo(WindowBoundsManager.MinHeight);
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [Fact]
+    public void ServiceCompositionRoot_ResolvesAllShellThemeAccessibilityInputAndWindowingServices()
+    {
+        using var provider = ServiceCompositionRoot.BuildServiceProvider(_appPaths);
+
+        provider.GetRequiredService<IThemeService>().ShouldBeSameAs(provider.GetRequiredService<IThemeService>());
+        provider.GetRequiredService<IReducedMotionService>().ShouldBeSameAs(provider.GetRequiredService<IReducedMotionService>());
+        provider.GetRequiredService<IUiaAnnouncementService>().ShouldBeSameAs(provider.GetRequiredService<IUiaAnnouncementService>());
+        provider.GetRequiredService<IKeyboardShortcutRouter>().ShouldBeSameAs(provider.GetRequiredService<IKeyboardShortcutRouter>());
+        provider.GetRequiredService<ILandmarkFocusCycler>().ShouldNotBeSameAs(provider.GetRequiredService<ILandmarkFocusCycler>());
+        provider.GetRequiredService<IWindowBoundsManager>().ShouldBeSameAs(provider.GetRequiredService<IWindowBoundsManager>());
+        provider.GetRequiredService<IActiveRunCloseGuard>().ShouldBeSameAs(provider.GetRequiredService<IActiveRunCloseGuard>());
+
+        using var vm = provider.GetRequiredService<MainWindowViewModel>();
+        vm.LiveLogDrawer.ShouldNotBeNull();
+        vm.ActiveRunCloseGuard.ShouldBeSameAs(provider.GetRequiredService<IActiveRunCloseGuard>());
+        vm.UiaAnnouncements.ShouldBeSameAs(provider.GetRequiredService<IUiaAnnouncementService>());
+    }
+
+    private static MainWindow CreateDiMainWindow(IServiceProvider provider)
+        => new(
+            provider.GetRequiredService<MainWindowViewModel>(),
+            provider.GetRequiredService<IThemeService>(),
+            provider.GetRequiredService<IWindowBoundsManager>(),
+            provider.GetRequiredService<IActiveRunCloseGuard>(),
+            provider.GetRequiredService<IKeyboardShortcutRouter>(),
+            provider.GetRequiredService<ILandmarkFocusCycler>(),
+            provider.GetRequiredService<IUiaAnnouncementService>(),
+            provider.GetRequiredService<ISettingsService>());
+
+    private (MainWindow Window, MainWindowViewModel ViewModel) CreateMockedWindow(
+        LootMetadataSnapshot? lootSnapshot = null)
+    {
+        var registry = ViewModelTestHarness.CreateGameRegistry(out _, out _);
+        var settings = new InMemorySettingsService();
+        var discovery = Substitute.For<IGameDiscoveryService>();
+        discovery.ResolveEnvironment(TargetGame.SkyrimSE, Arg.Any<TargetGameSettings?>())
+            .Returns(_ => ViewModelTestHarness.CreateEnvironment(TargetGame.SkyrimSE, RuntimeEnvironmentKind.Mo2Usvfs));
+        discovery.ResolveEnvironment(TargetGame.Fallout4, Arg.Any<TargetGameSettings?>())
+            .Returns(_ => ViewModelTestHarness.CreateEnvironment(TargetGame.Fallout4, RuntimeEnvironmentKind.VortexDeployed));
+
+        var skipList = Substitute.For<ISkipListService>();
+        skipList.CurrentDocument.Returns(UserSkipListDocument.Empty);
+        skipList.GetHardBlockedMasters(Arg.Any<TargetGame>()).Returns([PluginKey.Parse("Skyrim.esm")]);
+        skipList.GetBundledRules(Arg.Any<TargetGame>()).Returns(Array.Empty<BundledSkipRule>());
+        skipList.LoadAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SkipListLoadResult(true, UserSkipListDocument.Empty)));
+
+        var loot = Substitute.For<ILootMetadataService>();
+        if (lootSnapshot is not null)
+        {
+            loot.LoadAsync(Arg.Any<TargetGame>(), Arg.Any<LootLoadOptions>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(lootSnapshot));
+        }
+
+        var altOutput = Substitute.For<IAlternateOutputService>();
+        altOutput.ValidateOutputDirectory(Arg.Any<string>(), Arg.Any<string?>())
+            .Returns(call => new AlternateOutputValidationResult(true, call.ArgAt<string?>(1)));
+
+        var diskProbe = Substitute.For<IDiskSpaceProbe>();
+        var shell = Substitute.For<IPlatformShellService>();
+        var closeGuard = new ActiveRunCloseGuard();
+        var uia = new UiaAnnouncementService();
+        var ringBuffer = new LogRingBuffer();
+        var healthMonitor = new LogSinkHealthMonitor();
+
+        var themeService = Substitute.For<IThemeService>();
+        var reducedMotion = Substitute.For<IReducedMotionService>();
+
+        var vm = new MainWindowViewModel(
+            registry,
+            settings,
+            LaunchOptions.Empty,
+            discovery,
+            skipList,
+            loot,
+            altOutput,
+            diskProbe,
+            shell,
+            themeService,
+            closeGuard,
+            uia,
+            reducedMotion,
+            ringBuffer,
+            healthMonitor,
+            _appPaths);
+
+        var window = new MainWindow(
+            vm,
+            themeService: null,
+            windowBoundsManager: new WindowBoundsManager(),
+            activeRunCloseGuard: closeGuard,
+            shortcutRouter: new KeyboardShortcutRouter(),
+            landmarkCycler: new WorkbenchLandmarkCycler(),
+            uiaAnnouncementService: uia,
+            settingsService: settings);
+
+        return (window, vm);
+    }
+
+    private static void RaiseTunnelKey(Window window, Key key, KeyModifiers modifiers)
+    {
+        var args = new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent,
+            Key = key,
+            KeyModifiers = modifiers,
+            Source = window
+        };
+
+        window.RaiseEvent(args);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private sealed class FakeThemePlatformProbe : IThemePlatformProbe
+    {
+        private bool _highContrast;
+
+        public event EventHandler? PlatformThemeChanged;
+
+        public bool IsHighContrastActive() => _highContrast;
+
+        public bool IsMicaSupported() => true;
+
+        public void SetHighContrast(bool active)
+        {
+            _highContrast = active;
+            PlatformThemeChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+}
