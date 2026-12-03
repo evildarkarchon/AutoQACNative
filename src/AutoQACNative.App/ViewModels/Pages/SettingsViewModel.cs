@@ -103,7 +103,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             return;
         }
 
-        _ = PersistUiUpdateAsync(ui => ui with { ThemeMode = value });
+        ViewModelTaskHelpers.FireAndForgetSafe(() => PersistUiUpdateAsync(ui => ui with { ThemeMode = value }));
     }
 
     partial void OnFollowSystemAccentColorChanged(bool value)
@@ -113,7 +113,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             return;
         }
 
-        _ = PersistUiUpdateAsync(ui => ui with { FollowSystemAccentColor = value });
+        ViewModelTaskHelpers.FireAndForgetSafe(() => PersistUiUpdateAsync(ui => ui with { FollowSystemAccentColor = value }));
     }
 
     partial void OnUseMicaBackdropChanged(bool value)
@@ -123,7 +123,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             return;
         }
 
-        _ = PersistUiUpdateAsync(ui => ui with { UseMicaBackdrop = value });
+        ViewModelTaskHelpers.FireAndForgetSafe(() => PersistUiUpdateAsync(ui => ui with { UseMicaBackdrop = value }));
     }
 
     partial void OnVerboseDiagnosticLoggingChanged(bool value)
@@ -133,7 +133,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             return;
         }
 
-        _ = _settingsService.UpdateAsync(s => s with { VerboseDiagnosticLogging = value });
+        ViewModelTaskHelpers.FireAndForgetSafe(() => _settingsService.UpdateAsync(s => s with { VerboseDiagnosticLogging = value }));
     }
 
     partial void OnCheckForAppUpdatesOnLaunchChanged(bool value)
@@ -143,7 +143,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
             return;
         }
 
-        _ = _settingsService.UpdateAsync(s => s with { CheckForAppUpdatesOnLaunch = value });
+        ViewModelTaskHelpers.FireAndForgetSafe(() => _settingsService.UpdateAsync(s => s with { CheckForAppUpdatesOnLaunch = value }));
     }
 
     [RelayCommand]
@@ -158,7 +158,7 @@ public sealed partial class SettingsViewModel : PageViewModelBase
                 InspectorExpanded = true,
                 LogDrawerHeight = UiPreferences.DefaultLogDrawerHeight
             }
-        }).ConfigureAwait(false);
+        });
 
         AppearancePreferencesChanged?.Invoke(this, updated.Ui);
         ResetWindowLayoutRequested?.Invoke(this, EventArgs.Empty);
@@ -166,12 +166,12 @@ public sealed partial class SettingsViewModel : PageViewModelBase
 
     private async Task PersistUiUpdateAsync(Func<UiPreferences, UiPreferences> updater)
     {
-        var updated = await _settingsService.UpdateAsync(s => s with { Ui = updater(s.Ui) }).ConfigureAwait(false);
+        var updated = await _settingsService.UpdateAsync(s => s with { Ui = updater(s.Ui) });
         AppearancePreferencesChanged?.Invoke(this, updated.Ui);
     }
 
     protected override void OnEmptyStateAction()
     {
-        _ = ResetWindowLayoutAsync();
+        ViewModelTaskHelpers.FireAndForgetSafe(ResetWindowLayoutAsync);
     }
 }

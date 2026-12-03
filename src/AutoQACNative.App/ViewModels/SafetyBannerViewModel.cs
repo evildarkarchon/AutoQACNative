@@ -248,7 +248,7 @@ public sealed partial class SafetyBannerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanModifyConfiguration))]
     private async Task EnableBackupsAsync()
     {
-        var updated = await _settingsService.UpdateAsync(static s => s with { BackupEnabled = true }).ConfigureAwait(false);
+        var updated = await _settingsService.UpdateAsync(static s => s with { BackupEnabled = true });
         _isInPlaceBackupsDisabled = !_isAlternateOutputEnabled && !updated.BackupEnabled;
         RebuildBanners();
     }
@@ -266,7 +266,7 @@ public sealed partial class SafetyBannerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanModifyConfiguration))]
     private async Task ReloadSkipListAsync()
     {
-        var loadResult = await _skipListService.LoadAsync().ConfigureAwait(false);
+        var loadResult = await _skipListService.LoadAsync();
         _corruptSkipListError = loadResult.IsValid ? null : loadResult.Error;
         RebuildBanners();
 
@@ -279,7 +279,7 @@ public sealed partial class SafetyBannerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanModifyConfiguration))]
     private async Task ResetCorruptSkipListAsync()
     {
-        await _skipListService.ResetCorruptFileAsync(quarantineCorruptCopy: true).ConfigureAwait(false);
+        await _skipListService.ResetCorruptFileAsync(quarantineCorruptCopy: true);
         _corruptSkipListError = _skipListService.IsCorrupt ? _skipListService.LoadError : null;
         RebuildBanners();
 

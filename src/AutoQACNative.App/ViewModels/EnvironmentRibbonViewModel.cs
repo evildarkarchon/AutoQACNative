@@ -36,6 +36,9 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
 
     private bool _suppressSelectionSideEffects;
     private bool _suppressOutputSideEffects;
+    private int _ownSettingsUpdateDepth;
+
+    internal bool IsPersistingOwnSettings => _ownSettingsUpdateDepth > 0;
 
     public EnvironmentRibbonViewModel(
         IGameRegistry gameRegistry,
@@ -378,11 +381,11 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
         }
 
         var game = SelectedGame.Game;
-        var updated = await _settingsService.UpdateAsync(s =>
+        var updated = await UpdateSettingsAsOwnAsync(s =>
         {
             var current = s.GetGameSettings(game);
             return s.WithGameSettings(game, current with { AlternateOutputEnabled = false });
-        }).ConfigureAwait(false);
+        });
 
         ApplyUpdatedOutputSettings(updated, game);
     }
@@ -395,11 +398,11 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
         }
 
         var game = SelectedGame.Game;
-        var updated = await _settingsService.UpdateAsync(s =>
+        var updated = await UpdateSettingsAsOwnAsync(s =>
         {
             var current = s.GetGameSettings(game);
             return s.WithGameSettings(game, current with { AlternateOutputEnabled = true });
-        }).ConfigureAwait(false);
+        });
 
         ApplyUpdatedOutputSettings(updated, game);
     }
@@ -411,9 +414,7 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
             return;
         }
 
-        var updated = await _settingsService
-            .UpdateAsync(s => s with { BackupEnabled = enabled })
-            .ConfigureAwait(false);
+        var updated = await UpdateSettingsAsOwnAsync(s => s with { BackupEnabled = enabled });
 
         if (SelectedGame is not null)
         {
@@ -429,9 +430,7 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
         }
 
         var normalized = retentionCount is { } count ? Math.Max(1, count) : (int?)null;
-        var updated = await _settingsService
-            .UpdateAsync(s => s with { BackupRetentionCount = normalized })
-            .ConfigureAwait(false);
+        var updated = await UpdateSettingsAsOwnAsync(s => s with { BackupRetentionCount = normalized });
 
         if (SelectedGame is not null)
         {
@@ -447,11 +446,11 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
         }
 
         var game = SelectedGame.Game;
-        var updated = await _settingsService.UpdateAsync(s =>
+        var updated = await UpdateSettingsAsOwnAsync(s =>
         {
             var current = s.GetGameSettings(game);
             return s.WithGameSettings(game, current with { AlternateOutputDir = directoryPath });
-        }).ConfigureAwait(false);
+        });
 
         ApplyUpdatedOutputSettings(updated, game);
     }
@@ -464,11 +463,11 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
         }
 
         var game = SelectedGame.Game;
-        var updated = await _settingsService.UpdateAsync(s =>
+        var updated = await UpdateSettingsAsOwnAsync(s =>
         {
             var current = s.GetGameSettings(game);
             return s.WithGameSettings(game, current with { AlternateOutputZip = archiveAsZip });
-        }).ConfigureAwait(false);
+        });
 
         ApplyUpdatedOutputSettings(updated, game);
     }
@@ -481,7 +480,7 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
         }
 
         var game = SelectedGame.Game;
-        var updated = await _settingsService.UpdateAsync(s =>
+        var updated = await UpdateSettingsAsOwnAsync(s =>
         {
             var current = s.GetGameSettings(game);
             return s.WithGameSettings(game, current with
@@ -489,7 +488,7 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
                 SelectedInstallSource = StoreEdition.Manual,
                 CustomDataPath = customDataDirectory
             });
-        }).ConfigureAwait(false);
+        });
 
         RefreshForActiveGame(updated);
     }
@@ -586,13 +585,14 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
 
         IsOutputPopoverOpen = false;
 
-        if (newValue is not null)
-        {
-            _ = PersistSelectedGameAsync(newValue.Game);
-        }
-
         RefreshForActiveGame(_settingsService.Current);
         GameSelectionChanged?.Invoke(this, newValue);
+
+        if (newValue is not null)
+        {
+            var gameToPersist = newValue.Game;
+            ViewModelTaskHelpers.FireAndForgetSafe(() => PersistSelectedGameAsync(gameToPersist));
+        }
     }
 
     partial void OnSelectedInstallOptionChanged(InstallSourceOption? oldValue, InstallSourceOption? newValue)
@@ -617,7 +617,8 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
             return;
         }
 
-        _ = PersistInstallOptionAsync(SelectedGame.Game, newValue);
+        var gameToPersist = SelectedGame.Game;
+        ViewModelTaskHelpers.FireAndForgetSafe(() => PersistInstallOptionAsync(gameToPersist, newValue));
     }
 
     partial void OnIsAlternateOutputEnabledChanged(bool oldValue, bool newValue)
@@ -644,7 +645,7 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
 
         ValidateAlternateOutput();
         NotifyRunCommandsCanExecuteChanged();
-        _ = newValue ? SetAlternateOutputModeAsync() : SetInPlaceOutputModeAsync();
+        ViewModelTaskHelpers.FireAndForgetSafe(() => newValue ? SetAlternateOutputModeAsync() : SetInPlaceOutputModeAsync());
     }
 
     partial void OnBackupEnabledChanged(bool oldValue, bool newValue)
@@ -669,7 +670,7 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
             return;
         }
 
-        _ = SetBackupEnabledAsync(newValue);
+        ViewModelTaskHelpers.FireAndForgetSafe(() => SetBackupEnabledAsync(newValue));
     }
 
     partial void OnAlternateOutputZipChanged(bool oldValue, bool newValue)
@@ -694,14 +695,24 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
             return;
         }
 
-        _ = SetAlternateOutputZipAsync(newValue);
+        ViewModelTaskHelpers.FireAndForgetSafe(() => SetAlternateOutputZipAsync(newValue));
     }
 
     private async Task PersistSelectedGameAsync(TargetGame game)
     {
-        var updated = await _settingsService
-            .UpdateAsync(s => s with { LastSelectedGame = game })
-            .ConfigureAwait(false);
+        await UpdateSettingsAsOwnAsync(s => s with { LastSelectedGame = game });
+    }
+
+    private async Task PersistInstallOptionAsync(TargetGame game, InstallSourceOption option)
+    {
+        var updated = await UpdateSettingsAsOwnAsync(s =>
+        {
+            var current = s.GetGameSettings(game);
+            var next = option.IsManualOverride
+                ? current with { SelectedInstallSource = StoreEdition.Manual }
+                : current with { SelectedInstallSource = option.Edition, CustomDataPath = null };
+            return s.WithGameSettings(game, next);
+        });
 
         if (SelectedGame?.Game == game)
         {
@@ -709,20 +720,16 @@ public sealed partial class EnvironmentRibbonViewModel : ObservableObject
         }
     }
 
-    private async Task PersistInstallOptionAsync(TargetGame game, InstallSourceOption option)
+    private async Task<AppSettings> UpdateSettingsAsOwnAsync(Func<AppSettings, AppSettings> updater)
     {
-        var updated = await _settingsService.UpdateAsync(s =>
+        _ownSettingsUpdateDepth++;
+        try
         {
-            var current = s.GetGameSettings(game);
-            var next = option.IsManualOverride
-                ? current with { SelectedInstallSource = StoreEdition.Manual }
-                : current with { SelectedInstallSource = option.Edition, CustomDataPath = null };
-            return s.WithGameSettings(game, next);
-        }).ConfigureAwait(false);
-
-        if (SelectedGame?.Game == game)
+            return await _settingsService.UpdateAsync(updater);
+        }
+        finally
         {
-            RefreshForActiveGame(updated);
+            _ownSettingsUpdateDepth--;
         }
     }
 

@@ -157,8 +157,7 @@ public sealed partial class QuietFooterViewModel : ObservableObject
         try
         {
             var snapshot = await _lootMetadataService
-                .LoadAsync(targetGame, loadOptions, cancellationToken)
-                .ConfigureAwait(false);
+                .LoadAsync(targetGame, loadOptions, cancellationToken);
 
             // Guard against stale async completion after switching Target Games.
             if (_activeGameDescriptor?.Game != targetGame)
@@ -236,8 +235,7 @@ public sealed partial class QuietFooterViewModel : ObservableObject
         try
         {
             var result = await _lootMetadataService
-                .RefreshMasterlistAsync(targetGame, force: true, loadOptions, cancellationToken)
-                .ConfigureAwait(false);
+                .RefreshMasterlistAsync(targetGame, force: true, loadOptions, cancellationToken);
 
             if (_activeGameDescriptor?.Game != targetGame)
             {
@@ -313,8 +311,7 @@ public sealed partial class QuietFooterViewModel : ObservableObject
         }
 
         await _settingsService
-            .UpdateAsync(s => s with { DismissedUpdateVersion = update.Version })
-            .ConfigureAwait(false);
+            .UpdateAsync(s => s with { DismissedUpdateVersion = update.Version });
 
         IsCurrentAppUpdateDismissed = true;
     }

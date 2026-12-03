@@ -270,9 +270,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        await _skipListService.LoadAsync(cancellationToken).ConfigureAwait(false);
+        await _skipListService.LoadAsync(cancellationToken);
         SyncSafetyAndSkipListState();
-        await QuietFooter.LoadMetadataAsync(cancellationToken).ConfigureAwait(false);
+        await QuietFooter.LoadMetadataAsync(cancellationToken);
     }
 
     public void UpdateViewportWidth(double width)
@@ -537,7 +537,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CleanPage.ApplyUiPreferences(uiPrefs);
         LogDrawerHeight = uiPrefs.LogDrawerHeight;
 
-        if (!IsRunActive)
+        if (!IsRunActive && !EnvironmentRibbon.IsPersistingOwnSettings)
         {
             EnvironmentRibbon.RefreshForActiveGame(updated);
         }
@@ -561,7 +561,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (triggerLootLoad && SelectedGame is not null)
         {
-            _ = QuietFooter.LoadMetadataAsync();
+            ViewModelTaskHelpers.FireAndForgetSafe(() => QuietFooter.LoadMetadataAsync());
         }
     }
 

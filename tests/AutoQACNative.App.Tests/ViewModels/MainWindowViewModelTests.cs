@@ -273,4 +273,175 @@ public sealed class MainWindowViewModelTests : IDisposable
         sut.SafetyBanners.HasBanners.ShouldBeFalse();
         sut.EnvironmentRibbon.IsExecutionBlocked.ShouldBeFalse();
     }
+
+    [Fact]
+    public void SwitchingTargetGame_ResolvesEnvironmentOncePerSwitch()
+    {
+        using var sut = CreateSut();
+        _discoveryService.ClearReceivedCalls();
+
+        sut.SelectedGame = _fallout4;
+
+        _discoveryService.Received(1)
+            .ResolveEnvironment(TargetGame.Fallout4, Arg.Any<TargetGameSettings?>());
+        _discoveryService.DidNotReceive()
+            .ResolveEnvironment(TargetGame.SkyrimSE, Arg.Any<TargetGameSettings?>());
+    }
+
+    [Fact]
+    public async Task FailingSettingsPersistenceFromPropertySetter_NeverLeaksUnobservedException()
+    {
+        var failingSettings = Substitute.For<ISettingsService>();
+        failingSettings.Current.Returns(AppSettings.Default);
+        failingSettings.UpdateAsync(Arg.Any<Func<AppSettings, AppSettings>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<AppSettings>(new IOException("Simulated disk write failure")));
+
+        var unobservedExceptions = new List<Exception>();
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            unobservedExceptions.Add(e.Exception);
+            e.SetObserved();
+        };
+
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            using var sut = new MainWindowViewModel(
+                _gameRegistry,
+                failingSettings,
+                LaunchOptions.Empty,
+                _discoveryService,
+                _skipListService,
+                _lootMetadataService,
+                _alternateOutputService,
+                _diskSpaceProbe,
+                _platformShell);
+
+            sut.SelectedGame = _fallout4;
+            sut.SettingsPage.ThemeMode = AppThemeMode.Dark;
+
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            unobservedExceptions.ShouldBeEmpty();
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+    }
+
+    [Fact]
+    public async Task AsyncViewModelMutations_PreserveCallerSynchronizationContext()
+    {
+        var previousContext = SynchronizationContext.Current;
+        var recordingContext = new RecordingSynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(recordingContext);
+
+        try
+        {
+            var asyncSettings = new AsyncYieldingSettingsService();
+            var asyncSkipList = Substitute.For<ISkipListService>();
+            asyncSkipList.IsCorrupt.Returns(false);
+            asyncSkipList.CurrentDocument.Returns(UserSkipListDocument.Empty);
+            asyncSkipList.GetHardBlockedMasters(Arg.Any<TargetGame>()).Returns([PluginKey.Parse("Skyrim.esm")]);
+            asyncSkipList.GetBundledRules(Arg.Any<TargetGame>()).Returns(Array.Empty<BundledSkipRule>());
+            asyncSkipList.LoadAsync(Arg.Any<CancellationToken>())
+                .Returns(async _ =>
+                {
+                    await Task.Yield();
+                    return new SkipListLoadResult(true, UserSkipListDocument.Empty);
+                });
+
+            var snapshot = await ViewModelTestHarness.CreateRealLootSnapshotAsync(_sandboxRoot, TargetGame.SkyrimSE);
+            var asyncLoot = Substitute.For<ILootMetadataService>();
+            asyncLoot.LoadAsync(Arg.Any<TargetGame>(), Arg.Any<LootLoadOptions>(), Arg.Any<CancellationToken>())
+                .Returns(async _ =>
+                {
+                    await Task.Yield();
+                    return snapshot;
+                });
+
+            using var sut = new MainWindowViewModel(
+                _gameRegistry,
+                asyncSettings,
+                LaunchOptions.Empty,
+                _discoveryService,
+                asyncSkipList,
+                asyncLoot,
+                _alternateOutputService,
+                _diskSpaceProbe,
+                _platformShell);
+
+            var observedBannersOnContext = false;
+            sut.SafetyBanners.BannersChanged += (_, _) =>
+            {
+                if (SynchronizationContext.Current == recordingContext)
+                {
+                    observedBannersOnContext = true;
+                }
+            };
+
+            await sut.InitializeAsync(TestContext.Current.CancellationToken);
+            await sut.EnvironmentRibbon.SetBackupEnabledAsync(false);
+
+            recordingContext.PostCount.ShouldBeGreaterThan(0);
+            observedBannersOnContext.ShouldBeTrue();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
+    private sealed class RecordingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            var prev = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                d(state);
+            }
+            finally
+            {
+                SetSynchronizationContext(prev);
+            }
+        }
+    }
+
+    private sealed class AsyncYieldingSettingsService : ISettingsService
+    {
+        public AppSettings Current { get; private set; } = AppSettings.Default;
+        public SettingsLoadWarning? LastLoadWarning => null;
+        public event EventHandler<AppSettings>? SettingsChanged;
+
+        public async Task<SettingsLoadResult> LoadAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            return new SettingsLoadResult(Current);
+        }
+
+        public async Task SaveAsync(AppSettings settings, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            Current = settings.Normalize();
+            SettingsChanged?.Invoke(this, Current);
+        }
+
+        public async Task<AppSettings> UpdateAsync(Func<AppSettings, AppSettings> updater, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            Current = updater(Current).Normalize();
+            SettingsChanged?.Invoke(this, Current);
+            return Current;
+        }
+    }
 }
