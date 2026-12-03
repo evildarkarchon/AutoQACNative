@@ -34,10 +34,9 @@ public static class SkyrimSemanticRules
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        // Rule module wiring points (populated as sibling rule modules merge):
-        // SkyrimSortedArrayAndPriorityRules.Register(builder);
-        // SkyrimFloatColorAndUnusedRules.Register(builder);
-        // SkyrimVisibilityFlagAndStringRules.Register(builder);
-        // SkyrimNormalizationAndWorkaroundRules.Register(builder);
+        SkyrimSortedArrayAndPriorityRules.Register(builder);
+        SkyrimFloatColorAndUnusedRules.Register(builder);
+        SkyrimVisibilityFlagAndStringRules.Register(builder);
+        SkyrimNormalizationAndWorkaroundRules.Register(builder);
     }
 }
