@@ -202,6 +202,44 @@ public sealed class CleaningEngineQueuePolicyAndCancellationTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_CancellationDuringPreFlightLootLoad_ReturnsCancelledPartialReportWithNotRunAndEmitsRunCompleted()
+    {
+        using var harness = new CleaningEngineTestHarness();
+        var (_, targetKey, _) = CreateSimpleItmMod(harness, "Base.esm", "PreFlightCancel.esp");
+
+        using var cts = new CancellationTokenSource();
+        var lootMock = Substitute.For<ILootMetadataService>();
+        lootMock.LoadAsync(TargetGame.SkyrimSE, Arg.Any<LootLoadOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                cts.Cancel();
+                call.ArgAt<CancellationToken>(2).ThrowIfCancellationRequested();
+                return Task.FromResult<LootMetadataSnapshot>(null!);
+            });
+
+        using var provider = harness.BuildServiceProvider(services => services.AddSingleton(lootMock));
+        var engine = provider.GetRequiredService<ICleaningEngine>();
+        var recorder = new SynchronousProgressRecorder();
+
+        var report = await engine.ExecuteAsync(
+            new CleaningQueueRequest
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                DataDirectory = harness.DataDir,
+                Plugins = [PluginKey.Parse(targetKey.FileName)],
+                Mode = CleaningMode.LiveClean
+            },
+            recorder,
+            cts.Token);
+
+        report.WasCancelled.ShouldBeTrue();
+        report.FatalError.ShouldBeNull();
+        report.NotRunCount.ShouldBe(1);
+        report.Results.Single().Status.ShouldBe(CleaningStatus.NotRun);
+        recorder.Events.Last().ShouldBeOfType<RunCompletedProgressEvent>();
+    }
+
+    [Fact]
     public async Task ExecuteAsync_EnforcesHardBlockedMasters_SkipListRules_AndAllowsDownstreamDependent()
     {
         using var harness = new CleaningEngineTestHarness();

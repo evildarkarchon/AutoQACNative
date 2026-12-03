@@ -248,8 +248,21 @@ internal sealed class CleaningEngine : ICleaningEngine
                 totalHeadersToInspect: deduplicatedSelection.Count);
 
             // Best-effort advisory LOOT metadata snapshot (never blocks cleaning if unavailable).
-            var lootSnapshot = await TryLoadLootSnapshotAsync(request.TargetGame, cancellationToken)
-                .ConfigureAwait(false);
+            LootMetadataSnapshot? lootSnapshot;
+            try
+            {
+                lootSnapshot = await TryLoadLootSnapshotAsync(request.TargetGame, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                wasCancelled = true;
+                AppendNotRunResults(deduplicatedSelection, results, tracker);
+                return BuildAndReportRunCompleted(
+                    runId, request, normalizedDataDir, startedAtUtc,
+                    wasCancelled, fatalError: null, backupDirectory: null, alternateOutputPath: null,
+                    results, runWarnings, tracker);
+            }
 
             // Build full execution order list for RunStartedProgressEvent (runnable + blockers in plan order).
             var plannedOrder = new List<PluginKey>(queuePlan.ExecutionOrder.Count + queuePlan.Blockers.Count);
@@ -1802,6 +1815,13 @@ internal sealed class CleaningEngine : ICleaningEngine
                 deletedNavmeshCount);
         }
 
+        // When a Plugin finishes AlreadyClean without writing to disk, never emit phantom
+        // EmptyGroupsRemoved counts or EmptyGroup(Pruned) findings that were not committed.
+        var effectiveEmptyGroupsRemoved = status == CleaningStatus.AlreadyClean ? 0 : emptyGroupsRemoved;
+        var effectiveFindings = status == CleaningStatus.AlreadyClean && findings.Count > 0
+            ? findings.Where(static f => f.Category != CleaningFindingCategory.EmptyGroup).ToArray()
+            : findings;
+
         return new PluginCleaningResult
         {
             Plugin = plugin,
@@ -1809,7 +1829,7 @@ internal sealed class CleaningEngine : ICleaningEngine
             ItmCount = itmCount,
             UdrCount = udrCount,
             DeletedNavmeshCount = deletedNavmeshCount,
-            EmptyGroupsRemoved = emptyGroupsRemoved,
+            EmptyGroupsRemoved = effectiveEmptyGroupsRemoved,
             PassesExecuted = passesExecuted,
             PreCleanCrc32 = preCleanCrc32,
             PostCleanCrc32 = postCleanCrc32,
@@ -1817,7 +1837,7 @@ internal sealed class CleaningEngine : ICleaningEngine
             LootStatus = comparison?.PreCleanStatus ?? preCleanLootStatus,
             LootComparison = comparison,
             Duration = duration,
-            Findings = findings,
+            Findings = effectiveFindings,
             Warnings = warnings
         };
     }

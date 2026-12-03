@@ -384,4 +384,44 @@ public sealed class CleaningEngineMultiPassTests
         report.BackupDirectory.ShouldBeNull();
         File.ReadAllBytes(targetPath).ShouldBe(originalBytes);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_PreExistingEmptyGroupOnly_ReturnsAlreadyCleanWithZeroPhantomEmptyGroupFindings()
+    {
+        using var harness = new CleaningEngineTestHarness();
+
+        var masterKey = ModKey.FromNameAndExtension("BaseMaster.esm");
+        var targetKey = ModKey.FromNameAndExtension("EmptyGroupOnly.esp");
+
+        var masterTes4 = BinaryPluginTestBuilder.BuildTes4(flags: BinaryPluginTestBuilder.EsmFlag, numRecords: 0);
+        harness.WriteRawPlugin(masterKey.FileName, masterTes4);
+
+        var emptyWeapGrup = BinaryPluginTestBuilder.BuildTopLevelGrup("WEAP");
+        var targetTes4 = BinaryPluginTestBuilder.BuildTes4(numRecords: 1, masters: [masterKey.FileName]);
+        var targetBytes = BinaryPluginTestBuilder.Combine(targetTes4, emptyWeapGrup);
+        var targetPath = harness.WriteRawPlugin(targetKey.FileName, targetBytes);
+
+        using var provider = harness.BuildServiceProvider();
+        var engine = provider.GetRequiredService<ICleaningEngine>();
+
+        var report = await engine.ExecuteAsync(
+            new CleaningQueueRequest
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                DataDirectory = harness.DataDir,
+                Plugins = [PluginKey.Parse(targetKey.FileName)],
+                Mode = CleaningMode.LiveClean,
+                CreateBackup = true
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        var result = report.Results.Single();
+        result.Status.ShouldBe(CleaningStatus.AlreadyClean);
+        result.ItmCount.ShouldBe(0);
+        result.UdrCount.ShouldBe(0);
+        result.EmptyGroupsRemoved.ShouldBe(0);
+        result.Findings.ShouldNotContain(f => f.Category == CleaningFindingCategory.EmptyGroup);
+        report.BackupDirectory.ShouldBeNull();
+        File.ReadAllBytes(targetPath).ShouldBe(targetBytes);
+    }
 }
