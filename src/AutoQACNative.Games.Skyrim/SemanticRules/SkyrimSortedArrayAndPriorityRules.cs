@@ -248,8 +248,10 @@ internal static class SkyrimSortedArrayAndPriorityRules
             .SortedArray(x => x.Items));
 
         // [74..76] PERK VMAD\Fragments (wbDefinitionsTES5.pas:2807), Effects (5918), Effects[*]\Perk Conditions (5956).
+        //      Mutagen 0.54.4 splits itU32 Fragment Index into UInt16 FragmentIndex (low 16) + Int16 Unknown (high 16).
         builder.ForRecord<IPerkScriptFragmentsGetter>(r => r
-            .SortedArray(x => x.Fragments, static (e, _) => FormatUInt16(e.FragmentIndex)));
+            .SortedArray(x => x.Fragments, static (e, _) =>
+                FormatUInt32(((uint)unchecked((ushort)e.Unknown) << 16) | e.FragmentIndex)));
         builder.ForRecord<IPerkGetter>(r => r
             .SortedArray(x => x.Effects, FormatPerkEffectSortKey));
         builder.ForRecord<IAPerkEffectGetter>(r => r
@@ -257,10 +259,11 @@ internal static class SkyrimSortedArrayAndPriorityRules
 
         // [77..81] QUST VMAD\Fragments (wbDefinitionsTES5.pas:2834), VMAD\Aliases (2851), VMAD\Aliases[*]\Alias Scripts (2856),
         //          Stages (8710), Objectives (8755).
+        //      Mutagen 0.54.4 splits itU32 Quest Stage into UInt16 Stage (low 16) + Int16 Unknown (high 16).
         builder.ForRecord<IQuestAdapterGetter>(r => r
             .SortedArray(x => x.Fragments, static (e, _) => string.Create(
                 CultureInfo.InvariantCulture,
-                $"{FormatUInt16(e.Stage)}|{FormatSignedInt32(e.StageIndex)}"))
+                $"{FormatUInt32(((uint)unchecked((ushort)e.Unknown) << 16) | e.Stage)}|{FormatSignedInt32(e.StageIndex)}"))
             .SortedArray(x => x.Aliases, static (e, _) => string.Create(
                 CultureInfo.InvariantCulture,
                 $"{FormatFormLink(e.Property.Object)}|{FormatSignedInt16(e.Property.Alias)}")));
@@ -703,7 +706,7 @@ internal static class SkyrimSortedArrayAndPriorityRules
                 $"N:{FormatFormLink(n.Npc)}:{FormatFormLink(n.Global)}:{condKey}"),
             IUntypedOwnerGetter u => string.Create(
                 CultureInfo.InvariantCulture,
-                $"U:{FormatFormLink(u.OwnerData)}:{FormatFormLink(u.VariableData)}:{condKey}"),
+                $"U:{FormatFormLink(u.OwnerData)}:{condKey}"),
             _ => string.Create(CultureInfo.InvariantCulture, $"O:{condKey}")
         };
     }

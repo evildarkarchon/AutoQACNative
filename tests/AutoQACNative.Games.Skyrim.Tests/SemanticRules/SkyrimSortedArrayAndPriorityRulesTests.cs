@@ -1310,4 +1310,161 @@ public sealed class SkyrimSortedArrayAndPriorityRulesTests
         landRes.IsItm.ShouldBeFalse();
         landRes.ConflictThis.ShouldBe(SemanticConflictThis.ConflictBenign);
     }
+
+    [Fact]
+    public void Container_Items_UntypedOwner_UnusedVariableDataExcludedFromSortKey()
+    {
+        var fk = new FormKey(SkyrimEsm, 0x000850);
+        var itemFk = new FormKey(SkyrimEsm, 0x000851);
+        var ownerA = new FormKey(SkyrimEsm, 0x000852);
+        var ownerB = new FormKey(SkyrimEsm, 0x000853);
+        var junkVar1 = new FormKey(SkyrimEsm, 0x000854);
+        var junkVar2 = new FormKey(SkyrimEsm, 0x000855);
+
+        // Compose with A.3.1.3 Ignore on IUntypedOwnerGetter.VariableData (wbUnused(4), TES5:2197).
+        // If VariableData were included in the CNTO ExSortKey, differing unused bytes would break pairing!
+        var builder = new SemanticRuleRegistryBuilder();
+        SkyrimSortedArrayAndPriorityRules.Register(builder);
+        builder.ForRecord<IUntypedOwnerGetter>(r => r.Ignore(x => x.VariableData));
+        var comparator = new CompiledSemanticItmComparator(builder.Build());
+
+        var master = new Container(fk, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "UntypedOwnerChest",
+            Items =
+            [
+                new ContainerEntry
+                {
+                    Item = new ContainerItem { Item = itemFk.ToLink<IItemGetter>(), Count = 1 },
+                    Data = new ExtraData
+                    {
+                        Owner = new UntypedOwner
+                        {
+                            OwnerData = ownerA.ToLink<IOwnerGetter>(),
+                            VariableData = junkVar1.ToLink<ISkyrimMajorRecordGetter>()
+                        },
+                        ItemCondition = 1.0f
+                    }
+                },
+                new ContainerEntry
+                {
+                    Item = new ContainerItem { Item = itemFk.ToLink<IItemGetter>(), Count = 1 },
+                    Data = new ExtraData
+                    {
+                        Owner = new UntypedOwner
+                        {
+                            OwnerData = ownerB.ToLink<IOwnerGetter>(),
+                            VariableData = junkVar1.ToLink<ISkyrimMajorRecordGetter>()
+                        },
+                        ItemCondition = 1.0f
+                    }
+                }
+            ]
+        };
+
+        var target = new Container(fk, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "UntypedOwnerChest",
+            Items =
+            [
+                new ContainerEntry
+                {
+                    Item = new ContainerItem { Item = itemFk.ToLink<IItemGetter>(), Count = 1 },
+                    Data = new ExtraData
+                    {
+                        Owner = new UntypedOwner
+                        {
+                            OwnerData = ownerB.ToLink<IOwnerGetter>(),
+                            VariableData = junkVar2.ToLink<ISkyrimMajorRecordGetter>()
+                        },
+                        ItemCondition = 1.0f
+                    }
+                },
+                new ContainerEntry
+                {
+                    Item = new ContainerItem { Item = itemFk.ToLink<IItemGetter>(), Count = 1 },
+                    Data = new ExtraData
+                    {
+                        Owner = new UntypedOwner
+                        {
+                            OwnerData = ownerA.ToLink<IOwnerGetter>(),
+                            VariableData = junkVar2.ToLink<ISkyrimMajorRecordGetter>()
+                        },
+                        ItemCondition = 1.0f
+                    }
+                }
+            ]
+        };
+
+        var result = comparator.Evaluate(
+            new SemanticChainEntry(target, TargetEsp),
+            [new SemanticChainEntry(master, SkyrimEsm)]);
+        result.IsItm.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void PerkAndQuest_VmadFragments_High16BitUnknownIncludedIn32BitSortKey()
+    {
+        // PERK VMAD\Fragments: same low-16 FragmentIndex, distinct high-16 Unknown, reordered -> ITM
+        var perkFk = new FormKey(SkyrimEsm, 0x000860);
+        var masterPerk = new Perk(perkFk, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "HighBitPerk",
+            VirtualMachineAdapter = new PerkAdapter
+            {
+                ScriptFragments = new PerkScriptFragments
+                {
+                    Fragments =
+                    [
+                        new IndexedScriptFragment { FragmentIndex = 5, Unknown = 1, ScriptName = "PF_Test", FragmentName = "F_A" },
+                        new IndexedScriptFragment { FragmentIndex = 5, Unknown = 2, ScriptName = "PF_Test", FragmentName = "F_B" }
+                    ]
+                }
+            }
+        };
+        var targetPerk = new Perk(perkFk, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "HighBitPerk",
+            VirtualMachineAdapter = new PerkAdapter
+            {
+                ScriptFragments = new PerkScriptFragments
+                {
+                    Fragments =
+                    [
+                        new IndexedScriptFragment { FragmentIndex = 5, Unknown = 2, ScriptName = "PF_Test", FragmentName = "F_B" },
+                        new IndexedScriptFragment { FragmentIndex = 5, Unknown = 1, ScriptName = "PF_Test", FragmentName = "F_A" }
+                    ]
+                }
+            }
+        };
+        EvaluateTwoMod(masterPerk, targetPerk).IsItm.ShouldBeTrue();
+
+        // QUST VMAD\Fragments: same low-16 Stage + same StageIndex, distinct high-16 Unknown, reordered -> ITM
+        var questFk = new FormKey(SkyrimEsm, 0x000861);
+        var masterQuest = new Quest(questFk, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "HighBitQuest",
+            VirtualMachineAdapter = new QuestAdapter
+            {
+                Fragments =
+                [
+                    new QuestScriptFragment { Stage = 10, Unknown = 1, StageIndex = 0, ScriptName = "QF_Test", FragmentName = "F_A" },
+                    new QuestScriptFragment { Stage = 10, Unknown = 2, StageIndex = 0, ScriptName = "QF_Test", FragmentName = "F_B" }
+                ]
+            }
+        };
+        var targetQuest = new Quest(questFk, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "HighBitQuest",
+            VirtualMachineAdapter = new QuestAdapter
+            {
+                Fragments =
+                [
+                    new QuestScriptFragment { Stage = 10, Unknown = 2, StageIndex = 0, ScriptName = "QF_Test", FragmentName = "F_B" },
+                    new QuestScriptFragment { Stage = 10, Unknown = 1, StageIndex = 0, ScriptName = "QF_Test", FragmentName = "F_A" }
+                ]
+            }
+        };
+        EvaluateTwoMod(masterQuest, targetQuest).IsItm.ShouldBeTrue();
+    }
 }
