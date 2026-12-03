@@ -1,0 +1,91 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <FontFamily x:Key="UiFontFamily">Segoe UI Variable, Segoe UI, Inter, sans-serif</FontFamily>
+    <FontFamily x:Key="MonospaceFontFamily">Cascadia Mono, Consolas, ui-monospace, monospace</FontFamily>
+
+    <Thickness x:Key="FocusRingThickness">2</Thickness>
+    <CornerRadius x:Key="FocusRingCornerRadius">4</CornerRadius>
+    <x:Double x:Key="MinInteractiveHitTargetSize">32</x:Double>
+    <x:Double x:Key="WorkbenchDataGridRowMinHeight">32</x:Double>
+
+    <!-- Standardized 2px :focus-visible focus adorner -->
+    <FocusAdornerTemplate x:Key="WorkbenchFocusAdorner">
+      <Border BorderThickness="{StaticResource FocusRingThickness}"
+              BorderBrush="{DynamicResource FocusRingBrush}"
+              CornerRadius="{StaticResource FocusRingCornerRadius}"
+              Margin="-2"
+              IsHitTestVisible="False" />
+    </FocusAdornerTemplate>
+  </Styles.Resources>
+
+  <!-- Typography: tabular monospace for FormIDs, CRC-32 hashes, counts, and live log drawer -->
+  <Style Selector="TextBlock.mono, TextBlock.tabular-mono">
+    <Setter Property="FontFamily" Value="{StaticResource MonospaceFontFamily}" />
+    <Setter Property="FontFeatures" Value="tnum" />
+  </Style>
+
+  <Style Selector="SelectableTextBlock.mono, SelectableTextBlock.tabular-mono">
+    <Setter Property="FontFamily" Value="{StaticResource MonospaceFontFamily}" />
+    <Setter Property="FontFeatures" Value="tnum" />
+  </Style>
+
+  <Style Selector="TextBox.mono, TextBox.tabular-mono">
+    <Setter Property="FontFamily" Value="{StaticResource MonospaceFontFamily}" />
+  </Style>
+
+  <!-- Semantic heading & caption typography -->
+  <Style Selector="TextBlock.heading-1">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LineHeight" Value="28" />
+  </Style>
+
+  <Style Selector="TextBlock.heading-2">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LineHeight" Value="22" />
+  </Style>
+
+  <Style Selector="TextBlock.heading-3">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LineHeight" Value="20" />
+  </Style>
+
+  <Style Selector="TextBlock.caption">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource SubduedRowTextBrush}" />
+  </Style>
+
+  <!-- Accessible subdued text for Skip List rows: NEVER uses low Opacity -->
+  <Style Selector="TextBlock.subdued-row">
+    <Setter Property="Foreground" Value="{DynamicResource SubduedRowTextBrush}" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <Style Selector="DataGridRow.subdued-row">
+    <Setter Property="Foreground" Value="{DynamicResource SubduedRowTextBrush}" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <!-- Minimum 32x32 DIP interactive hit target helpers -->
+  <Style Selector="Button.hit-target, ToggleButton.hit-target, RepeatButton.hit-target, Button.icon-button, ToggleButton.icon-button, Button.pill-button">
+    <Setter Property="MinWidth" Value="{StaticResource MinInteractiveHitTargetSize}" />
+    <Setter Property="MinHeight" Value="{StaticResource MinInteractiveHitTargetSize}" />
+  </Style>
+
+  <Style Selector="CheckBox.hit-target, RadioButton.hit-target, ComboBox.hit-target, TextBox.hit-target">
+    <Setter Property="MinHeight" Value="{StaticResource MinInteractiveHitTargetSize}" />
+  </Style>
+
+  <!-- Single crisp workbench density (~32-34 DIP DataGrid rows) -->
+  <Style Selector="DataGridRow">
+    <Setter Property="MinHeight" Value="{StaticResource WorkbenchDataGridRowMinHeight}" />
+  </Style>
+
+  <!-- Visible 2px :focus-visible focus rings across interactive controls -->
+  <Style Selector=":is(Control):focus-visible">
+    <Setter Property="FocusAdorner" Value="{StaticResource WorkbenchFocusAdorner}" />
+  </Style>
+</Styles>
