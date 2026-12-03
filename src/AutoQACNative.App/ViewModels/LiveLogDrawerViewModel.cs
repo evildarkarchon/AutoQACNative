@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Logging;
+using AutoQACNative.Core.Settings;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -51,6 +52,9 @@ public sealed partial class LiveLogDrawerViewModel : ObservableObject, IDisposab
     private bool _isExpanded;
 
     [ObservableProperty]
+    private double _drawerHeight = UiPreferences.DefaultLogDrawerHeight;
+
+    [ObservableProperty]
     private string _selectedLevelFilter = "All";
 
     [ObservableProperty]
@@ -90,6 +94,18 @@ public sealed partial class LiveLogDrawerViewModel : ObservableObject, IDisposab
         {
             UnreadWarningCount = 0;
             UnreadErrorCount = 0;
+        }
+    }
+
+    partial void OnDrawerHeightChanged(double value)
+    {
+        var clamped = double.IsFinite(value)
+            ? Math.Clamp(value, UiPreferences.MinLogDrawerHeight, UiPreferences.MaxLogDrawerHeight)
+            : UiPreferences.DefaultLogDrawerHeight;
+
+        if (!clamped.Equals(value))
+        {
+            DrawerHeight = clamped;
         }
     }
 

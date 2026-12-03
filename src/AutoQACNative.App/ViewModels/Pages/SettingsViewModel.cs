@@ -1,6 +1,7 @@
 using AutoQACNative.App.Services;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Settings;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -197,7 +198,23 @@ public sealed partial class SettingsViewModel : PageViewModelBase, IDisposable
 
     private void OnThemeServiceChanged(object? sender, ThemeStateSnapshot state)
     {
-        UpdatePlatformBackdropCapabilities(state.IsHighContrastActive, state.IsMicaSupportedOnPlatform);
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            if (!_disposed)
+            {
+                UpdatePlatformBackdropCapabilities(state.IsHighContrastActive, state.IsMicaSupportedOnPlatform);
+            }
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_disposed)
+                {
+                    UpdatePlatformBackdropCapabilities(state.IsHighContrastActive, state.IsMicaSupportedOnPlatform);
+                }
+            });
+        }
     }
 
     protected override void OnEmptyStateAction()

@@ -187,16 +187,34 @@ public partial class MainWindow : FAAppWindow
 
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (e.Cancel || _settingsService is null)
+        var closeGuard = _injectedCloseGuard ?? _attachedViewModel?.ActiveRunCloseGuard;
+        if (e.Cancel
+            || _settingsService is null
+            || closeGuard?.ShouldInterceptClose(e.CloseReason) == true)
         {
             return;
         }
 
         var captured = _windowBoundsManager.CaptureFromWindow(this, _lastNormalBounds, _wasMaximizedBeforeMinimize);
-        if (captured is not null)
+        if (captured is null)
         {
-            ViewModelTaskHelpers.FireAndForgetSafe(
-                () => _settingsService.UpdateAsync(s => s with { Ui = s.Ui with { WindowBounds = captured } }));
+            return;
+        }
+
+        // Complete the final bounds write before window teardown/service disposal to avoid racing
+        // AppStartupSession.Dispose() on process exit. Deadlock-free because JsonSettingsService
+        // uses ConfigureAwait(false) and OnSettingsChanged marshals via non-blocking UIThread.Post.
+        try
+        {
+            using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            _settingsService
+                .UpdateAsync(s => s with { Ui = s.Ui with { WindowBounds = captured } }, timeoutCts.Token)
+                .GetAwaiter()
+                .GetResult();
+        }
+        catch
+        {
+            // Never block application exit if settings persistence fails or times out on shutdown.
         }
     }
 

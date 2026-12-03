@@ -83,10 +83,11 @@
       </Grid>
 
       <!-- Expanded live log workbench drawer -->
-      <Grid Grid.Row="1"
+      <Grid x:Name="ExpandedDrawerBody"
+            Grid.Row="1"
             IsVisible="{Binding IsExpanded}"
             RowDefinitions="Auto,*"
-            Height="200">
+            Height="{Binding DrawerHeight}">
         <Border Grid.Row="0"
                 BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
                 BorderThickness="0,1,0,1"

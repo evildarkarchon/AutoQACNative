@@ -505,6 +505,90 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         vm.UiaAnnouncements.ShouldBeSameAs(provider.GetRequiredService<IUiaAnnouncementService>());
     }
 
+    [AvaloniaFact]
+    public async Task MainWindow_RealJsonSettingsServiceUpdate_MarshalsToUiThreadAndBindsLogDrawerHeight()
+    {
+        using var provider = ServiceCompositionRoot.BuildServiceProvider(_appPaths);
+        var settingsService = provider.GetRequiredService<ISettingsService>();
+        await settingsService.LoadAsync(TestContext.Current.CancellationToken);
+
+        var window = CreateDiMainWindow(provider);
+        var vm = (MainWindowViewModel)window.DataContext!;
+
+        window.Show();
+        try
+        {
+            // Real JsonSettingsService.UpdateAsync uses ConfigureAwait(false) and fires SettingsChanged on a background thread.
+            await settingsService.UpdateAsync(
+                static s => s with
+                {
+                    BackupEnabled = false,
+                    Ui = s.Ui with { LogDrawerHeight = 340 }
+                },
+                TestContext.Current.CancellationToken);
+
+            Dispatcher.UIThread.RunJobs();
+
+            vm.SafetyBanners.HasCriticalBanner.ShouldBeTrue();
+            vm.LogDrawerHeight.ShouldBe(340);
+            vm.LiveLogDrawer!.DrawerHeight.ShouldBe(340);
+
+            var drawerView = window.FindControl<Views.Shell.LiveLogDrawerView>("LiveLogDrawer")!;
+            var expandedBody = drawerView.FindControl<Grid>("ExpandedDrawerBody")!;
+            expandedBody.Height.ShouldBe(340);
+
+            // Reset window layout restores default 220 DIP height.
+            await vm.SettingsPage.ResetWindowLayoutCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.LogDrawerHeight.ShouldBe(UiPreferences.DefaultLogDrawerHeight);
+            vm.LiveLogDrawer.DrawerHeight.ShouldBe(UiPreferences.DefaultLogDrawerHeight);
+            expandedBody.Height.ShouldBe(UiPreferences.DefaultLogDrawerHeight);
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_InterceptedCloseDoesNotSaveBounds_AndRealClosePersistsSynchronously()
+    {
+        var settings = new InMemorySettingsService();
+        var harness = CreateMockedWindow(settingsService: settings);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        window.CloseConfirmationHandler = _ => Task.FromResult(false);
+
+        window.Show();
+        try
+        {
+            vm.BeginRun(CleaningMode.LiveClean, totalPlugins: 2);
+            var updatesBeforeInterceptedClose = settings.UpdateCallCount;
+
+            // Close is intercepted by ActiveRunCloseGuard and declined -> must NOT save WindowBounds prematurely.
+            window.Close();
+            await Task.Delay(30, TestContext.Current.CancellationToken);
+            Dispatcher.UIThread.RunJobs();
+
+            settings.UpdateCallCount.ShouldBe(updatesBeforeInterceptedClose);
+            settings.Current.Ui.WindowBounds.ShouldBeNull();
+
+            // Complete run and perform real close -> WindowBounds persisted synchronously before close finishes.
+            vm.CompleteRun(autoSwitchToReport: false);
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+
+            settings.Current.Ui.WindowBounds.ShouldNotBeNull();
+        }
+        finally
+        {
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
     private static MainWindow CreateDiMainWindow(IServiceProvider provider)
         => new(
             provider.GetRequiredService<MainWindowViewModel>(),
@@ -517,10 +601,11 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
             provider.GetRequiredService<ISettingsService>());
 
     private (MainWindow Window, MainWindowViewModel ViewModel) CreateMockedWindow(
-        LootMetadataSnapshot? lootSnapshot = null)
+        LootMetadataSnapshot? lootSnapshot = null,
+        ISettingsService? settingsService = null)
     {
         var registry = ViewModelTestHarness.CreateGameRegistry(out _, out _);
-        var settings = new InMemorySettingsService();
+        var settings = settingsService ?? new InMemorySettingsService();
         var discovery = Substitute.For<IGameDiscoveryService>();
         discovery.ResolveEnvironment(TargetGame.SkyrimSE, Arg.Any<TargetGameSettings?>())
             .Returns(_ => ViewModelTestHarness.CreateEnvironment(TargetGame.SkyrimSE, RuntimeEnvironmentKind.Mo2Usvfs));

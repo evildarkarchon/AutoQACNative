@@ -7,6 +7,7 @@ using AutoQACNative.Core.Domain;
 using AutoQACNative.Core.Logging;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
@@ -193,6 +194,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var uiPrefs = _settingsService.Current.Ui.Normalize();
         CleanPage.ApplyUiPreferences(uiPrefs);
         LogDrawerHeight = uiPrefs.LogDrawerHeight;
+        if (LiveLogDrawer is not null)
+        {
+            LiveLogDrawer.DrawerHeight = uiPrefs.LogDrawerHeight;
+        }
         IsLogDrawerExpanded = false;
         IsReducedMotionEnabled = _reducedMotionService?.IsReducedMotionEnabled ?? false;
 
@@ -572,6 +577,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    partial void OnLogDrawerHeightChanged(double value)
+    {
+        if (LiveLogDrawer is not null && !LiveLogDrawer.DrawerHeight.Equals(value))
+        {
+            LiveLogDrawer.DrawerHeight = value;
+        }
+    }
+
     partial void OnSelectedSectionChanged(NavigationSection value)
     {
         CurrentPageViewModel = value switch
@@ -635,7 +648,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void OnReducedMotionChanged(object? sender, bool isReducedMotionEnabled)
     {
-        IsReducedMotionEnabled = isReducedMotionEnabled;
+        DispatchToUi(() =>
+        {
+            if (!_disposed)
+            {
+                IsReducedMotionEnabled = isReducedMotionEnabled;
+            }
+        });
     }
 
     private void OnRibbonGameSelectionChanged(object? sender, ITargetGameDescriptor? descriptor)
@@ -690,17 +709,37 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void OnSettingsChanged(object? sender, AppSettings updated)
     {
-        SettingsPage.LoadFromSettings(updated);
-        var uiPrefs = updated.Ui.Normalize();
-        CleanPage.ApplyUiPreferences(uiPrefs);
-        LogDrawerHeight = uiPrefs.LogDrawerHeight;
-
-        if (!IsRunActive && !EnvironmentRibbon.IsPersistingOwnSettings)
+        DispatchToUi(() =>
         {
-            EnvironmentRibbon.RefreshForActiveGame(updated);
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        SyncSafetyAndSkipListState();
+            SettingsPage.LoadFromSettings(updated);
+            var uiPrefs = updated.Ui.Normalize();
+            CleanPage.ApplyUiPreferences(uiPrefs);
+            LogDrawerHeight = uiPrefs.LogDrawerHeight;
+
+            if (!IsRunActive && !EnvironmentRibbon.IsPersistingOwnSettings)
+            {
+                EnvironmentRibbon.RefreshForActiveGame(updated);
+            }
+
+            SyncSafetyAndSkipListState();
+        });
+    }
+
+    private static void DispatchToUi(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(action);
+        }
     }
 
     private void OnPageNavigationRequested(object? sender, NavigationSection destination)
