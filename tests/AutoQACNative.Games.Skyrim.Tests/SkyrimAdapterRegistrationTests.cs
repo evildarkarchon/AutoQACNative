@@ -1,10 +1,14 @@
 using AutoQACNative.Core;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Adapters;
+using AutoQACNative.Core.Adapters.SemanticComparison;
 using AutoQACNative.Core.Domain;
 using AutoQACNative.Games.Skyrim;
+using AutoQACNative.Games.Skyrim.SemanticRules;
 using Microsoft.Extensions.DependencyInjection;
 using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
 using Shouldly;
 using Xunit;
 
@@ -51,6 +55,34 @@ public sealed class SkyrimAdapterRegistrationTests
         adapter.Game.ShouldBe(TargetGame.SkyrimSE);
         adapter.DefaultGameRelease.ShouldBe(GameRelease.SkyrimSE);
         adapter.Descriptor.ShouldBeSameAs(descriptor);
+
+        // Verify semantic ITM comparison is wired end-to-end via DI (no NotSupportedException stub)
+        var skyrimEsm = ModKey.FromNameAndExtension("Skyrim.esm");
+        var formKey = new FormKey(skyrimEsm, 0x001001);
+        var master = new Weapon(formKey, SkyrimRelease.SkyrimSE) { EditorID = "DiSword" };
+        var target = new Weapon(formKey, SkyrimRelease.SkyrimSE) { EditorID = "DiSword" };
+        var linkCache = new SkyrimMod(skyrimEsm, SkyrimRelease.SkyrimSE).ToImmutableLinkCache();
+        adapter.IsSemanticItm(target, [master], linkCache).ShouldBeTrue();
+        adapter.EvaluateSemanticItm(
+            new SemanticChainEntry(target, ModKey.FromNameAndExtension("Patch.esp")),
+            [new SemanticChainEntry(master, skyrimEsm)],
+            linkCache).IsItm.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AddAutoQACSkyrim_ResolvesAdapterEvenWithoutExplicitCoreRegistration()
+    {
+        var services = new ServiceCollection();
+        services.AddAutoQACSkyrim();
+
+        using var provider = services.BuildServiceProvider();
+
+        var descriptor = provider.GetRequiredService<SkyrimTargetGameDescriptor>();
+        descriptor.ShouldBeSameAs(SkyrimTargetGameDescriptor.Instance);
+
+        var adapters = provider.GetServices<IGameCleaningAdapter>().ToList();
+        adapters.Count.ShouldBe(1);
+        adapters[0].Game.ShouldBe(TargetGame.SkyrimSE);
     }
 
     [Fact]
@@ -61,6 +93,7 @@ public sealed class SkyrimAdapterRegistrationTests
             .Select(static a => a.Name)
             .ToArray();
 
+        typeof(SkyrimSemanticRules).Assembly.ShouldBeSameAs(typeof(SkyrimServiceCollectionExtensions).Assembly);
         referencedAssemblies.ShouldNotContain("Mutagen.Bethesda.Fallout4");
         referencedAssemblies.ShouldNotContain("Mutagen.Bethesda");
     }

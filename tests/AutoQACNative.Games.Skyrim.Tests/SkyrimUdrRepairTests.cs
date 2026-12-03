@@ -380,6 +380,61 @@ public sealed class SkyrimUdrRepairTests
         weapOutcome.Status.ShouldBe(UdrRepairStatus.NotApplicable);
         weapBytes.IsEmpty.ShouldBeTrue();
         weapOutcome.Warning.ShouldBeNull();
+
+        // 7. Non-deleted record => NotApplicable
+        var liveRef = new PlacedObject(new FormKey(SkyrimEsm, 0x004007), SkyrimRelease.SkyrimSE) { IsDeleted = false };
+        var liveOutcome = adapter.TryRepairUdr(liveRef, liveRef, linkCache, baseCtx, out var liveBytes);
+        liveOutcome.Status.ShouldBe(UdrRepairStatus.NotApplicable);
+        liveBytes.IsEmpty.ShouldBeTrue();
+        liveOutcome.Warning.ShouldBeNull();
+
+        // 8. Deleted or PartialForm winning Master => SkippedWithWarning(UnundeletableUdr)
+        var deletedMasterRef = new PlacedObject(new FormKey(SkyrimEsm, 0x004008), SkyrimRelease.SkyrimSE) { IsDeleted = true };
+        var delMasterOutcome = adapter.TryRepairUdr(deletedMasterRef, deletedMasterRef, linkCache, baseCtx, out var delMasterBytes);
+        delMasterOutcome.Status.ShouldBe(UdrRepairStatus.SkippedWithWarning);
+        delMasterBytes.IsEmpty.ShouldBeTrue();
+        delMasterOutcome.Warning!.Category.ShouldBe(CleaningWarningCategory.UnundeletableUdr);
+
+        var partialMasterRef = new PlacedObject(new FormKey(SkyrimEsm, 0x004009), SkyrimRelease.SkyrimSE)
+        {
+            MajorRecordFlagsRaw = unchecked((int)UdrConstants.PartialFormFlag)
+        };
+        var deletedForPartial = new PlacedObject(new FormKey(SkyrimEsm, 0x004009), SkyrimRelease.SkyrimSE) { IsDeleted = true };
+        var partialOutcome = adapter.TryRepairUdr(deletedForPartial, partialMasterRef, linkCache, baseCtx, out var partialBytes);
+        partialOutcome.Status.ShouldBe(UdrRepairStatus.SkippedWithWarning);
+        partialBytes.IsEmpty.ShouldBeTrue();
+        partialOutcome.Warning!.Category.ShouldBe(CleaningWarningCategory.UnundeletableUdr);
+
+        // 9. Context-less TryRepairUdr overload throws NotSupportedException
+        Should.Throw<NotSupportedException>(() => adapter.TryRepairUdr(deletedUnknown, masterUnknown, linkCache, out _));
+    }
+
+    [Fact]
+    public void TryRepairUdr_TemporaryPlacedObjectWithoutPlacement_RepairsWithoutFabricatingPlacement()
+    {
+        var adapter = CreateAdapter();
+        var (_, linkCache, targetPackage) = CreateSkyrimTestFixture(SkyrimEsm);
+
+        var refKey = new FormKey(SkyrimEsm, 0x004050);
+        var deletedRef = new PlacedObject(refKey, SkyrimRelease.SkyrimSE) { IsDeleted = true };
+        var masterRef = new PlacedObject(refKey, SkyrimRelease.SkyrimSE) { Placement = null };
+        masterRef.Base.FormKey = StaticBaseKey;
+
+        var ctx = new UdrRepairContext(TargetEsp, targetPackage, IsTargetLocalized: false, IsDeletedRecordPersistent: false);
+        var outcome = adapter.TryRepairUdr(deletedRef, masterRef, linkCache, ctx, out var bytes);
+
+        outcome.Status.ShouldBe(UdrRepairStatus.Repaired);
+        outcome.Warning.ShouldBeNull();
+
+        var slice = new RawRecordValidationSlice(TargetEsp, bytes, GameRelease.SkyrimSE, targetPackage);
+        adapter.TryMaterializeRecordFromSlice("REFR", slice, out var parsed, throwOnUnknown: true).ShouldBeTrue();
+        var repaired = parsed.ShouldBeAssignableTo<IPlacedObjectGetter>();
+        repaired.IsDeleted.ShouldBeFalse();
+        ((uint)repaired.MajorRecordFlagsRaw & UdrConstants.InitiallyDisabledFlag).ShouldNotBe(0u);
+        repaired.Placement.ShouldBeNull();
+        repaired.EnableParent.ShouldNotBeNull();
+        repaired.EnableParent.Reference.FormKey.ShouldBe(new FormKey(SkyrimEsm, UdrConstants.PlayerRefFormId));
+        repaired.EnableParent.Flags.ShouldBe(EnableParent.Flag.SetEnableStateToOppositeOfParent);
     }
 
     [Fact]
