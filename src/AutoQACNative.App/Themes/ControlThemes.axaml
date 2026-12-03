@@ -1,0 +1,157 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="using:AutoQACNative.App.Controls"
+                    xmlns:fi="using:FluentIcons.Avalonia.Fluent">
+
+  <ControlTheme x:Key="{x:Type controls:StatusBadge}" TargetType="controls:StatusBadge">
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource StatusNeutralBackgroundBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource StatusNeutralForegroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource StatusNeutralBorderBrush}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource BadgeBorderThickness}" />
+    <Setter Property="Padding" Value="{DynamicResource BadgePadding}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource BadgeCornerRadius}" />
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Border"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <StackPanel Orientation="Horizontal"
+                      Spacing="5"
+                      VerticalAlignment="Center">
+            <fi:SymbolIcon Name="PART_Icon"
+                           Symbol="{TemplateBinding ResolvedIconSymbol}"
+                           IconVariant="{TemplateBinding IconVariant}"
+                           FontSize="14"
+                           Foreground="{TemplateBinding Foreground}"
+                           IsVisible="{TemplateBinding HasIcon}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Name="PART_Label"
+                       Text="{TemplateBinding Label}"
+                       Foreground="{TemplateBinding Foreground}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+
+    <Style Selector="^:success">
+      <Setter Property="Background" Value="{DynamicResource StatusSuccessBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusSuccessForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusSuccessBorderBrush}" />
+    </Style>
+
+    <Style Selector="^:dryrun">
+      <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusDryRunBorderBrush}" />
+    </Style>
+
+    <Style Selector="^:neutral">
+      <Setter Property="Background" Value="{DynamicResource StatusNeutralBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusNeutralForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusNeutralBorderBrush}" />
+    </Style>
+
+    <Style Selector="^:muted">
+      <Setter Property="Background" Value="{DynamicResource StatusMutedBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusMutedForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusMutedBorderBrush}" />
+    </Style>
+
+    <Style Selector="^:error, ^:outline-error">
+      <Setter Property="Background" Value="{DynamicResource StatusErrorBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusErrorForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusErrorBorderBrush}" />
+    </Style>
+
+    <Style Selector="^:warning">
+      <Setter Property="Background" Value="{DynamicResource StatusWarningBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusWarningForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusWarningBorderBrush}" />
+    </Style>
+
+    <Style Selector="^:outline-warning">
+      <Setter Property="Background" Value="{DynamicResource StatusWarningOutlineBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusWarningForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusWarningBorderBrush}" />
+    </Style>
+
+    <Style Selector="^:liveactive">
+      <Setter Property="Background" Value="{DynamicResource StatusLiveActiveBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusLiveActiveForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusLiveActiveBorderBrush}" />
+    </Style>
+
+    <Style Selector="^:commitlock">
+      <Setter Property="Background" Value="{DynamicResource StatusCommitLockBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusCommitLockForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusCommitLockBorderBrush}" />
+    </Style>
+
+    <Style Selector="^:advisoryloot">
+      <Setter Property="Background" Value="{DynamicResource AdvisoryLootBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AdvisoryLootForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AdvisoryLootBorderBrush}" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:EmptyStateView}" TargetType="controls:EmptyStateView">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Padding" Value="24" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Padding="{TemplateBinding Padding}"
+                MaxWidth="460"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center">
+          <StackPanel Spacing="12"
+                      HorizontalAlignment="Center">
+            <fi:SymbolIcon Name="PART_Icon"
+                           Symbol="{TemplateBinding IconSymbol}"
+                           IconVariant="{TemplateBinding IconVariant}"
+                           FontSize="40"
+                           Width="40"
+                           Height="40"
+                           HorizontalAlignment="Center"
+                           Foreground="{DynamicResource EmptyStateIconBrush}"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Name="PART_Title"
+                       Classes="heading-2"
+                       Text="{TemplateBinding Title}"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       AutomationProperties.HeadingLevel="2" />
+            <TextBlock Name="PART_Description"
+                       Classes="subdued-row"
+                       Text="{TemplateBinding Description}"
+                       IsVisible="{TemplateBinding HasDescription}"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap" />
+            <Button Name="PART_ActionButton"
+                    Classes="accent hit-target"
+                    Content="{TemplateBinding ActionText}"
+                    Command="{TemplateBinding ActionCommand}"
+                    CommandParameter="{TemplateBinding ActionCommandParameter}"
+                    ToolTip.Tip="{TemplateBinding ActionToolTip}"
+                    IsVisible="{TemplateBinding HasAction}"
+                    HorizontalAlignment="Center"
+                    Margin="0,4,0,0"
+                    MinWidth="32"
+                    MinHeight="32" />
+          </StackPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+</ResourceDictionary>
