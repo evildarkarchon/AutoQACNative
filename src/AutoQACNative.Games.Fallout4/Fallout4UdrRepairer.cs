@@ -51,37 +51,56 @@ internal sealed class Fallout4UdrRepairer
             return earlyOutcome!;
         }
 
-        // 1. Verify winning Master record is a supported Fallout 4 placed-reference and resolve its Base (NAME)
-        if (!TryVerifyBaseRecordResolvable(winningMasterRecord!, scopedLinkCache, out var isSupportedPlacedType, out var unresolvedBaseKey))
+        // 1. Pre-validate winning Master raw binary slice (ThrowOnUnknown = true) BEFORE touching lazy overlay properties
+        var sliceFailure = _serializer.PreValidateWinningMasterSlice(
+            winningMasterRecord!,
+            identity,
+            context.WinningMasterValidationSlice,
+            context.PassNumber);
+        if (sliceFailure is not null)
         {
-            if (!isSupportedPlacedType)
+            return sliceFailure;
+        }
+
+        // 2. Guard lazy winning Master overlay reads & DeepCopy against isolated binary parse failures (Issue #5 §5)
+        Fallout4MajorRecord? copy;
+        try
+        {
+            if (!TryVerifyBaseRecordResolvable(winningMasterRecord!, scopedLinkCache, out var isSupportedPlacedType, out var unresolvedBaseKey))
             {
-                return new UdrRepairOutcome(UdrRepairStatus.NotApplicable);
+                if (!isSupportedPlacedType)
+                {
+                    return new UdrRepairOutcome(UdrRepairStatus.NotApplicable);
+                }
+
+                return UdrPreCheckHelper.CreateDanglingBaseOutcome(identity, unresolvedBaseKey, context.PassNumber);
             }
 
-            return UdrPreCheckHelper.CreateDanglingBaseOutcome(identity, unresolvedBaseKey, context.PassNumber);
-        }
+            // Localized PlacedObject.MapMarker (FULL) guard
+            // In Fallout 4, PlacedObjectMapMarker.Name is non-nullable (unconditionally emits FULL whenever MapMarker != null).
+            if (context.IsTargetLocalized
+                && winningMasterRecord is IPlacedObjectGetter masterPlacedObj
+                && masterPlacedObj.MapMarker is not null)
+            {
+                return UdrPreCheckHelper.CreateLocalizedMapMarkerOutcome(
+                    identity,
+                    context.TargetModKey,
+                    context.PassNumber);
+            }
 
-        // 2. Localized PlacedObject.MapMarker (FULL) guard
-        //    In Fallout 4, PlacedObjectMapMarker.Name is non-nullable (unconditionally emits FULL whenever MapMarker != null).
-        if (context.IsTargetLocalized
-            && winningMasterRecord is IPlacedObjectGetter masterPlacedObj
-            && masterPlacedObj.MapMarker is not null)
+            copy = CreateDeepCopy(winningMasterRecord!);
+        }
+        catch (Exception ex) when (UdrPreCheckHelper.IsRecoverableMasterParseException(ex))
         {
-            return UdrPreCheckHelper.CreateLocalizedMapMarkerOutcome(
-                identity,
-                context.TargetModKey,
-                context.PassNumber);
+            return UdrPreCheckHelper.CreateMasterParseFailureOutcome(identity, context.PassNumber, ex);
         }
 
-        // 3. DeepCopy winning Master placed-reference
-        var copy = CreateDeepCopy(winningMasterRecord!);
         if (copy is null)
         {
             return new UdrRepairOutcome(UdrRepairStatus.NotApplicable);
         }
 
-        // 4. Apply exact xEdit UDR mutations (wbImplementation.pas:21202-21226)
+        // 3. Apply exact xEdit UDR mutations (wbImplementation.pas:21202-21226)
         //    Note: Fallout 4 IPlaced is an empty marker interface, so dispatch explicitly per concrete base type.
         var isPersistent = UdrPreCheckHelper.IsPersistentReference(copy.MajorRecordFlagsRaw, context);
         copy.MajorRecordFlagsRaw = UdrPreCheckHelper.ApplyUdrFlags(copy.MajorRecordFlagsRaw);
@@ -129,14 +148,14 @@ internal sealed class Fallout4UdrRepairer
                 return new UdrRepairOutcome(UdrRepairStatus.NotApplicable);
         }
 
-        // 5. Pre-validate winning Master slice (ThrowOnUnknown = true), guard transitive FormKeys, and serialize uncompressed
+        // 4. Guard transitive FormKeys and serialize uncompressed (winning Master slice already pre-validated in step 1)
         return _serializer.TrySerialize(
             repairedRecord: copy,
             winningMasterRecord: winningMasterRecord!,
             release: GameRelease.Fallout4,
             targetMasterReferences: context.TargetMasterReferences,
             identity: identity,
-            winningMasterValidationSlice: context.WinningMasterValidationSlice,
+            winningMasterValidationSlice: null,
             passNumber: context.PassNumber,
             modHeaderVersion: context.TargetModHeaderVersion,
             out serializedRecordBytes);

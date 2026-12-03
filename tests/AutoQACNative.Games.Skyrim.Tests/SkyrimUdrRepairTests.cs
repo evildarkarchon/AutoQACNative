@@ -14,11 +14,13 @@ using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Binary.Headers;
 using Mutagen.Bethesda.Plugins.Binary.Streams;
 using Mutagen.Bethesda.Plugins.Cache;
+using Mutagen.Bethesda.Plugins.Exceptions;
 using Mutagen.Bethesda.Plugins.Masters;
 using Mutagen.Bethesda.Plugins.Meta;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
 using Noggog;
+using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -378,6 +380,72 @@ public sealed class SkyrimUdrRepairTests
         weapOutcome.Status.ShouldBe(UdrRepairStatus.NotApplicable);
         weapBytes.IsEmpty.ShouldBeTrue();
         weapOutcome.Warning.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TryRepairUdr_CorruptWinningMasterOverlayParseException_ReturnsSkippedWithWarningInsteadOfThrowing()
+    {
+        var adapter = CreateAdapter();
+        var (_, linkCache, targetPackage) = CreateSkyrimTestFixture(SkyrimEsm);
+        var refKey = new FormKey(SkyrimEsm, 0x004099);
+        var deletedRef = new PlacedObject(refKey, SkyrimRelease.SkyrimSE) { IsDeleted = true };
+
+        // Case A: Lazy winning Master overlay throws MalformedDataException when Base is accessed (even when WinningMasterValidationSlice is null)
+        var registration = ((IMajorRecordGetter)deletedRef).Registration;
+        var corruptBaseMaster = Substitute.For<IPlacedObjectGetter>();
+        corruptBaseMaster.FormKey.Returns(refKey);
+        corruptBaseMaster.IsDeleted.Returns(false);
+        corruptBaseMaster.MajorRecordFlagsRaw.Returns(0);
+        corruptBaseMaster.Registration.Returns(registration);
+        corruptBaseMaster.Base.Returns(_ => throw new MalformedDataException("Corrupt NAME subrecord length"));
+
+        var ctxNoSlice = new UdrRepairContext(TargetEsp, targetPackage, IsTargetLocalized: false, IsDeletedRecordPersistent: false, PassNumber: 1);
+        var outcomeA = adapter.TryRepairUdr(deletedRef, corruptBaseMaster, linkCache, ctxNoSlice, out var bytesA);
+        outcomeA.Status.ShouldBe(UdrRepairStatus.SkippedWithWarning);
+        bytesA.IsEmpty.ShouldBeTrue();
+        outcomeA.Warning.ShouldNotBeNull();
+        outcomeA.Warning.Category.ShouldBe(CleaningWarningCategory.RecordParseSkipped);
+        outcomeA.Warning.Message.ShouldContain("004099");
+
+        // Case B: Lazy winning Master overlay throws SubrecordException during MapMarker/DeepCopy (even when Base succeeds)
+        var corruptDeepCopyMaster = Substitute.For<IPlacedObjectGetter>();
+        corruptDeepCopyMaster.FormKey.Returns(refKey);
+        corruptDeepCopyMaster.IsDeleted.Returns(false);
+        corruptDeepCopyMaster.MajorRecordFlagsRaw.Returns(0);
+        corruptDeepCopyMaster.Registration.Returns(registration);
+        corruptDeepCopyMaster.Base.Returns(new FormLinkNullable<IPlaceableObjectGetter>(StaticBaseKey));
+        corruptDeepCopyMaster.MapMarker.Returns(_ => throw new SubrecordException(
+            new RecordType("XMRK"),
+            refKey,
+            typeof(PlacedObject),
+            SkyrimEsm,
+            null,
+            "Truncated XMRK subrecord"));
+
+        var outcomeB = adapter.TryRepairUdr(deletedRef, corruptDeepCopyMaster, linkCache, ctxNoSlice with { IsTargetLocalized = true }, out var bytesB);
+        outcomeB.Status.ShouldBe(UdrRepairStatus.SkippedWithWarning);
+        bytesB.IsEmpty.ShouldBeTrue();
+        outcomeB.Warning.ShouldNotBeNull();
+        outcomeB.Warning.Category.ShouldBe(CleaningWarningCategory.RecordParseSkipped);
+
+        // Case C: Pre-validation of WinningMasterValidationSlice runs BEFORE lazy Master overlay properties are touched!
+        var skyrimOnlyPackage = SeparatedMasterPackage.Factory(
+            GameRelease.SkyrimSE,
+            SkyrimEsm,
+            MasterStyle.Full,
+            new MasterReferenceCollection(SkyrimEsm),
+            masterFlagLookup: null);
+        var unknownSlice = BuildUnknownSubrecordSlice(SkyrimEsm, skyrimOnlyPackage, refKey, StaticBaseKey.ID, "QXYZ");
+        var outcomeC = adapter.TryRepairUdr(
+            deletedRef,
+            corruptBaseMaster,
+            linkCache,
+            ctxNoSlice with { WinningMasterValidationSlice = unknownSlice },
+            out var bytesC);
+        outcomeC.Status.ShouldBe(UdrRepairStatus.SkippedWithWarning);
+        bytesC.IsEmpty.ShouldBeTrue();
+        outcomeC.Warning.ShouldNotBeNull();
+        outcomeC.Warning.Category.ShouldBe(CleaningWarningCategory.UnknownSubrecordPreserved);
     }
 
     [Fact]

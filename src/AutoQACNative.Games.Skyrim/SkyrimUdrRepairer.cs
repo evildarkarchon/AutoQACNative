@@ -51,36 +51,55 @@ internal sealed class SkyrimUdrRepairer
             return earlyOutcome!;
         }
 
-        // 1. Verify winning Master record is a supported Skyrim placed-reference and resolve its Base (NAME)
-        if (!TryVerifyBaseRecordResolvable(winningMasterRecord!, scopedLinkCache, out var isSupportedPlacedType, out var unresolvedBaseKey))
+        // 1. Pre-validate winning Master raw binary slice (ThrowOnUnknown = true) BEFORE touching lazy overlay properties
+        var sliceFailure = _serializer.PreValidateWinningMasterSlice(
+            winningMasterRecord!,
+            identity,
+            context.WinningMasterValidationSlice,
+            context.PassNumber);
+        if (sliceFailure is not null)
         {
-            if (!isSupportedPlacedType)
+            return sliceFailure;
+        }
+
+        // 2. Guard lazy winning Master overlay reads & DeepCopy against isolated binary parse failures (Issue #5 §5)
+        SkyrimMajorRecord? copy;
+        try
+        {
+            if (!TryVerifyBaseRecordResolvable(winningMasterRecord!, scopedLinkCache, out var isSupportedPlacedType, out var unresolvedBaseKey))
             {
-                return new UdrRepairOutcome(UdrRepairStatus.NotApplicable);
+                if (!isSupportedPlacedType)
+                {
+                    return new UdrRepairOutcome(UdrRepairStatus.NotApplicable);
+                }
+
+                return UdrPreCheckHelper.CreateDanglingBaseOutcome(identity, unresolvedBaseKey, context.PassNumber);
             }
 
-            return UdrPreCheckHelper.CreateDanglingBaseOutcome(identity, unresolvedBaseKey, context.PassNumber);
-        }
+            // Localized PlacedObject.MapMarker (FULL) guard (Skyrim MapMarker.Name is nullable)
+            if (context.IsTargetLocalized
+                && winningMasterRecord is IPlacedObjectGetter masterPlacedObj
+                && masterPlacedObj.MapMarker?.Name is not null)
+            {
+                return UdrPreCheckHelper.CreateLocalizedMapMarkerOutcome(
+                    identity,
+                    context.TargetModKey,
+                    context.PassNumber);
+            }
 
-        // 2. Localized PlacedObject.MapMarker (FULL) guard (Skyrim MapMarker.Name is nullable)
-        if (context.IsTargetLocalized
-            && winningMasterRecord is IPlacedObjectGetter masterPlacedObj
-            && masterPlacedObj.MapMarker?.Name is not null)
+            copy = CreateDeepCopy(winningMasterRecord!);
+        }
+        catch (Exception ex) when (UdrPreCheckHelper.IsRecoverableMasterParseException(ex))
         {
-            return UdrPreCheckHelper.CreateLocalizedMapMarkerOutcome(
-                identity,
-                context.TargetModKey,
-                context.PassNumber);
+            return UdrPreCheckHelper.CreateMasterParseFailureOutcome(identity, context.PassNumber, ex);
         }
 
-        // 3. DeepCopy winning Master placed-reference
-        var copy = CreateDeepCopy(winningMasterRecord!);
         if (copy is null)
         {
             return new UdrRepairOutcome(UdrRepairStatus.NotApplicable);
         }
 
-        // 4. Apply exact xEdit UDR mutations (wbImplementation.pas:21202-21226)
+        // 3. Apply exact xEdit UDR mutations (wbImplementation.pas:21202-21226)
         var isPersistent = UdrPreCheckHelper.IsPersistentReference(copy.MajorRecordFlagsRaw, context);
         copy.MajorRecordFlagsRaw = UdrPreCheckHelper.ApplyUdrFlags(copy.MajorRecordFlagsRaw);
 
@@ -104,14 +123,14 @@ internal sealed class SkyrimUdrRepairer
             Flags = EnableParent.Flag.SetEnableStateToOppositeOfParent
         };
 
-        // 5. Pre-validate winning Master slice (ThrowOnUnknown = true), guard transitive FormKeys, and serialize uncompressed
+        // 4. Guard transitive FormKeys and serialize uncompressed (winning Master slice already pre-validated in step 1)
         return _serializer.TrySerialize(
             repairedRecord: copy,
             winningMasterRecord: winningMasterRecord!,
             release: GameRelease.SkyrimSE,
             targetMasterReferences: context.TargetMasterReferences,
             identity: identity,
-            winningMasterValidationSlice: context.WinningMasterValidationSlice,
+            winningMasterValidationSlice: null,
             passNumber: context.PassNumber,
             modHeaderVersion: context.TargetModHeaderVersion,
             out serializedRecordBytes);

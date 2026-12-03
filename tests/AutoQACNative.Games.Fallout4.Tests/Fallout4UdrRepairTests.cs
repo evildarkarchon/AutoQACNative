@@ -14,10 +14,12 @@ using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Binary.Headers;
 using Mutagen.Bethesda.Plugins.Binary.Streams;
 using Mutagen.Bethesda.Plugins.Cache;
+using Mutagen.Bethesda.Plugins.Exceptions;
 using Mutagen.Bethesda.Plugins.Masters;
 using Mutagen.Bethesda.Plugins.Meta;
 using Mutagen.Bethesda.Plugins.Records;
 using Noggog;
+using NSubstitute;
 using Shouldly;
 using Xunit;
 
@@ -358,6 +360,50 @@ public sealed class Fallout4UdrRepairTests
         weapOutcome.Status.ShouldBe(UdrRepairStatus.NotApplicable);
         weapBytes.IsEmpty.ShouldBeTrue();
         weapOutcome.Warning.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TryRepairUdr_CorruptWinningMasterOverlayParseException_ReturnsSkippedWithWarningInsteadOfThrowing()
+    {
+        var adapter = CreateAdapter();
+        var (_, linkCache, targetPackage) = CreateFallout4TestFixture(Fallout4Esm);
+        var refKey = new FormKey(Fallout4Esm, 0x004099);
+        var deletedRef = new PlacedObject(refKey, Fallout4Release.Fallout4) { IsDeleted = true };
+
+        // Case A: Lazy winning Master overlay throws MalformedDataException when Base is accessed (WinningMasterValidationSlice == null)
+        var corruptBaseMaster = Substitute.For<IPlacedObjectGetter>();
+        corruptBaseMaster.FormKey.Returns(refKey);
+        corruptBaseMaster.IsDeleted.Returns(false);
+        corruptBaseMaster.MajorRecordFlagsRaw.Returns(0);
+        corruptBaseMaster.Registration.Returns(((IMajorRecordGetter)deletedRef).Registration);
+        corruptBaseMaster.Base.Returns(_ => throw new MalformedDataException("Corrupt FO4 NAME subrecord"));
+
+        var ctxNoSlice = new UdrRepairContext(TargetEsp, targetPackage, IsTargetLocalized: false, IsDeletedRecordPersistent: false, PassNumber: 1);
+        var outcomeA = adapter.TryRepairUdr(deletedRef, corruptBaseMaster, linkCache, ctxNoSlice, out var bytesA);
+        outcomeA.Status.ShouldBe(UdrRepairStatus.SkippedWithWarning);
+        bytesA.IsEmpty.ShouldBeTrue();
+        outcomeA.Warning.ShouldNotBeNull();
+        outcomeA.Warning.Category.ShouldBe(CleaningWarningCategory.RecordParseSkipped);
+        outcomeA.Warning.Message.ShouldContain("004099");
+
+        // Case B: Pre-validation of WinningMasterValidationSlice runs BEFORE lazy Master overlay properties are touched!
+        var fo4OnlyPackage = SeparatedMasterPackage.Factory(
+            GameRelease.Fallout4,
+            Fallout4Esm,
+            MasterStyle.Full,
+            new MasterReferenceCollection(Fallout4Esm),
+            masterFlagLookup: null);
+        var unknownSlice = BuildUnknownSubrecordSlice(Fallout4Esm, fo4OnlyPackage, refKey, StaticBaseKey.ID, "QXYZ");
+        var outcomeB = adapter.TryRepairUdr(
+            deletedRef,
+            corruptBaseMaster,
+            linkCache,
+            ctxNoSlice with { WinningMasterValidationSlice = unknownSlice },
+            out var bytesB);
+        outcomeB.Status.ShouldBe(UdrRepairStatus.SkippedWithWarning);
+        bytesB.IsEmpty.ShouldBeTrue();
+        outcomeB.Warning.ShouldNotBeNull();
+        outcomeB.Warning.Category.ShouldBe(CleaningWarningCategory.UnknownSubrecordPreserved);
     }
 
     [Fact]

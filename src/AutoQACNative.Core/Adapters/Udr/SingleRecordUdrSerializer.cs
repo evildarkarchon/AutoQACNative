@@ -17,6 +17,17 @@ namespace AutoQACNative.Core.Adapters.Udr;
 /// </summary>
 public interface ISingleRecordUdrSerializer
 {
+    /// <summary>
+    /// Pre-validates a winning Master record's raw binary slice with <c>ThrowOnUnknown = true</c>.
+    /// Returns <c>null</c> when safe (or when no slice is supplied), or a <see cref="UdrRepairOutcome"/>
+    /// with <see cref="UdrRepairStatus.SkippedWithWarning"/> when an unknown subrecord or parse error is detected.
+    /// </summary>
+    UdrRepairOutcome? PreValidateWinningMasterSlice(
+        IMajorRecordGetter winningMasterRecord,
+        RecordIdentity identity,
+        RawRecordValidationSlice? winningMasterValidationSlice,
+        int? passNumber);
+
     UdrRepairOutcome TrySerialize(
         MajorRecord repairedRecord,
         IMajorRecordGetter winningMasterRecord,
@@ -47,6 +58,45 @@ public sealed class SingleRecordUdrSerializer : ISingleRecordUdrSerializer
         _unknownSubrecordValidator = unknownSubrecordValidator ?? new CandidateItmUnknownSubrecordValidator();
     }
 
+    public UdrRepairOutcome? PreValidateWinningMasterSlice(
+        IMajorRecordGetter winningMasterRecord,
+        RecordIdentity identity,
+        RawRecordValidationSlice? winningMasterValidationSlice,
+        int? passNumber)
+    {
+        ArgumentNullException.ThrowIfNull(winningMasterRecord);
+        ArgumentNullException.ThrowIfNull(identity);
+
+        if (winningMasterValidationSlice is null)
+        {
+            return null;
+        }
+
+        var validation = _unknownSubrecordValidator.Validate(
+            winningMasterRecord,
+            [winningMasterValidationSlice]);
+
+        if (validation.IsSafeToRemove)
+        {
+            return null;
+        }
+
+        var category = validation.Warning?.Category ?? CleaningWarningCategory.RecordParseSkipped;
+        var detail = validation.Warning?.Detail ?? validation.Warning?.Message;
+        var message = category == CleaningWarningCategory.UnknownSubrecordPreserved
+            ? $"Skipped UDR repair for {identity.DisplayLabel}: unknown/unmapped subrecord in winning Master '{winningMasterValidationSlice.SourceModKey.FileName}' ({ExtractUnknownSubrecordHint(validation.Warning?.Message, detail)}); preserved untouched."
+            : $"Skipped UDR repair for {identity.DisplayLabel}: winning Master '{winningMasterValidationSlice.SourceModKey.FileName}' failed binary validation; preserved untouched.";
+
+        return new UdrRepairOutcome(
+            UdrRepairStatus.SkippedWithWarning,
+            new CleaningWarning(
+                Category: category,
+                Message: message,
+                Record: identity,
+                PassNumber: passNumber,
+                Detail: detail));
+    }
+
     public UdrRepairOutcome TrySerialize(
         MajorRecord repairedRecord,
         IMajorRecordGetter winningMasterRecord,
@@ -65,30 +115,15 @@ public sealed class SingleRecordUdrSerializer : ISingleRecordUdrSerializer
 
         serializedRecordBytes = ReadOnlyMemory<byte>.Empty;
 
-        // 1. Pre-validate winning Master raw binary slice with ThrowOnUnknown = true
-        if (winningMasterValidationSlice is not null)
+        // 1. Pre-validate winning Master raw binary slice with ThrowOnUnknown = true (if provided)
+        var sliceFailure = PreValidateWinningMasterSlice(
+            winningMasterRecord,
+            identity,
+            winningMasterValidationSlice,
+            passNumber);
+        if (sliceFailure is not null)
         {
-            var validation = _unknownSubrecordValidator.Validate(
-                winningMasterRecord,
-                [winningMasterValidationSlice]);
-
-            if (!validation.IsSafeToRemove)
-            {
-                var category = validation.Warning?.Category ?? CleaningWarningCategory.RecordParseSkipped;
-                var detail = validation.Warning?.Detail ?? validation.Warning?.Message;
-                var message = category == CleaningWarningCategory.UnknownSubrecordPreserved
-                    ? $"Skipped UDR repair for {identity.DisplayLabel}: unknown/unmapped subrecord in winning Master '{winningMasterValidationSlice.SourceModKey.FileName}' ({ExtractUnknownSubrecordHint(validation.Warning?.Message, detail)}); preserved untouched."
-                    : $"Skipped UDR repair for {identity.DisplayLabel}: winning Master '{winningMasterValidationSlice.SourceModKey.FileName}' failed binary validation; preserved untouched.";
-
-                return new UdrRepairOutcome(
-                    UdrRepairStatus.SkippedWithWarning,
-                    new CleaningWarning(
-                        Category: category,
-                        Message: message,
-                        Record: identity,
-                        PassNumber: passNumber,
-                        Detail: detail));
-            }
+            return sliceFailure;
         }
 
         // 2. Pre-flight guard: verify record FormKey + every transitive FormLink maps into target MAST list

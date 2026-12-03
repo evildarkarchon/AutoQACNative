@@ -1,5 +1,6 @@
 using AutoQACNative.Core.Domain;
 using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Exceptions;
 using Mutagen.Bethesda.Plugins.Records;
 
 namespace AutoQACNative.Core.Adapters.Udr;
@@ -148,4 +149,43 @@ public static class UdrPreCheckHelper
         flags |= UdrConstants.InitiallyDisabledFlag;
         return unchecked((int)flags);
     }
+
+    /// <summary>
+    /// Returns <c>true</c> for isolated Mutagen record/subrecord binary parse exceptions that should
+    /// demote a UDR candidate to <see cref="UdrRepairStatus.SkippedWithWarning"/> rather than aborting
+    /// cleaning (Issue #5 §5).
+    /// </summary>
+    public static bool IsRecoverableMasterParseException(Exception ex)
+    {
+        for (Exception? current = ex; current is not null; current = current.InnerException)
+        {
+            if (current is SubrecordException
+                or RecordException
+                or MissingRecordException
+                or MalformedDataException
+                or EndOfStreamException
+                or InvalidDataException
+                or ArgumentException
+                or ArgumentOutOfRangeException
+                or OverflowException)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static UdrRepairOutcome CreateMasterParseFailureOutcome(
+        RecordIdentity identity,
+        int passNumber,
+        Exception ex)
+        => new(
+            UdrRepairStatus.SkippedWithWarning,
+            new CleaningWarning(
+                Category: CleaningWarningCategory.RecordParseSkipped,
+                Message: $"Skipped UDR repair for {identity.DisplayLabel}: winning Master record failed to parse ({ex.GetType().Name}); preserved untouched.",
+                Record: identity,
+                PassNumber: passNumber,
+                Detail: ex.Message));
 }
