@@ -1,6 +1,7 @@
 using AutoQACNative.Core;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Adapters;
+using AutoQACNative.Core.Adapters.MasterCache;
 using AutoQACNative.Core.Adapters.SemanticComparison;
 using AutoQACNative.Core.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +51,7 @@ public sealed class GameRegistryAndDiTests
         var surgicalPatcher = provider.GetRequiredService<ISurgicalPluginPatcher>();
         var unknownSubrecordValidator = provider.GetRequiredService<ICandidateItmUnknownSubrecordValidator>();
         var semanticComparatorFactory = provider.GetRequiredService<ISemanticItmComparatorFactory>();
+        var masterRunCacheFactory = provider.GetRequiredService<IMasterRunCacheFactory>();
 
         registry.ShouldBeSameAs(provider.GetRequiredService<IGameRegistry>());
         adapterRegistry.ShouldBeSameAs(provider.GetRequiredService<IGameAdapterRegistry>());
@@ -73,6 +75,8 @@ public sealed class GameRegistryAndDiTests
         surgicalPatcher.ShouldBeSameAs(provider.GetRequiredService<ISurgicalPluginPatcher>());
         unknownSubrecordValidator.ShouldBeSameAs(provider.GetRequiredService<ICandidateItmUnknownSubrecordValidator>());
         semanticComparatorFactory.ShouldBeSameAs(provider.GetRequiredService<ISemanticItmComparatorFactory>());
+        masterRunCacheFactory.ShouldBeSameAs(provider.GetRequiredService<IMasterRunCacheFactory>());
+        masterRunCacheFactory.ShouldBeOfType<MasterRunCacheFactory>();
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE]);
         registry.IsSupported(TargetGame.SkyrimSE).ShouldBeTrue();
