@@ -86,6 +86,8 @@ public sealed partial class QuietFooterViewModel : ObservableObject
 
     public LootMetadataSnapshot? CurrentSnapshot => _currentSnapshot;
 
+    public event EventHandler<LootMetadataSnapshot?>? SnapshotChanged;
+
     public bool IsAppUpdatePillVisible => AvailableAppUpdate is not null && !IsCurrentAppUpdateDismissed;
 
     public string AppUpdatePillLabel => AvailableAppUpdate is { } update
@@ -130,6 +132,7 @@ public sealed partial class QuietFooterViewModel : ObservableObject
         }
 
         CheckLootUpdateCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CurrentSnapshot));
         OnPropertyChanged(nameof(LootFooterAutomationName));
     }
 
@@ -196,7 +199,9 @@ public sealed partial class QuietFooterViewModel : ObservableObject
         LootSourceSummary = FormatSourceKind(source.Kind);
         LootFreshnessSummary = FormatFreshness(source);
         UpdateSubduedIssueState();
+        OnPropertyChanged(nameof(CurrentSnapshot));
         OnPropertyChanged(nameof(LootFooterAutomationName));
+        SnapshotChanged?.Invoke(this, snapshot);
     }
 
     public void SetAvailableAppUpdate(AppUpdateNotification? notification)
