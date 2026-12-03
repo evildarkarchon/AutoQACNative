@@ -557,6 +557,57 @@ public sealed class LootYamlReportFormatterTests
         parsed.Plugins.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(CleaningMode.LiveClean, CleaningWarningCategory.UnundeletableUdr)]
+    [InlineData(CleaningMode.LiveClean, CleaningWarningCategory.LocalizedMapMarkerSkipped)]
+    [InlineData(CleaningMode.DryRun, CleaningWarningCategory.UnundeletableUdr)]
+    [InlineData(CleaningMode.DryRun, CleaningWarningCategory.LocalizedMapMarkerSkipped)]
+    public void FormatPlugin_AlreadyCleanWithUnrepairedUdrOnly_UsesReqManualFixAnchorInMasterlistFlavor(
+        CleaningMode mode,
+        CleaningWarningCategory warningCategory)
+    {
+        var result = new PluginCleaningResult
+        {
+            Plugin = PluginKey.Parse("UnrepairedOnly.esp"),
+            Status = CleaningStatus.AlreadyClean,
+            ItmCount = 0,
+            UdrCount = 0,
+            DeletedNavmeshCount = 0,
+            PreCleanCrc32 = 0xCAFEBABEu,
+            Warnings = [new CleaningWarning(warningCategory, "Manual review required for UDR.")]
+        };
+
+        var formatted = _formatter.FormatPlugin(
+            result,
+            mode,
+            new LootYamlReportOptions { Flavor = LootYamlFlavor.MasterlistPr, AppVersion = "1.0.0" });
+
+        formatted.IsEligible.ShouldBeTrue();
+        formatted.Yaml!.ShouldContain("dirty:");
+        formatted.Yaml!.ShouldContain("<<: *reqManualFix");
+        formatted.Yaml!.ShouldNotContain("<<: *quickClean");
+        formatted.Yaml!.ShouldNotContain("clean:");
+        formatted.Yaml!.ShouldContain("# Clean entry omitted: un-repaired UDR warnings remain; manual review required");
+
+        var runReport = new CleaningRunReport
+        {
+            RunId = Guid.NewGuid(),
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = mode,
+            DataDirectory = @"C:\Games\Skyrim\Data",
+            StartedAtUtc = DateTimeOffset.UtcNow,
+            CompletedAtUtc = DateTimeOffset.UtcNow,
+            Results = [result]
+        };
+        var runYaml = _formatter.FormatRun(
+            runReport,
+            new LootYamlReportOptions { Flavor = LootYamlFlavor.MasterlistPr, AppVersion = "1.0.0" });
+        var parsed = _parser.Parse(MinimalMasterlistPrelude + runYaml.Yaml);
+        parsed.Plugins.Count.ShouldBe(1);
+        parsed.Plugins[0].DirtyEntries.Count.ShouldBe(1);
+        parsed.Plugins[0].DirtyEntries[0].RequiresManualFix.ShouldBeTrue();
+    }
+
     [Fact]
     public void Format_ThrowsOnNullInputs()
     {

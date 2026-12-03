@@ -544,6 +544,81 @@ public sealed class ReportHistoryServiceTests : IDisposable
         cleared.BytesFreed.ShouldBe(0);
     }
 
+    [Fact]
+    public async Task PersistReportAsync_EmptyDataDirectoryFatalRun_RoundTripsCleanlyWithoutCorruptHistoryWarnings()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var service = CreateService();
+        var fatalReport = CreateReport(
+            Guid.Parse("deadbeef-1111-2222-3333-444455556666"),
+            TargetGame.SkyrimSE,
+            new DateTimeOffset(2026, 12, 2, 16, 0, 0, TimeSpan.Zero),
+            dataDirectory: string.Empty) with
+        {
+            FatalError = "Active Data directory '' does not exist or is invalid."
+        };
+
+        var persisted = await service.PersistReportAsync(fatalReport, cancellationToken: ct);
+        persisted.PersistedReport.Report.DataDirectory.ShouldBe(string.Empty);
+        persisted.PersistedReport.Report.FatalError.ShouldBe(fatalReport.FatalError);
+
+        var listed = await service.ListReportsAsync(TargetGame.SkyrimSE, ct);
+        listed.Warnings.ShouldBeEmpty();
+        listed.Reports.Count.ShouldBe(1);
+        listed.Reports[0].Report.RunId.ShouldBe(fatalReport.RunId);
+        listed.Reports[0].Report.DataDirectory.ShouldBe(string.Empty);
+    }
+
+    [Fact]
+    public async Task PersistReportAsync_WhenValidationFails_DoesNotWriteCorruptFileToDisk()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var service = new ReportHistoryService(_appPaths, new FailingDeserializeJsonReportFormatter(), _backupService);
+        var report = CreateReport(
+            Guid.NewGuid(),
+            TargetGame.Fallout4,
+            new DateTimeOffset(2026, 12, 2, 16, 5, 0, TimeSpan.Zero));
+
+        await Should.ThrowAsync<InvalidDataException>(() => service.PersistReportAsync(report, cancellationToken: ct));
+
+        var reportsDir = service.GetReportsDirectory(TargetGame.Fallout4);
+        if (Directory.Exists(reportsDir))
+        {
+            Directory.GetFiles(reportsDir, "*", SearchOption.AllDirectories).ShouldBeEmpty();
+        }
+    }
+
+    private sealed class FailingDeserializeJsonReportFormatter : IJsonReportFormatter
+    {
+        public JsonReportFormatResult Format(CleaningRunReport report, JsonReportFormatOptions? options = null)
+            => new()
+            {
+                Json = "{}",
+                Utf8Bytes = "{}"u8.ToArray(),
+                UncompressedByteCount = 2,
+                RecordsTruncated = false,
+                TotalRecordCount = 0,
+                IncludedRecordCount = 0
+            };
+
+        public JsonReportFormatResult FormatDocument(JsonCleaningReportDocument document, int? maxUncompressedBytes = null)
+            => throw new NotSupportedException();
+
+        public string FormatToString(CleaningRunReport report, JsonReportFormatOptions? options = null) => "{}";
+
+        public JsonCleaningReportDocument Deserialize(string json)
+            => throw new InvalidDataException("Simulated validation failure before write");
+
+        public JsonCleaningReportDocument Deserialize(ReadOnlySpan<byte> utf8Json)
+            => throw new InvalidDataException("Simulated validation failure before write");
+
+        public JsonReportFormatResult TruncateExistingJson(string json, int maxUncompressedBytes)
+            => throw new NotSupportedException();
+
+        public JsonReportFormatResult TruncateExistingJson(ReadOnlySpan<byte> utf8Json, int maxUncompressedBytes)
+            => throw new NotSupportedException();
+    }
+
     private sealed class CapturingLogger<T> : ILogger<T>
     {
         public int WarningCount { get; private set; }

@@ -2006,21 +2006,9 @@ internal sealed class CleaningEngine : ICleaningEngine
 
         try
         {
-            var backupRunId = !string.IsNullOrWhiteSpace(report.BackupDirectory)
-                ? report.RunId
-                : (Guid?)null;
-            var outputArchivePath = !string.IsNullOrWhiteSpace(report.AlternateOutputPath)
-                && report.AlternateOutputPath.Trim().EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
-                ? report.AlternateOutputPath
-                : null;
-
             await _reportHistoryService.PersistReportAsync(
                 report,
-                new ReportHistoryPersistOptions
-                {
-                    BackupRunId = backupRunId,
-                    OutputArchivePath = outputArchivePath
-                },
+                options: null,
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)

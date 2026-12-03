@@ -136,7 +136,8 @@ public sealed class LootYamlReportFormatter : ILootYamlReportFormatter
             version,
             result.ItmCount,
             result.UdrCount,
-            result.DeletedNavmeshCount);
+            result.DeletedNavmeshCount,
+            hasUnrepairedUdr);
 
         if (hasResidualNav)
         {
@@ -200,7 +201,8 @@ public sealed class LootYamlReportFormatter : ILootYamlReportFormatter
             version,
             result.ItmCount,
             result.UdrCount,
-            result.DeletedNavmeshCount);
+            result.DeletedNavmeshCount,
+            hasUnrepairedUdr);
 
         if (hasUnrepairedUdr)
         {
@@ -245,7 +247,8 @@ public sealed class LootYamlReportFormatter : ILootYamlReportFormatter
             version,
             result.ItmCount,
             result.UdrCount,
-            result.DeletedNavmeshCount);
+            result.DeletedNavmeshCount,
+            hasUnrepairedUdr);
 
         if (hasUnrepairedUdr)
         {
@@ -269,14 +272,16 @@ public sealed class LootYamlReportFormatter : ILootYamlReportFormatter
         string version,
         int itm,
         int udr,
-        int nav)
+        int nav,
+        bool hasUnrepairedUdr = false)
     {
         var crcHex = FormatCrc(crc32);
         var utilValue = $"[AutoQACNative v{version}]({RepositoryUrl})";
 
         if (flavor == LootYamlFlavor.MasterlistPr)
         {
-            var anchor = nav > 0 ? "*reqManualFix" : "*quickClean";
+            var requiresManualFix = nav > 0 || (hasUnrepairedUdr && itm == 0 && udr == 0);
+            var anchor = requiresManualFix ? "*reqManualFix" : "*quickClean";
             sb.Append("    - <<: ").Append(anchor).Append('\n');
             sb.Append("      crc: ").Append(crcHex).Append('\n');
         }

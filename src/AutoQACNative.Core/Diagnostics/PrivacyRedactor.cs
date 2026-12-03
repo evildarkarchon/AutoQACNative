@@ -107,27 +107,70 @@ public sealed class PrivacyRedactor : IPrivacyRedactor
 
     private static bool IsPartOfPluginFileName(string source, Match match)
     {
-        var segmentStart = match.Index;
-        while (segmentStart > 0 && !IsPathOrTextDelimiter(source[segmentStart - 1]))
+        var tokenStart = match.Index;
+        while (tokenStart > 0 && !IsPathOrTextDelimiter(source[tokenStart - 1]))
         {
-            segmentStart--;
+            tokenStart--;
         }
 
-        var segmentEnd = match.Index + match.Length;
-        while (segmentEnd < source.Length && !IsPathOrTextDelimiter(source[segmentEnd]))
+        var tokenEnd = match.Index + match.Length;
+        while (tokenEnd < source.Length && !IsPathOrTextDelimiter(source[tokenEnd]))
         {
-            segmentEnd++;
+            tokenEnd++;
         }
 
-        var segment = source.AsSpan(segmentStart, segmentEnd - segmentStart).TrimEnd('.');
-        return segment.EndsWith(".esm", StringComparison.OrdinalIgnoreCase)
-            || segment.EndsWith(".esp", StringComparison.OrdinalIgnoreCase)
-            || segment.EndsWith(".esl", StringComparison.OrdinalIgnoreCase);
+        if (EndsWithPluginExtension(source.AsSpan(tokenStart, tokenEnd - tokenStart).TrimEnd('.')))
+        {
+            return true;
+        }
+
+        // Handle spaced Plugin filenames (e.g., "Unofficial Skyrim Patch.esp") within the same
+        // structural segment (single spaces allowed; stops at newlines/tabs/double-spaces/delimiters).
+        var cursor = tokenEnd;
+        while (cursor < source.Length)
+        {
+            var ch = source[cursor];
+            if (IsStructuralDelimiter(ch))
+            {
+                break;
+            }
+
+            if (ch == ' ')
+            {
+                if (cursor + 1 < source.Length && source[cursor + 1] == ' ')
+                {
+                    break;
+                }
+
+                cursor++;
+                continue;
+            }
+
+            var wordStart = cursor;
+            while (cursor < source.Length && !IsPathOrTextDelimiter(source[cursor]))
+            {
+                cursor++;
+            }
+
+            if (EndsWithPluginExtension(source.AsSpan(wordStart, cursor - wordStart).TrimEnd('.')))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
+    private static bool EndsWithPluginExtension(ReadOnlySpan<char> token)
+        => token.EndsWith(".esm", StringComparison.OrdinalIgnoreCase)
+            || token.EndsWith(".esp", StringComparison.OrdinalIgnoreCase)
+            || token.EndsWith(".esl", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsStructuralDelimiter(char ch)
+        => ch is '\r' or '\n' or '\t' or '\\' or '/' or '"' or '\'' or ',' or ';' or ':' or '(' or ')' or '[' or ']' or '{' or '}' or '<' or '>' or '=' or '|';
+
     private static bool IsPathOrTextDelimiter(char ch)
-        => char.IsWhiteSpace(ch)
-            || ch is '\\' or '/' or '"' or '\'' or ',' or ';' or ':' or '(' or ')' or '[' or ']' or '{' or '}' or '<' or '>' or '=' or '|';
+        => char.IsWhiteSpace(ch) || IsStructuralDelimiter(ch);
 
     private static Regex? BuildUsersSegmentRegex(string? userName)
     {

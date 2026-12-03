@@ -81,10 +81,12 @@ public sealed class ReportHistoryService : IReportHistoryService
                 OutputArchivePath = effectiveOptions.OutputArchivePath
             });
 
+        // Validate round-trip deserialization BEFORE committing to disk so invalid payloads never leave corrupt files behind.
+        var persistedDoc = _jsonFormatter.Deserialize(formatted.Utf8Bytes);
+
         await AtomicFileWriter.WriteAllBytesAsync(filePath, formatted.Utf8Bytes, cancellationToken)
             .ConfigureAwait(false);
 
-        var persistedDoc = _jsonFormatter.Deserialize(formatted.Utf8Bytes);
         var persistedReport = new PersistedCleaningReport
         {
             FilePath = filePath,

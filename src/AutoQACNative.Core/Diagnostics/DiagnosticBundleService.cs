@@ -6,7 +6,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AutoQACNative.Core.Abstractions;
+using AutoQACNative.Core.Adapters.MasterCache;
 using AutoQACNative.Core.Domain;
+using AutoQACNative.Core.Patching;
+using AutoQACNative.Core.Reporting;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
 using Microsoft.Extensions.Logging;
@@ -62,6 +65,7 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
     private readonly ILootMetadataService? _lootMetadataService;
     private readonly IBackupService? _backupService;
     private readonly IDiagnosticLatestReportProvider? _latestReportProvider;
+    private readonly IJsonReportFormatter _jsonReportFormatter;
     private readonly CleaningEngineOptions? _defaultEngineOptions;
     private readonly IAtomicFileMover _atomicFileMover;
     private readonly TimeProvider _timeProvider;
@@ -78,7 +82,8 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
         CleaningEngineOptions? defaultEngineOptions = null,
         IAtomicFileMover? atomicFileMover = null,
         TimeProvider? timeProvider = null,
-        ILogger<DiagnosticBundleService>? logger = null)
+        ILogger<DiagnosticBundleService>? logger = null,
+        IJsonReportFormatter? jsonReportFormatter = null)
     {
         _paths = paths ?? throw new ArgumentNullException(nameof(paths));
         _privacyRedactor = privacyRedactor ?? new PrivacyRedactor();
@@ -87,6 +92,7 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
         _lootMetadataService = lootMetadataService;
         _backupService = backupService;
         _latestReportProvider = latestReportProvider;
+        _jsonReportFormatter = jsonReportFormatter ?? new JsonReportFormatter();
         _defaultEngineOptions = defaultEngineOptions;
         _atomicFileMover = atomicFileMover ?? SystemAtomicFileMover.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -150,15 +156,19 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
             var reportArchivePath = BuildSafeReportArchivePath(latestReport.FileName, excludedRoots);
             if (reportArchivePath is not null)
             {
+                var (reportBytes, reportTruncated) = PrepareLatestReportPayload(
+                    latestReport,
+                    request.RedactPaths,
+                    warnings: null);
                 latestReportIncluded = true;
-                latestReportTruncated = latestReport.RecordsTruncated;
+                latestReportTruncated = reportTruncated;
                 entries.Add(new DiagnosticBundleEntryPreview(
                     ArchivePath: reportArchivePath,
                     Kind: DiagnosticBundleEntryKind.LatestReport,
-                    Description: latestReport.RecordsTruncated
+                    Description: reportTruncated
                         ? "Latest Cleaning Report JSON for the active Target Game (records truncated to fit 5 MiB cap)."
                         : "Latest Cleaning Report JSON for the active Target Game.",
-                    EstimatedBytes: Utf8NoBom.GetByteCount(latestReport.JsonContent),
+                    EstimatedBytes: reportBytes.LongLength,
                     IsRedacted: request.RedactPaths));
             }
         }
@@ -246,12 +256,15 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
             latestReportArchivePath = BuildSafeReportArchivePath(latestReport.FileName, excludedRoots);
             if (latestReportArchivePath is not null)
             {
-                latestReportTruncated = latestReport.RecordsTruncated;
-                var redactedReport = _privacyRedactor.Redact(latestReport.JsonContent, request.RedactPaths);
+                var (redactedReportBytes, reportTruncated) = PrepareLatestReportPayload(
+                    latestReport,
+                    request.RedactPaths,
+                    warnings);
+                latestReportTruncated = reportTruncated;
                 entriesToWrite.Add(new PendingArchiveEntry(
                     latestReportArchivePath,
                     DiagnosticBundleEntryKind.LatestReport,
-                    Utf8NoBom.GetBytes(redactedReport),
+                    redactedReportBytes,
                     request.RedactPaths));
             }
         }
@@ -365,7 +378,6 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
         var engineOptions = ResolveEngineOptions(request, currentSettings);
         var backupSummary = await ResolveBackupSummaryAsync(
                 request.TargetGame,
-                resolvedEnvironment?.ActiveDataDirectory,
                 currentSettings.BackupRootOverride,
                 warnings,
                 cancellationToken)
@@ -418,11 +430,7 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
                         Loaded: lootSnapshot.UserlistSource.Loaded),
                     IndexedPluginEntryCount: lootSnapshot.IndexedPluginEntryCount,
                     WarningCount: lootSnapshot.Warnings.Count),
-            EngineOptions = new DiagnosticsEngineOptionsInfo(
-                MasterCacheSoftCeilingBytes: engineOptions.MasterCacheSoftCeilingBytes,
-                MaxOpenMasterHandles: engineOptions.MaxOpenMasterHandles,
-                PassSpillThresholdBytes: engineOptions.PassSpillThresholdBytes,
-                DryRunTotalRamBudgetBytes: engineOptions.DryRunTotalRamBudgetBytes),
+            EngineOptions = engineOptions,
             Backups = backupSummary,
             LatestReport = new DiagnosticsLatestReportInfo(
                 Included: latestReportArchivePath is not null,
@@ -574,30 +582,74 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
         }
     }
 
-    private CleaningEngineOptions ResolveEngineOptions(
+    private DiagnosticsEngineOptionsInfo ResolveEngineOptions(
         DiagnosticBundleRequest request,
         AppSettings currentSettings)
     {
-        if (request.EngineOptions is not null)
-        {
-            return request.EngineOptions;
-        }
-
+        var req = request.EngineOptions;
         var fromSettings = currentSettings.ToCleaningEngineOptions();
-        if (fromSettings.MasterCacheSoftCeilingBytes.HasValue
-            || fromSettings.MaxOpenMasterHandles.HasValue
-            || fromSettings.PassSpillThresholdBytes.HasValue
-            || fromSettings.DryRunTotalRamBudgetBytes.HasValue)
+        var defaults = _defaultEngineOptions;
+
+        var merged = new CleaningEngineOptions
         {
-            return fromSettings;
+            MasterCacheSoftCeilingBytes = PositiveOrNull(req?.MasterCacheSoftCeilingBytes)
+                ?? PositiveOrNull(fromSettings.MasterCacheSoftCeilingBytes)
+                ?? PositiveOrNull(defaults?.MasterCacheSoftCeilingBytes),
+            MaxOpenMasterHandles = PositiveOrNull(req?.MaxOpenMasterHandles)
+                ?? PositiveOrNull(fromSettings.MaxOpenMasterHandles)
+                ?? PositiveOrNull(defaults?.MaxOpenMasterHandles),
+            PassSpillThresholdBytes = PositiveOrNull(req?.PassSpillThresholdBytes)
+                ?? PositiveOrNull(fromSettings.PassSpillThresholdBytes)
+                ?? PositiveOrNull(defaults?.PassSpillThresholdBytes),
+            DryRunTotalRamBudgetBytes = PositiveOrNull(req?.DryRunTotalRamBudgetBytes)
+                ?? PositiveOrNull(fromSettings.DryRunTotalRamBudgetBytes)
+                ?? PositiveOrNull(defaults?.DryRunTotalRamBudgetBytes)
+        };
+
+        var memorySnapshot = SystemMemoryStatusProbe.Instance.GetMemoryStatus();
+        return new DiagnosticsEngineOptionsInfo(
+            MasterCacheSoftCeilingBytes: MasterCachePolicyDefaults.ComputeEffectiveSoftMemoryCeilingBytes(merged, memorySnapshot),
+            MaxOpenMasterHandles: MasterCachePolicyDefaults.ComputeEffectiveMaxOpenMasterHandles(merged),
+            PassSpillThresholdBytes: merged.PassSpillThresholdBytes ?? RunSpillBufferManager.DefaultPassSpillThresholdBytes,
+            DryRunTotalRamBudgetBytes: merged.DryRunTotalRamBudgetBytes ?? RunSpillBufferManager.DefaultDryRunTotalRamBudgetBytes);
+    }
+
+    private static long? PositiveOrNull(long? value) => value is > 0 ? value : null;
+
+    private static int? PositiveOrNull(int? value) => value is > 0 ? value : null;
+
+    private (byte[] Utf8Bytes, bool RecordsTruncated) PrepareLatestReportPayload(
+        DiagnosticLatestReportPayload latestReport,
+        bool redactPaths,
+        List<string>? warnings)
+    {
+        var payloadText = _privacyRedactor.Redact(latestReport.JsonContent, redactPaths);
+        var payloadBytes = Utf8NoBom.GetBytes(payloadText);
+        var truncated = latestReport.RecordsTruncated;
+
+        if (payloadBytes.Length > MaxLatestReportUncompressedBytes)
+        {
+            try
+            {
+                var retruncated = _jsonReportFormatter.TruncateExistingJson(payloadBytes, MaxLatestReportUncompressedBytes);
+                payloadBytes = retruncated.Utf8Bytes;
+                truncated = truncated || retruncated.RecordsTruncated;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException or ArgumentException)
+            {
+                warnings?.Add($"Latest Cleaning Report exceeded the 5 MiB cap after privacy redaction and could not be re-truncated: {ex.Message}");
+                _logger.LogWarning(
+                    ex,
+                    "Failed to re-truncate privacy-redacted Cleaning Report JSON to {MaxBytes} bytes.",
+                    MaxLatestReportUncompressedBytes);
+            }
         }
 
-        return _defaultEngineOptions ?? fromSettings;
+        return (payloadBytes, truncated);
     }
 
     private async Task<DiagnosticsBackupsSummary?> ResolveBackupSummaryAsync(
         TargetGame targetGame,
-        string? activeDataDirectory,
         string? backupRootOverride,
         List<string> warnings,
         CancellationToken cancellationToken)
@@ -609,8 +661,9 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
 
         try
         {
+            // Pass activeDataDirectory: null so diagnostics only reads Backup manifests without hashing Data/ Plugin binaries.
             var listing = await _backupService
-                .ListRunsAsync(targetGame, activeDataDirectory, backupRootOverride, cancellationToken)
+                .ListRunsAsync(targetGame, activeDataDirectory: null, backupRootOverride, cancellationToken)
                 .ConfigureAwait(false);
 
             var runSummaries = listing.Runs.Select(static run => new DiagnosticsBackupRunSummary(
@@ -1032,10 +1085,10 @@ public sealed class DiagnosticBundleService : IDiagnosticBundleService
         int WarningCount);
 
     private sealed record DiagnosticsEngineOptionsInfo(
-        long? MasterCacheSoftCeilingBytes,
-        int? MaxOpenMasterHandles,
-        long? PassSpillThresholdBytes,
-        long? DryRunTotalRamBudgetBytes);
+        long MasterCacheSoftCeilingBytes,
+        int MaxOpenMasterHandles,
+        long PassSpillThresholdBytes,
+        long DryRunTotalRamBudgetBytes);
 
     private sealed record DiagnosticsBackupPluginSummary(
         string PluginFileName,

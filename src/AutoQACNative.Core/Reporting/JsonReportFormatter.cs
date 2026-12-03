@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AutoQACNative.Core.Abstractions;
@@ -16,6 +17,7 @@ public sealed class JsonReportFormatter : IJsonReportFormatter
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         WriteIndented = true,
@@ -479,9 +481,9 @@ public sealed class JsonReportFormatter : IJsonReportFormatter
             throw new InvalidDataException($"Cleaning Report JSON has an unsupported 'mode' value '{envelope.Mode}'.");
         }
 
-        if (string.IsNullOrWhiteSpace(envelope.DataDirectory))
+        if (envelope.DataDirectory is null)
         {
-            throw new InvalidDataException("Cleaning Report JSON is missing a non-empty 'dataDirectory'.");
+            throw new InvalidDataException("Cleaning Report JSON is missing a 'dataDirectory' property.");
         }
 
         if (envelope.TotalRecordCount < 0 || envelope.IncludedRecordCount < 0)

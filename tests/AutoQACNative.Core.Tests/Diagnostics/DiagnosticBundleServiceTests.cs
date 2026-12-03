@@ -2,8 +2,11 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using AutoQACNative.Core.Abstractions;
+using AutoQACNative.Core.Adapters.MasterCache;
 using AutoQACNative.Core.Diagnostics;
 using AutoQACNative.Core.Domain;
+using AutoQACNative.Core.Patching;
+using AutoQACNative.Core.Reporting;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
 using NSubstitute;
@@ -746,7 +749,7 @@ public sealed class DiagnosticBundleServiceTests : IDisposable
         var repeatedLine = """  { "formId": "00012345", "signature": "REFR", "action": "RemovedItm" },""" + "\n";
         var sb = new StringBuilder(5 * 1024 * 1024);
         sb.AppendLine("{ \"schemaVersion\": 1, \"records\": [");
-        while (sb.Length + repeatedLine.Length + 32 < DiagnosticBundleService.MaxLatestReportUncompressedBytes)
+        while (sb.Length + repeatedLine.Length + 128 < DiagnosticBundleService.MaxLatestReportUncompressedBytes)
         {
             sb.Append(repeatedLine);
         }
@@ -773,6 +776,231 @@ public sealed class DiagnosticBundleServiceTests : IDisposable
         result.ArchiveSizeBytes.ShouldBeLessThan(DiagnosticBundleService.TargetMaxArchiveBytes);
         result.ExceedsTargetSizeLimit.ShouldBeFalse();
         result.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateBundleAsync_WithDefaultAndPartialSettings_ReportsEffectiveMergedEngineOptionsNeverNull()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        // 1. Default settings (all nullable overrides null) -> must emit effective runtime defaults, never null.
+        var defaultSettingsService = Substitute.For<ISettingsService>();
+        defaultSettingsService.Current.Returns(AppSettings.Default);
+        var defaultService = CreateService(settingsService: defaultSettingsService);
+        var defaultZip = Path.Combine(_rootDir, "exports", "default-engine-options.zip");
+
+        await defaultService.CreateBundleAsync(
+            new DiagnosticBundleRequest { TargetGame = TargetGame.SkyrimSE },
+            defaultZip,
+            ct);
+
+        using (var archive = ZipFile.OpenRead(defaultZip))
+        using (var doc = JsonDocument.Parse(ReadZipEntryText(archive, "diagnostics.json")))
+        {
+            var opts = doc.RootElement.GetProperty("engineOptions");
+            var softCeiling = opts.GetProperty("masterCacheSoftCeilingBytes").GetInt64();
+            softCeiling.ShouldBeGreaterThanOrEqualTo(MasterCachePolicyDefaults.MinSoftMemoryCeilingBytes);
+            softCeiling.ShouldBeLessThanOrEqualTo(MasterCachePolicyDefaults.MaxSoftMemoryCeilingBytes);
+            opts.GetProperty("maxOpenMasterHandles").GetInt32().ShouldBe(MasterCachePolicyDefaults.DefaultMaxOpenMasterHandles);
+            opts.GetProperty("passSpillThresholdBytes").GetInt64().ShouldBe(RunSpillBufferManager.DefaultPassSpillThresholdBytes);
+            opts.GetProperty("dryRunTotalRamBudgetBytes").GetInt64().ShouldBe(RunSpillBufferManager.DefaultDryRunTotalRamBudgetBytes);
+        }
+
+        // 2. Partial AppSettings override + DI defaultEngineOptions + partial Request override -> per-field merge!
+        var partialSettingsService = Substitute.For<ISettingsService>();
+        partialSettingsService.Current.Returns(AppSettings.Default with { MaxOpenMasterHandles = 24 });
+
+        var diDefaults = new CleaningEngineOptions
+        {
+            PassSpillThresholdBytes = 96L * 1024 * 1024,
+            MaxOpenMasterHandles = 16 // Overridden by AppSettings (24)
+        };
+
+        var mergedService = CreateService(
+            settingsService: partialSettingsService,
+            defaultEngineOptions: diDefaults);
+        var mergedZip = Path.Combine(_rootDir, "exports", "merged-engine-options.zip");
+
+        await mergedService.CreateBundleAsync(
+            new DiagnosticBundleRequest
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                EngineOptions = new CleaningEngineOptions { DryRunTotalRamBudgetBytes = 512L * 1024 * 1024 }
+            },
+            mergedZip,
+            ct);
+
+        using (var archive = ZipFile.OpenRead(mergedZip))
+        using (var doc = JsonDocument.Parse(ReadZipEntryText(archive, "diagnostics.json")))
+        {
+            var opts = doc.RootElement.GetProperty("engineOptions");
+            opts.GetProperty("masterCacheSoftCeilingBytes").GetInt64()
+                .ShouldBeGreaterThanOrEqualTo(MasterCachePolicyDefaults.MinSoftMemoryCeilingBytes);
+            opts.GetProperty("maxOpenMasterHandles").GetInt32().ShouldBe(24);
+            opts.GetProperty("passSpillThresholdBytes").GetInt64().ShouldBe(96L * 1024 * 1024);
+            opts.GetProperty("dryRunTotalRamBudgetBytes").GetInt64().ShouldBe(512L * 1024 * 1024);
+        }
+    }
+
+    [Fact]
+    public async Task CreateBundleAsync_WhenPrivacyRedactionExpandsLatestReportPast5MiB_ReTruncatesTo5MiB()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var jsonFormatter = new JsonReportFormatter();
+
+        // Short MachineName ("PC", 2 bytes) expands to "<MACHINE>" (9 bytes) on every finding,
+        // pushing a ~4.8 MiB pre-redaction report over the 5 MiB cap!
+        var expandingRedactor = new PrivacyRedactor(new PrivacyRedactionContext
+        {
+            UserProfile = @"C:\Users\Alice",
+            LocalAppData = @"C:\Users\Alice\AppData\Local",
+            AppData = @"C:\Users\Alice\AppData\Roaming",
+            Temp = @"C:\Users\Alice\AppData\Local\Temp",
+            UserName = "Alice",
+            MachineName = "PC"
+        });
+
+        const int totalFindings = 13_500;
+        var findings = new List<CleaningFinding>(totalFindings);
+        var master = PluginKey.Parse("Skyrim.esm");
+        for (var i = 0; i < totalFindings; i++)
+        {
+            findings.Add(new CleaningFinding(
+                CleaningFindingCategory.Itm,
+                PassNumber: 1,
+                Record: new RecordIdentity(master, 0x00010000u + (uint)i, "WEAP", $"Wep_{i:D5}"),
+                Action: CleaningFindingAction.Removed,
+                Detail: $"Host PC PC PC PC PC PC PC PC PC PC record {i:D5}"));
+        }
+
+        var report = new CleaningRunReport
+        {
+            RunId = Guid.Parse("77889900-1122-3344-5566-aabbccddeeff"),
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = CleaningMode.LiveClean,
+            DataDirectory = @"C:\Users\Alice\Games\Skyrim\Data",
+            StartedAtUtc = new DateTimeOffset(2026, 12, 2, 11, 55, 0, TimeSpan.Zero),
+            CompletedAtUtc = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero),
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = PluginKey.Parse("ExpandTest.esp"),
+                    Status = CleaningStatus.Cleaned,
+                    ItmCount = totalFindings,
+                    PassesExecuted = 1,
+                    Findings = findings
+                }
+            ]
+        };
+
+        var formattedBeforeRedaction = jsonFormatter.Format(report, JsonReportFormatOptions.DiagnosticBundle);
+        formattedBeforeRedaction.UncompressedByteCount.ShouldBeLessThanOrEqualTo(DiagnosticBundleService.MaxLatestReportUncompressedBytes);
+        formattedBeforeRedaction.RecordsTruncated.ShouldBeFalse();
+
+        // Confirm redaction alone WOULD exceed 5 MiB.
+        var expandedBytes = Encoding.UTF8.GetByteCount(expandingRedactor.Redact(formattedBeforeRedaction.Json, redactPaths: true));
+        expandedBytes.ShouldBeGreaterThan(DiagnosticBundleService.MaxLatestReportUncompressedBytes);
+
+        var reportProvider = Substitute.For<IDiagnosticLatestReportProvider>();
+        reportProvider.GetLatestReportJsonAsync(
+                TargetGame.SkyrimSE,
+                DiagnosticBundleService.MaxLatestReportUncompressedBytes,
+                Arg.Any<CancellationToken>())
+            .Returns(new DiagnosticLatestReportPayload(
+                "2026-12-02_12-00-00_77889900.json",
+                formattedBeforeRedaction.Json,
+                RecordsTruncated: false));
+
+        var service = new DiagnosticBundleService(
+            _paths,
+            expandingRedactor,
+            latestReportProvider: reportProvider,
+            timeProvider: _timeProvider,
+            jsonReportFormatter: jsonFormatter);
+
+        var request = new DiagnosticBundleRequest { TargetGame = TargetGame.SkyrimSE, RedactPaths = true };
+
+        var preview = await service.PreviewBundleAsync(request, ct);
+        preview.LatestReportIncluded.ShouldBeTrue();
+        preview.LatestReportTruncated.ShouldBeTrue();
+        var previewEntry = preview.Entries.Single(e => e.Kind == DiagnosticBundleEntryKind.LatestReport);
+        previewEntry.EstimatedBytes.ShouldNotBeNull();
+        previewEntry.EstimatedBytes.Value.ShouldBeLessThanOrEqualTo(DiagnosticBundleService.MaxLatestReportUncompressedBytes);
+
+        var outputZip = Path.Combine(_rootDir, "exports", "post-redaction-cap.zip");
+        var result = await service.CreateBundleAsync(request, outputZip, ct);
+
+        var reportSummary = result.Entries.Single(e => e.Kind == DiagnosticBundleEntryKind.LatestReport);
+        reportSummary.UncompressedBytes.ShouldBeLessThanOrEqualTo(DiagnosticBundleService.MaxLatestReportUncompressedBytes);
+
+        using var archive = ZipFile.OpenRead(outputZip);
+        var bundledReportText = ReadZipEntryText(archive, reportSummary.ArchivePath);
+        Encoding.UTF8.GetByteCount(bundledReportText).ShouldBeLessThanOrEqualTo(DiagnosticBundleService.MaxLatestReportUncompressedBytes);
+        bundledReportText.ShouldContain("<MACHINE>");
+        bundledReportText.ShouldContain("<USERPROFILE>");
+        bundledReportText.ShouldNotContain("Alice");
+
+        var deserialized = jsonFormatter.Deserialize(bundledReportText);
+        deserialized.RecordsTruncated.ShouldBeTrue();
+        deserialized.TotalRecordCount.ShouldBe(totalFindings);
+        deserialized.IncludedRecordCount.ShouldBeLessThan(totalFindings);
+        deserialized.IncludedRecordCount.ShouldBeGreaterThan(0);
+
+        using var diagDoc = JsonDocument.Parse(ReadZipEntryText(archive, "diagnostics.json"));
+        diagDoc.RootElement.GetProperty("latestReport").GetProperty("recordsTruncated").GetBoolean().ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task CreateBundleAsync_PassesNullActiveDataDirectoryToBackupService_AvoidingDataBinaryHashing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var backupService = Substitute.For<IBackupService>();
+        backupService.ResolveBackupRoot(Arg.Any<string?>()).Returns(_paths.BackupsDirectory);
+        backupService.ListRunsAsync(
+                TargetGame.SkyrimSE,
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new BackupRunListResult(
+                TargetGame.SkyrimSE,
+                _paths.GetTargetGameBackupsDirectory(TargetGame.SkyrimSE),
+                Runs: Array.Empty<BackupRunInfo>(),
+                TotalDiskUsageBytes: 0,
+                Warnings: Array.Empty<BackupRunWarning>()));
+
+        var env = new ResolvedGameEnvironment(
+            Game: TargetGame.SkyrimSE,
+            DetectedInstallations: Array.Empty<DetectedGameInstallation>(),
+            SelectedInstallation: null,
+            ActiveDataDirectory: @"C:\Users\Alice\Games\SkyrimSE\Data",
+            ActivePluginsTxtPath: null,
+            IsManualDataOverride: false,
+            RuntimeEnvironment: new RuntimeEnvironmentInfo(
+                RuntimeEnvironmentKind.Mo2Usvfs,
+                DisplayLabel: "MO2 USVFS",
+                LoadedUsvfsModule: null,
+                VortexDeploymentMarkerPath: null),
+            IsUnsafeInstallLocation: false,
+            UnsafeInstallLocationWarning: null);
+
+        var service = CreateService(backupService: backupService);
+        var outputZip = Path.Combine(_rootDir, "exports", "backup-null-datadir.zip");
+
+        await service.CreateBundleAsync(
+            new DiagnosticBundleRequest
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                GameEnvironment = env
+            },
+            outputZip,
+            ct);
+
+        await backupService.Received(1).ListRunsAsync(
+            TargetGame.SkyrimSE,
+            activeDataDirectory: null,
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
     }
 
     private static void AssertNoForbiddenEntries(IEnumerable<string> archivePaths)

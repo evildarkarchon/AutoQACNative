@@ -233,8 +233,8 @@ public sealed class JsonReportFormatterTests
             StringComparison.Ordinal);
         Should.Throw<InvalidDataException>(() => _formatter.Deserialize(emptyRunId));
 
-        var emptyDataDir = validJson.Replace("\"dataDirectory\": \"C:\\\\Games\\\\Skyrim\\\\Data\"", "\"dataDirectory\": \"\"", StringComparison.Ordinal);
-        Should.Throw<InvalidDataException>(() => _formatter.Deserialize(emptyDataDir));
+        var nullDataDir = validJson.Replace("\"dataDirectory\": \"C:\\\\Games\\\\Skyrim\\\\Data\"", "\"dataDirectory\": null", StringComparison.Ordinal);
+        Should.Throw<InvalidDataException>(() => _formatter.Deserialize(nullDataDir));
 
         var missingPlugins = "{\"schemaVersion\":1,\"runId\":\"a1b2c3d4-1111-2222-3333-444455556666\",\"targetGame\":\"SkyrimSE\",\"mode\":\"LiveClean\",\"dataDirectory\":\"C:\\\\Data\"}";
         Should.Throw<InvalidDataException>(() => _formatter.Deserialize(missingPlugins));
@@ -504,6 +504,39 @@ public sealed class JsonReportFormatterTests
             ],
             Results = results
         };
+    }
+
+    [Fact]
+    public void Deserialize_AllowsEmptyStringDataDirectoryForFatalPreFlightRuns_WhileRejectingMissingProperty()
+    {
+        var fatalReport = new CleaningRunReport
+        {
+            RunId = Guid.Parse("a1b2c3d4-1111-2222-3333-444455556666"),
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = CleaningMode.LiveClean,
+            DataDirectory = string.Empty,
+            StartedAtUtc = new DateTimeOffset(2026, 12, 2, 14, 30, 0, TimeSpan.Zero),
+            CompletedAtUtc = new DateTimeOffset(2026, 12, 2, 14, 30, 1, TimeSpan.Zero),
+            FatalError = "Active Data directory '' does not exist or is invalid.",
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = PluginKey.Parse("TestPlugin.esp"),
+                    Status = CleaningStatus.NotRun
+                }
+            ]
+        };
+
+        var formatted = _formatter.Format(fatalReport);
+        var restored = _formatter.Deserialize(formatted.Utf8Bytes);
+
+        restored.Report.DataDirectory.ShouldBe(string.Empty);
+        restored.Report.FatalError.ShouldBe(fatalReport.FatalError);
+        restored.Report.NotRunCount.ShouldBe(1);
+
+        var missingDataDir = "{\"schemaVersion\":1,\"runId\":\"a1b2c3d4-1111-2222-3333-444455556666\",\"targetGame\":\"SkyrimSE\",\"mode\":\"LiveClean\",\"plugins\":[]}";
+        Should.Throw<InvalidDataException>(() => _formatter.Deserialize(missingDataDir));
     }
 
     private static CleaningRunReport CreateMinimalReport(

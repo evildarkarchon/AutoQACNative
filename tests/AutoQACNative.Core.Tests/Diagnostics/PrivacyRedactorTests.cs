@@ -171,4 +171,29 @@ public sealed class PrivacyRedactorTests
         emptyRedactor.Redact(input).ShouldBe(input);
         emptyRedactor.Redact(string.Empty).ShouldBe(string.Empty);
     }
+
+    [Fact]
+    public void Redact_PreservesSpacedPluginFilenames_WhenMachineNameMatchesInternalWord()
+    {
+        var context = CreateContext() with { MachineName = "Skyrim" };
+        var redactor = new PrivacyRedactor(context);
+
+        var input = string.Join(
+            Environment.NewLine,
+            @"""plugin"": ""Unofficial Skyrim Patch.esp""",
+            @"- name: 'Unofficial Skyrim Special Edition Patch.esp'",
+            @"C:\Users\Alice\Mods\Unofficial Skyrim Patch.esp",
+            @"Cleaned Unofficial Skyrim Patch.esp on host Skyrim",
+            @"Host=Skyrim cleaned 'MyMod.esp' on Skyrim");
+
+        var redacted = redactor.Redact(input);
+
+        redacted.ShouldBe(string.Join(
+            Environment.NewLine,
+            @"""plugin"": ""Unofficial Skyrim Patch.esp""",
+            @"- name: 'Unofficial Skyrim Special Edition Patch.esp'",
+            @"<USERPROFILE>\Mods\Unofficial Skyrim Patch.esp",
+            @"Cleaned Unofficial Skyrim Patch.esp on host <MACHINE>",
+            @"Host=<MACHINE> cleaned 'MyMod.esp' on <MACHINE>"));
+    }
 }
