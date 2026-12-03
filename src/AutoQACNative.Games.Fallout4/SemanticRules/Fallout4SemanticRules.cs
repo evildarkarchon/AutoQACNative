@@ -33,5 +33,10 @@ public static class Fallout4SemanticRules
     public static void RegisterAll(SemanticRuleRegistryBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+
+        Fallout4SortedArrayAndPriorityRules.Register(builder);
+        Fallout4FloatColorAndUnusedRules.Register(builder);
+        Fallout4VisibilityFlagAndStringRules.Register(builder);
+        Fallout4NormalizationAndWorkaroundRules.Register(builder);
     }
 }
