@@ -286,7 +286,7 @@ internal static class GameCleaningAdapterDefaults
         if (topLevelSignature.Equals("CELL", StringComparison.Ordinal))
         {
             var cellsProperty = modOverlay.GetType().GetProperty("Cells", BindingFlags.Public | BindingFlags.Instance);
-            if (cellsProperty?.GetValue(modOverlay) is IMajorRecordEnumerable cellsEnumerable)
+            if (cellsProperty?.GetValue(modOverlay) is IMajorRecordGetterEnumerable cellsEnumerable)
             {
                 return cellsEnumerable.EnumerateMajorRecords();
             }
@@ -295,7 +295,7 @@ internal static class GameCleaningAdapterDefaults
         if (adapter.TryGetMajorRecordGetterType(topLevelSignature, out var getterType))
         {
             var topGroup = modOverlay.TryGetTopLevelGroup(getterType);
-            if (topGroup is IMajorRecordEnumerable enumerable)
+            if (topGroup is IMajorRecordGetterEnumerable enumerable)
             {
                 return enumerable.EnumerateMajorRecords();
             }
@@ -379,7 +379,9 @@ internal static class GameCleaningAdapterDefaults
             {
                 foreach (var recordType in attr.Types)
                 {
-                    if (!map.ContainsKey(recordType.Type) || !reg.ClassType.IsAbstract)
+                    if (!map.TryGetValue(recordType.Type, out var existing)
+                        || reg.ClassType.IsAssignableFrom(existing.ClassType)
+                        || (reg.ClassType.IsAbstract && !existing.ClassType.IsAbstract))
                     {
                         map[recordType.Type] = reg;
                     }
