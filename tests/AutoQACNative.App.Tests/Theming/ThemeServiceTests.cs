@@ -226,6 +226,67 @@ public sealed class ThemeServiceTests
         });
     }
 
+    [AvaloniaFact]
+    public void ApplyWindowBackdrop_UpdatesTransparencyBackgroundFallback_AcrossMicaEnabledDarkLightHighContrastAndSystem()
+    {
+        var probe = new FakeThemePlatformProbe(highContrast: false, micaSupported: true);
+        using var service = new ThemeService(probe);
+        var faTheme = new FluentAvaloniaTheme { PreferSystemTheme = false };
+
+        var lightFallback = new SolidColorBrush(Color.FromRgb(0xF3, 0xF3, 0xF3));
+        var darkFallback = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20));
+        var hcFallback = new SolidColorBrush(Color.FromRgb(0x01, 0x02, 0x03));
+
+        var window = new Window();
+        window.Resources.ThemeDictionaries[ThemeVariant.Light] = new ResourceDictionary
+        {
+            ["SolidBackgroundFillColorBaseBrush"] = lightFallback
+        };
+        window.Resources.ThemeDictionaries[ThemeVariant.Dark] = new ResourceDictionary
+        {
+            ["SolidBackgroundFillColorBaseBrush"] = darkFallback
+        };
+        window.Resources.ThemeDictionaries[FluentAvaloniaTheme.HighContrastTheme] = new ResourceDictionary
+        {
+            ["SolidBackgroundFillColorBaseBrush"] = hcFallback
+        };
+
+        service.Initialize(Application.Current!, faTheme, new UiPreferences
+        {
+            ThemeMode = AppThemeMode.Dark,
+            UseMicaBackdrop = true
+        });
+        service.AttachWindow(window);
+
+        // Even while Mica is active, TransparencyBackgroundFallback must match Dark so dynamic OS fallback never flashes white.
+        service.IsMicaEffective.ShouldBeTrue();
+        window.TransparencyLevelHint.ShouldBe([WindowTransparencyLevel.Mica, WindowTransparencyLevel.None]);
+        window.TransparencyBackgroundFallback.ShouldBe(darkFallback);
+
+        // Switching to Light while Mica stays enabled updates TransparencyBackgroundFallback immediately.
+        service.SetThemeMode(AppThemeMode.Light);
+        service.IsMicaEffective.ShouldBeTrue();
+        window.TransparencyBackgroundFallback.ShouldBe(lightFallback);
+
+        // Enabling High Contrast disables Mica and routes TransparencyBackgroundFallback to HighContrast brush.
+        probe.SetHighContrast(true);
+        service.IsMicaEffective.ShouldBeFalse();
+        window.TransparencyLevelHint.ShouldBe([WindowTransparencyLevel.None]);
+        window.TransparencyBackgroundFallback.ShouldBe(hcFallback);
+
+        // Disabling High Contrast and switching to System mode resolves via window.ActualThemeVariant.
+        probe.SetHighContrast(false);
+        window.RequestedThemeVariant = ThemeVariant.Dark;
+        service.SetThemeMode(AppThemeMode.System);
+        service.EffectiveThemeVariant.ShouldBe(ThemeVariant.Default);
+        window.ActualThemeVariant.ShouldBe(ThemeVariant.Dark);
+        window.TransparencyBackgroundFallback.ShouldBe(darkFallback);
+
+        // Restoring Light on window in System mode updates fallback via ActualThemeVariantChanged.
+        window.RequestedThemeVariant = ThemeVariant.Light;
+        window.TransparencyBackgroundFallback.ShouldBe(lightFallback);
+    }
+
     private sealed class FakeThemePlatformProbe : IThemePlatformProbe
     {
         private bool _highContrast;

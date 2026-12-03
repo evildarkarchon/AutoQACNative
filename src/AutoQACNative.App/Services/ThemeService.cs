@@ -286,6 +286,7 @@ public sealed class ThemeService : IThemeService
         {
             _attachedWindows.Add(new WeakReference<Window>(window));
             window.Closed += OnAttachedWindowClosed;
+            window.ActualThemeVariantChanged += OnAttachedWindowActualThemeVariantChanged;
         }
 
         ApplyWindowBackdrop(window);
@@ -297,7 +298,11 @@ public sealed class ThemeService : IThemeService
 
         window.TransparencyLevelHint = EffectiveTransparencyLevels;
 
-        if (!IsMicaEffective && window.TryFindResource("SolidBackgroundFillColorBaseBrush", EffectiveThemeVariant, out var fallbackObj)
+        var lookupVariant = EffectiveThemeVariant == ThemeVariant.Default
+            ? window.ActualThemeVariant
+            : EffectiveThemeVariant;
+
+        if (window.TryFindResource("SolidBackgroundFillColorBaseBrush", lookupVariant, out var fallbackObj)
             && fallbackObj is IBrush solidFallbackBrush)
         {
             window.TransparencyBackgroundFallback = solidFallbackBrush;
@@ -320,6 +325,7 @@ public sealed class ThemeService : IThemeService
             if (weakRef.TryGetTarget(out var window))
             {
                 window.Closed -= OnAttachedWindowClosed;
+                window.ActualThemeVariantChanged -= OnAttachedWindowActualThemeVariantChanged;
             }
         }
 
@@ -399,6 +405,7 @@ public sealed class ThemeService : IThemeService
         }
 
         closedWindow.Closed -= OnAttachedWindowClosed;
+        closedWindow.ActualThemeVariantChanged -= OnAttachedWindowActualThemeVariantChanged;
         for (var i = _attachedWindows.Count - 1; i >= 0; i--)
         {
             if (!_attachedWindows[i].TryGetTarget(out var target) || ReferenceEquals(target, closedWindow))
@@ -406,6 +413,16 @@ public sealed class ThemeService : IThemeService
                 _attachedWindows.RemoveAt(i);
             }
         }
+    }
+
+    private void OnAttachedWindowActualThemeVariantChanged(object? sender, EventArgs e)
+    {
+        if (_disposed || sender is not Window window)
+        {
+            return;
+        }
+
+        ApplyWindowBackdrop(window);
     }
 
     private void OnPlatformColorValuesChanged(object? sender, PlatformColorValues e)
