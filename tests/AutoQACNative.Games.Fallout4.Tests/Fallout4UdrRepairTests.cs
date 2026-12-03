@@ -290,6 +290,13 @@ public sealed class Fallout4UdrRepairTests
         var okOutcome = adapter.TryRepairUdr(deletedRef, masterWithEmptyMarker, linkCache, nonLocalizedCtx, out var okBytes);
         okOutcome.Status.ShouldBe(UdrRepairStatus.Repaired);
         okBytes.IsEmpty.ShouldBeFalse();
+
+        // 3. Localized target + MapMarker == null => Repaired safely (no FULL subrecord emitted)!
+        var masterWithoutMarker = new PlacedObject(refKey, Fallout4Release.Fallout4);
+        masterWithoutMarker.Base.FormKey = StaticBaseKey;
+        var localizedNoMarkerOutcome = adapter.TryRepairUdr(deletedRef, masterWithoutMarker, linkCache, localizedCtx, out var localizedNoMarkerBytes);
+        localizedNoMarkerOutcome.Status.ShouldBe(UdrRepairStatus.Repaired);
+        localizedNoMarkerBytes.IsEmpty.ShouldBeFalse();
     }
 
     [Fact]
