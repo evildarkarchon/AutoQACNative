@@ -84,16 +84,25 @@ public sealed class SemanticEvaluationContext
     public SemanticEvaluationContext(
         ModKey sourceModKey,
         IReadOnlySeparatedMasterPackage? masterReferences = null,
-        ILinkCache? scopedLinkCache = null)
+        ILinkCache? scopedLinkCache = null,
+        IMajorRecordGetter? containingRecord = null,
+        RawRecordValidationSlice? validationSlice = null,
+        IMajorRecordGetter? parentRecord = null)
     {
         SourceModKey = sourceModKey;
         MasterReferences = masterReferences;
         ScopedLinkCache = scopedLinkCache;
+        ContainingRecord = containingRecord;
+        ValidationSlice = validationSlice;
+        ParentRecord = parentRecord;
     }
 
     public ModKey SourceModKey { get; }
     public IReadOnlySeparatedMasterPackage? MasterReferences { get; }
     public ILinkCache? ScopedLinkCache { get; }
+    public IMajorRecordGetter? ContainingRecord { get; }
+    public RawRecordValidationSlice? ValidationSlice { get; }
+    public IMajorRecordGetter? ParentRecord { get; }
 
     public static SemanticEvaluationContext Empty { get; } = new(ModKey.Null);
 }
@@ -118,4 +127,5 @@ public sealed record SemanticChainEntry(
     IMajorRecordGetter Record,
     ModKey SourceModKey = default,
     IReadOnlySeparatedMasterPackage? MasterReferences = null,
-    RawRecordValidationSlice? ValidationSlice = null);
+    RawRecordValidationSlice? ValidationSlice = null,
+    IMajorRecordGetter? ParentRecord = null);

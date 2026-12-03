@@ -870,4 +870,73 @@ public sealed class CompiledSemanticItmComparatorTests
         comparator.Evaluate(wZeroNam4, [wMaster]).IsItm.ShouldBeTrue();
         comparator.Evaluate(wNonZeroNam4, [wMaster]).IsItm.ShouldBeFalse();
     }
+
+    [Fact]
+    public void EvaluationContext_FlowsContainingRecordValidationSliceAndParentRecordToNestedCustomKey()
+    {
+        var masterSeen = new List<(IMajorRecordGetter? Containing, RawRecordValidationSlice? Slice, IMajorRecordGetter? Parent)>();
+
+        var rules = new SemanticRuleRegistryBuilder()
+            .ForRecord<Fallout4.ILeveledItemEntryDataGetter>(r => r
+                .CustomKey(static x => x.ChanceNone, (entry, chanceNone, ctx) =>
+                {
+                    masterSeen.Add((ctx.ContainingRecord, ctx.ValidationSlice, ctx.ParentRecord));
+                    return ctx.ContainingRecord?.FormVersion < 69 ? "0" : chanceNone.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                }))
+            .Build();
+
+        var comparator = new CompiledSemanticItmComparator(rules);
+        var fo4Esm = ModKey.FromNameAndExtension("Fallout4.esm");
+        var fo4Patch = ModKey.FromNameAndExtension("Patch.esp");
+        var fo4Key = new FormKey(fo4Esm, 0x000A00);
+        var parentRecord = new Fallout4.DialogTopic(new FormKey(fo4Esm, 0x000A01), Fallout4.Fallout4Release.Fallout4);
+
+        var masterLvli = new Fallout4.LeveledItem(fo4Key, Fallout4.Fallout4Release.Fallout4)
+        {
+            FormVersion = 68,
+            Entries =
+            [
+                new Fallout4.LeveledItemEntry
+                {
+                    Data = new Fallout4.LeveledItemEntryData { Level = 1, Count = 1, ChanceNone = new Percent(0.0) }
+                }
+            ]
+        };
+
+        var targetLvli = new Fallout4.LeveledItem(fo4Key, Fallout4.Fallout4Release.Fallout4)
+        {
+            FormVersion = 68,
+            Entries =
+            [
+                new Fallout4.LeveledItemEntry
+                {
+                    Data = new Fallout4.LeveledItemEntryData { Level = 1, Count = 1, ChanceNone = new Percent(0.5) }
+                }
+            ]
+        };
+
+        var masterSlice = new RawRecordValidationSlice(
+            fo4Esm,
+            new byte[] { 0x4C, 0x56, 0x4C, 0x49 },
+            GameRelease.Fallout4,
+            SeparatedMasterPackage.Factory(GameRelease.Fallout4, fo4Esm, MasterStyle.Full, new MasterReferenceCollection(fo4Esm), null));
+        var targetSlice = new RawRecordValidationSlice(
+            fo4Patch,
+            new byte[] { 0x4C, 0x56, 0x4C, 0x49 },
+            GameRelease.Fallout4,
+            SeparatedMasterPackage.Factory(GameRelease.Fallout4, fo4Patch, MasterStyle.Full, new MasterReferenceCollection(fo4Patch), null));
+
+        var result = comparator.Evaluate(
+            new SemanticChainEntry(targetLvli, fo4Patch, ValidationSlice: targetSlice, ParentRecord: parentRecord),
+            [new SemanticChainEntry(masterLvli, fo4Esm, ValidationSlice: masterSlice, ParentRecord: parentRecord)]);
+
+        result.IsItm.ShouldBeTrue();
+        masterSeen.Count.ShouldBe(2);
+        masterSeen[0].Containing.ShouldBeSameAs(masterLvli);
+        masterSeen[0].Slice.ShouldBeSameAs(masterSlice);
+        masterSeen[0].Parent.ShouldBeSameAs(parentRecord);
+        masterSeen[1].Containing.ShouldBeSameAs(targetLvli);
+        masterSeen[1].Slice.ShouldBeSameAs(targetSlice);
+        masterSeen[1].Parent.ShouldBeSameAs(parentRecord);
+    }
 }
