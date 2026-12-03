@@ -1,8 +1,16 @@
+using AutoQACNative.App.Accessibility;
+using AutoQACNative.App.Controls;
+using AutoQACNative.App.Execution;
+using AutoQACNative.App.Services;
 using AutoQACNative.App.ViewModels;
+using AutoQACNative.App.Windowing;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Domain;
+using AutoQACNative.Core.LoadOrder;
+using AutoQACNative.Core.Logging;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
+using Avalonia.Threading;
 using NSubstitute;
 using Shouldly;
 using Xunit;
@@ -394,6 +402,887 @@ public sealed class MainWindowViewModelTests : IDisposable
         {
             SynchronizationContext.SetSynchronizationContext(previousContext);
         }
+    }
+
+    [Fact]
+    public async Task BatchDryRunAndLiveClean_UsesCoalescedProgress_UpdatesTitleCommitWindowAndPerRowStatuses_AndAutoSwitchesToReport()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var modB = PluginKey.Parse("ModB.esp");
+        var loadOrderResolver = CreateMockLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", [modA, modB]);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+        var cleaningEngine = Substitute.For<ICleaningEngine>();
+        var reportHistory = Substitute.For<IReportHistoryService>();
+        var uia = new UiaAnnouncementService(TimeSpan.Zero);
+        var dispatcher = new ImmediateUiDispatcher();
+        var announcements = new List<UiaAnnouncement>();
+        uia.Announced += (_, a) => announcements.Add(a);
+
+        _skipListService.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = call.ArgAt<PluginKey>(1),
+                Decision = SkipListDecision.Cleanable
+            });
+
+        var runId = Guid.NewGuid();
+        var startedUtc = new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero);
+        var completedUtc = startedUtc.AddSeconds(4);
+        var expectedReport = new CleaningRunReport
+        {
+            RunId = runId,
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = CleaningMode.LiveClean,
+            DataDirectory = @"C:\Games\SkyrimSE\Data",
+            StartedAtUtc = startedUtc,
+            CompletedAtUtc = completedUtc,
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = modA,
+                    Status = CleaningStatus.Cleaned,
+                    ItmCount = 3,
+                    UdrCount = 1,
+                    PassesExecuted = 2,
+                    Warnings = [new CleaningWarning(CleaningWarningCategory.General, "Deleted navmesh detected.")]
+                },
+                new PluginCleaningResult
+                {
+                    Plugin = modB,
+                    Status = CleaningStatus.AlreadyClean,
+                    PassesExecuted = 1
+                }
+            ]
+        };
+
+        var persistedReport = new PersistedCleaningReport
+        {
+            FilePath = Path.Combine(_sandboxRoot, "report.json"),
+            FileName = "report.json",
+            FileSizeBytes = 1024,
+            Document = new JsonCleaningReportDocument
+            {
+                Report = expectedReport,
+                AppVersion = "1.0.0"
+            }
+        };
+
+        reportHistory.GetLatestReportAsync(TargetGame.SkyrimSE, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<PersistedCleaningReport?>(persistedReport));
+
+        CleaningQueueRequest? capturedRequest = null;
+        string? observedTitleMidRun = null;
+        bool observedCommitWindow = false;
+        bool observedRowCommitting = false;
+        var phaseAnnouncementsDuringTicks = 0;
+
+        using var sut = CreateWiredSut(
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter,
+            reportHistoryService: reportHistory,
+            uiaAnnouncementService: uia,
+            uiDispatcher: dispatcher);
+
+        cleaningEngine.ExecuteAsync(
+                Arg.Any<CleaningQueueRequest>(),
+                Arg.Any<IProgress<CleaningProgressEvent>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                capturedRequest = call.ArgAt<CleaningQueueRequest>(0);
+                var progress = call.ArgAt<IProgress<CleaningProgressEvent>?>(1)!;
+
+                progress.Report(new RunStartedProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    ExecutionOrder = [modA, modB],
+                    CompletedPlugins = 0,
+                    TotalPlugins = 2,
+                    TimestampUtc = startedUtc
+                });
+
+                progress.Report(new PluginStartedProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    Plugin = modA,
+                    PluginIndex = 0,
+                    CompletedPlugins = 0,
+                    TotalPlugins = 2,
+                    TimestampUtc = startedUtc
+                });
+
+                // Simulate rapid 100 ms intra-phase ticks: only the first phase transition may announce.
+                var beforeTicks = announcements.Count(a => a.Category == "run-phase");
+                for (var processed = 10; processed <= 50; processed += 10)
+                {
+                    progress.Report(new PluginPhaseProgressEvent
+                    {
+                        RunId = runId,
+                        TargetGame = TargetGame.SkyrimSE,
+                        Plugin = modA,
+                        PluginIndex = 0,
+                        Phase = CleaningPhase.AnalyzingPass,
+                        PassNumber = 1,
+                        Processed = processed,
+                        Total = 100,
+                        CompletedPlugins = 0,
+                        TotalPlugins = 2,
+                        OverallProgress = processed / 200.0,
+                        TimestampUtc = startedUtc
+                    });
+                }
+
+                phaseAnnouncementsDuringTicks = announcements.Count(a => a.Category == "run-phase") - beforeTicks;
+
+                progress.Report(new PluginPhaseProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    Plugin = modA,
+                    PluginIndex = 0,
+                    Phase = CleaningPhase.Committing,
+                    IsNonCancellable = true,
+                    CompletedPlugins = 0,
+                    TotalPlugins = 2,
+                    OverallProgress = 0.45,
+                    TimestampUtc = startedUtc
+                });
+
+                observedCommitWindow = sut.IsInAtomicCommitWindow
+                    && sut.EnvironmentRibbon.IsInAtomicCommitWindow
+                    && sut.ActiveRunCloseGuard.IsInNonCancellableCommit
+                    && sut.CleanPage.ExecutionStatus.IsNonCancellable;
+                observedRowCommitting = sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA).LiveState == CleaningLiveState.Committing;
+
+                progress.Report(new PluginCompletedProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    PluginIndex = 0,
+                    CompletedPlugins = 1,
+                    TotalPlugins = 2,
+                    IsNonCancellable = false,
+                    TimestampUtc = startedUtc,
+                    Result = expectedReport.Results[0]
+                });
+
+                progress.Report(new PluginStartedProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    Plugin = modB,
+                    PluginIndex = 1,
+                    CompletedPlugins = 1,
+                    TotalPlugins = 2,
+                    TimestampUtc = startedUtc
+                });
+
+                observedTitleMidRun = sut.TitleBarDisplayText;
+
+                progress.Report(new PluginCompletedProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    PluginIndex = 1,
+                    CompletedPlugins = 2,
+                    TotalPlugins = 2,
+                    TimestampUtc = completedUtc,
+                    Result = expectedReport.Results[1]
+                });
+
+                progress.Report(new RunCompletedProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    CompletedPlugins = 2,
+                    TotalPlugins = 2,
+                    OverallProgress = 1.0,
+                    TimestampUtc = completedUtc,
+                    Report = expectedReport
+                });
+
+                return Task.FromResult(expectedReport);
+            });
+
+        await sut.InitializeAsync(ct);
+
+        sut.CleanPage.AllPlugins.Count.ShouldBe(2);
+        sut.CleanPage.AllPlugins[0].IsQueued = true;
+        sut.CleanPage.AllPlugins[1].IsQueued = true;
+        sut.EnvironmentRibbon.QueuedPluginCount.ShouldBe(2);
+
+        AutoSwitchReportEventArgs? autoSwitch = null;
+        sut.AutoSwitchedToReport += (_, args) => autoSwitch = args;
+
+        sut.EnvironmentRibbon.CleanCommand.Execute(null);
+        var activeRun = sut.ActiveRunTask.ShouldNotBeNull();
+        await activeRun;
+
+        capturedRequest.ShouldNotBeNull();
+        capturedRequest!.Mode.ShouldBe(CleaningMode.LiveClean);
+        capturedRequest.TargetGame.ShouldBe(TargetGame.SkyrimSE);
+        capturedRequest.DataDirectory.ShouldBe(@"C:\Games\SkyrimSE\Data");
+        capturedRequest.Plugins.ShouldBe([modA, modB]);
+        capturedRequest.CreateBackup.ShouldBeTrue();
+
+        phaseAnnouncementsDuringTicks.ShouldBe(1);
+        observedCommitWindow.ShouldBeTrue();
+        observedRowCommitting.ShouldBeTrue();
+        observedTitleMidRun.ShouldBe("AutoQACNative — Skyrim SE/AE [Cleaning 2/2]");
+
+        sut.IsRunActive.ShouldBeFalse();
+        sut.IsInAtomicCommitWindow.ShouldBeFalse();
+        sut.ActiveRunCloseGuard.IsInNonCancellableCommit.ShouldBeFalse();
+        sut.TitleBarDisplayText.ShouldBe("AutoQACNative — Skyrim SE/AE");
+
+        // Auto-switched to Report with focus move and populated report details.
+        sut.SelectedSection.ShouldBe(NavigationSection.Report);
+        autoSwitch.ShouldNotBeNull();
+        autoSwitch!.ShouldMoveFocus.ShouldBeTrue();
+        sut.ReportPage.HasContent.ShouldBeTrue();
+        sut.ReportPage.LatestReport.ShouldBeSameAs(persistedReport);
+        sut.ReportPage.LatestRunReport.ShouldBeSameAs(expectedReport);
+        sut.ReportPage.LatestRunSummary.ShouldBe(
+            CleaningRunFormatting.FormatRunOutcomeUiaSummary(expectedReport, "Skyrim SE/AE"));
+
+        // Single Polite UIA outcome summary, zero Assertive announcements.
+        var completionAnnouncements = announcements.Where(a => a.Category == "run-complete").ToList();
+        completionAnnouncements.Count.ShouldBe(1);
+        completionAnnouncements[0].Politeness.ShouldBe(UiaAnnouncementPoliteness.Polite);
+        completionAnnouncements[0].Message.ShouldBe(
+            CleaningRunFormatting.FormatRunOutcomeUiaSummary(expectedReport, "Skyrim SE/AE"));
+        announcements.Where(a => a.Politeness == UiaAnnouncementPoliteness.Assertive).ShouldBeEmpty();
+
+        // Inline per-row statuses retained on Clean when user returns.
+        sut.NavigateToSection(NavigationSection.Clean);
+        var rowA = sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA);
+        var rowB = sut.CleanPage.AllPlugins.Single(r => r.Plugin == modB);
+        rowA.RunStatus.ShouldBe(CleaningStatus.Cleaned);
+        rowA.WarningCount.ShouldBe(1);
+        rowA.LiveState.ShouldBe(CleaningLiveState.None);
+        rowB.RunStatus.ShouldBe(CleaningStatus.AlreadyClean);
+        rowB.LiveState.ShouldBe(CleaningLiveState.None);
+    }
+
+    [Fact]
+    public async Task SinglePluginQuickRun_ExecutesSinglePluginWithoutMutatingMultiPluginQueueCheckboxes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var modB = PluginKey.Parse("ModB.esp");
+        var modC = PluginKey.Parse("ModC.esp");
+        var loadOrderResolver = CreateMockLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", [modA, modB, modC]);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+        var cleaningEngine = Substitute.For<ICleaningEngine>();
+
+        _skipListService.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = call.ArgAt<PluginKey>(1),
+                Decision = SkipListDecision.Cleanable
+            });
+
+        CleaningQueueRequest? capturedRequest = null;
+        bool observedSingleQuickRunFlag = false;
+
+        using var sut = CreateWiredSut(
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter,
+            uiDispatcher: new ImmediateUiDispatcher());
+
+        cleaningEngine.ExecuteAsync(
+                Arg.Any<CleaningQueueRequest>(),
+                Arg.Any<IProgress<CleaningProgressEvent>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                capturedRequest = call.ArgAt<CleaningQueueRequest>(0);
+                observedSingleQuickRunFlag = sut.CleanPage.ExecutionStatus.IsSinglePluginQuickRun;
+                return Task.FromResult(new CleaningRunReport
+                {
+                    RunId = Guid.NewGuid(),
+                    TargetGame = TargetGame.SkyrimSE,
+                    Mode = CleaningMode.DryRun,
+                    DataDirectory = @"C:\Games\SkyrimSE\Data",
+                    StartedAtUtc = DateTimeOffset.UtcNow,
+                    CompletedAtUtc = DateTimeOffset.UtcNow,
+                    Results =
+                    [
+                        new PluginCleaningResult
+                        {
+                            Plugin = modC,
+                            Status = CleaningStatus.WouldClean,
+                            ItmCount = 2,
+                            PassesExecuted = 1
+                        }
+                    ]
+                });
+            });
+
+        await sut.InitializeAsync(ct);
+
+        var rowA = sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA);
+        var rowB = sut.CleanPage.AllPlugins.Single(r => r.Plugin == modB);
+        var rowC = sut.CleanPage.AllPlugins.Single(r => r.Plugin == modC);
+
+        rowA.IsQueued = true;
+        rowB.IsQueued = true;
+        sut.EnvironmentRibbon.QueuedPluginCount.ShouldBe(2);
+
+        sut.CleanPage.DryRunPluginCommand.Execute(rowC);
+        var activeRun = sut.ActiveRunTask.ShouldNotBeNull();
+        await activeRun;
+
+        capturedRequest.ShouldNotBeNull();
+        capturedRequest!.Mode.ShouldBe(CleaningMode.DryRun);
+        capturedRequest.Plugins.ShouldBe([modC]);
+        observedSingleQuickRunFlag.ShouldBeTrue();
+
+        // Multi-Plugin checkboxes and ribbon queue count remain completely untouched.
+        rowA.IsQueued.ShouldBeTrue();
+        rowB.IsQueued.ShouldBeTrue();
+        rowC.IsQueued.ShouldBeFalse();
+        sut.CleanPage.QueuedPluginCount.ShouldBe(2);
+        sut.EnvironmentRibbon.QueuedPluginCount.ShouldBe(2);
+
+        rowC.RunStatus.ShouldBe(CleaningStatus.WouldClean);
+        rowA.RunStatus.ShouldBeNull();
+        rowB.RunStatus.ShouldBeNull();
+        sut.SelectedSection.ShouldBe(NavigationSection.Report);
+        sut.ReportPage.HasContent.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task CooperativeCancelRun_MarksCancellingPreservesCommitWindow_AndAutoSwitchesPartialResultsToReport()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var modB = PluginKey.Parse("ModB.esp");
+        var modC = PluginKey.Parse("ModC.esp");
+        var loadOrderResolver = CreateMockLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", [modA, modB, modC]);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+        var cleaningEngine = Substitute.For<ICleaningEngine>();
+        var uia = new UiaAnnouncementService(TimeSpan.Zero);
+        var announcements = new List<UiaAnnouncement>();
+        uia.Announced += (_, a) => announcements.Add(a);
+
+        _skipListService.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = call.ArgAt<PluginKey>(1),
+                Decision = SkipListDecision.Cleanable
+            });
+
+        var enteredCommitTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCommitTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runId = Guid.NewGuid();
+        var engineSawCancel = false;
+
+        cleaningEngine.ExecuteAsync(
+                Arg.Any<CleaningQueueRequest>(),
+                Arg.Any<IProgress<CleaningProgressEvent>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async Task<CleaningRunReport> (call) =>
+            {
+                var progress = call.ArgAt<IProgress<CleaningProgressEvent>?>(1)!;
+                var engineCt = call.ArgAt<CancellationToken>(2);
+
+                progress.Report(new PluginCompletedProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    PluginIndex = 0,
+                    CompletedPlugins = 1,
+                    TotalPlugins = 3,
+                    TimestampUtc = DateTimeOffset.UtcNow,
+                    Result = new PluginCleaningResult
+                    {
+                        Plugin = modA,
+                        Status = CleaningStatus.Cleaned,
+                        ItmCount = 1,
+                        PassesExecuted = 1
+                    }
+                });
+
+                progress.Report(new PluginStartedProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    Plugin = modB,
+                    PluginIndex = 1,
+                    CompletedPlugins = 1,
+                    TotalPlugins = 3,
+                    TimestampUtc = DateTimeOffset.UtcNow
+                });
+
+                progress.Report(new PluginPhaseProgressEvent
+                {
+                    RunId = runId,
+                    TargetGame = TargetGame.SkyrimSE,
+                    Plugin = modB,
+                    PluginIndex = 1,
+                    Phase = CleaningPhase.Committing,
+                    IsNonCancellable = true,
+                    CompletedPlugins = 1,
+                    TotalPlugins = 3,
+                    TimestampUtc = DateTimeOffset.UtcNow
+                });
+
+                enteredCommitTcs.TrySetResult();
+                await releaseCommitTcs.Task;
+
+                engineSawCancel = engineCt.IsCancellationRequested;
+                engineCt.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("Expected cooperative cancellation.");
+            });
+
+        using var sut = CreateWiredSut(
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter,
+            uiaAnnouncementService: uia,
+            uiDispatcher: new ImmediateUiDispatcher());
+
+        await sut.InitializeAsync(ct);
+        foreach (var row in sut.CleanPage.AllPlugins)
+        {
+            row.IsQueued = true;
+        }
+
+        var runTask = sut.ExecuteQueuedRunAsync(CleaningMode.LiveClean, ct);
+        await enteredCommitTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        // Atomic commit window is active; Cancel from CleanPage marks Cancelling without interrupting commit.
+        sut.IsRunActive.ShouldBeTrue();
+        sut.ActiveRunPhase.ShouldBe(CleaningPhase.Committing);
+        sut.IsInAtomicCommitWindow.ShouldBeTrue();
+        var commitWait = sut.WaitForAtomicCommitWindowAsync(ct);
+        commitWait.IsCompleted.ShouldBeFalse();
+
+        sut.CleanPage.ExecutionStatus.CancelRunCommand.Execute(null);
+
+        sut.IsCancelRequested.ShouldBeTrue();
+        sut.CleanPage.ExecutionStatus.IsCancelling.ShouldBeTrue();
+        sut.CleanPage.ExecutionStatus.CancelButtonLabel.ShouldBe("Committing…");
+        sut.CleanPage.ExecutionStatus.CancelRunCommand.CanExecute(null).ShouldBeFalse();
+        sut.EnvironmentRibbon.IsCancelling.ShouldBeTrue();
+        sut.EnvironmentRibbon.CancelRunButtonLabel.ShouldBe("Committing…");
+        sut.EnvironmentRibbon.CancelRunCommand.CanExecute(null).ShouldBeFalse();
+        commitWait.IsCompleted.ShouldBeFalse();
+
+        // Leaving the commit window switches cancel button label to "Cancelling…" while remaining disabled.
+        sut.SetAtomicCommitWindow(false);
+        sut.EnvironmentRibbon.CancelRunButtonLabel.ShouldBe("Cancelling…");
+        await commitWait.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        // Release engine -> throws OperationCanceledException -> partial results auto-switch to Report.
+        releaseCommitTcs.TrySetResult();
+        var report = await runTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        engineSawCancel.ShouldBeTrue();
+        report.ShouldNotBeNull();
+        report!.WasCancelled.ShouldBeTrue();
+        report.CleanedCount.ShouldBe(1);
+        report.CancelledCount.ShouldBe(1);
+        report.NotRunCount.ShouldBe(1);
+
+        sut.IsRunActive.ShouldBeFalse();
+        sut.IsInAtomicCommitWindow.ShouldBeFalse();
+        sut.SelectedSection.ShouldBe(NavigationSection.Report);
+        sut.ReportPage.HasContent.ShouldBeTrue();
+        sut.ReportPage.LatestRunReport.ShouldBeSameAs(report);
+
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA).RunStatus.ShouldBe(CleaningStatus.Cleaned);
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modB).RunStatus.ShouldBe(CleaningStatus.Cancelled);
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modC).RunStatus.ShouldBe(CleaningStatus.NotRun);
+
+        var completionAnnouncements = announcements.Where(a => a.Category == "run-complete").ToList();
+        completionAnnouncements.Count.ShouldBe(1);
+        completionAnnouncements[0].Politeness.ShouldBe(UiaAnnouncementPoliteness.Polite);
+        completionAnnouncements[0].Message.ShouldContain("cancelled");
+        completionAnnouncements[0].Message.ShouldContain("1 Cancelled");
+        completionAnnouncements[0].Message.ShouldContain("1 Not Run");
+    }
+
+    [Fact]
+    public async Task FailClosedCorruptSkipList_BlocksDryRunAndLiveClean_AndRecoveryReevaluatesCleanQueue()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var loadOrderResolver = CreateMockLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", [modA]);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+        var cleaningEngine = Substitute.For<ICleaningEngine>();
+
+        var isCorrupt = true;
+        var corruptError = new SkipListLoadError(@"C:\Config\skiplist.json", "Invalid JSON token");
+        _skipListService.IsCorrupt.Returns(_ => isCorrupt);
+        _skipListService.LoadError.Returns(_ => isCorrupt ? corruptError : null);
+        _skipListService.LoadAsync(Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(isCorrupt
+                ? new SkipListLoadResult(false, null, corruptError)
+                : new SkipListLoadResult(true, UserSkipListDocument.Empty)));
+        _skipListService.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => isCorrupt
+                ? throw new SkipListCorruptException(corruptError)
+                : new SkipListEvaluation
+                {
+                    TargetGame = TargetGame.SkyrimSE,
+                    Plugin = call.ArgAt<PluginKey>(1),
+                    Decision = SkipListDecision.Cleanable
+                });
+        _skipListService.ResetCorruptFileAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                isCorrupt = false;
+                return Task.FromResult<string?>(@"C:\Config\skiplist.json.corrupt");
+            });
+
+        using var sut = CreateWiredSut(
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter,
+            uiDispatcher: new ImmediateUiDispatcher());
+
+        await sut.InitializeAsync(ct);
+
+        var rowA = sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA);
+        sut.SafetyBanners.IsExecutionBlocked.ShouldBeTrue();
+        sut.CleanPage.IsSkipListCorrupt.ShouldBeTrue();
+        sut.EnvironmentRibbon.DryRunCommand.CanExecute(null).ShouldBeFalse();
+        sut.EnvironmentRibbon.CleanCommand.CanExecute(null).ShouldBeFalse();
+        sut.CleanPage.DryRunPluginCommand.CanExecute(rowA).ShouldBeFalse();
+        sut.CleanPage.CleanPluginCommand.CanExecute(rowA).ShouldBeFalse();
+
+        // Direct fail-closed execution attempts must also refuse to call ICleaningEngine for BOTH Dry Run and Live Clean.
+        (await sut.ExecuteQueuedRunAsync(CleaningMode.DryRun, ct)).ShouldBeNull();
+        (await sut.ExecuteQueuedRunAsync(CleaningMode.LiveClean, ct)).ShouldBeNull();
+        (await sut.ExecuteSinglePluginRunAsync(modA, CleaningMode.DryRun, ct)).ShouldBeNull();
+        (await sut.ExecuteSinglePluginRunAsync(modA, CleaningMode.LiveClean, ct)).ShouldBeNull();
+        await cleaningEngine.DidNotReceiveWithAnyArgs().ExecuteAsync(default!, default, ct);
+
+        // Recovering skiplist.json via SafetyBanners re-evaluates CleanPage and unblocks commands.
+        await sut.SafetyBanners.ResetCorruptSkipListCommand.ExecuteAsync(null);
+
+        sut.SafetyBanners.IsExecutionBlocked.ShouldBeFalse();
+        sut.CleanPage.IsSkipListCorrupt.ShouldBeFalse();
+        sut.CleanPage.DryRunPluginCommand.CanExecute(rowA).ShouldBeTrue();
+        sut.CleanPage.CleanPluginCommand.CanExecute(rowA).ShouldBeTrue();
+
+        rowA.IsQueued = true;
+        sut.EnvironmentRibbon.DryRunCommand.CanExecute(null).ShouldBeTrue();
+        sut.EnvironmentRibbon.CleanCommand.CanExecute(null).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task QueueLifecycle_MissingMastersLowDiskSpaceQuietFooterRefreshAndFatalError_WireSafetyBannersLootAndUia()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var brokenMod = PluginKey.Parse("BrokenDependent.esp");
+        var missingMaster = PluginKey.Parse("MissingMaster.esm");
+        var loadOrderResolver = CreateMockLoadOrderResolver(
+            TargetGame.SkyrimSE,
+            @"C:\Games\SkyrimSE\Data",
+            [brokenMod],
+            missingMastersByPlugin: new Dictionary<PluginKey, IReadOnlyList<PluginKey>>
+            {
+                [brokenMod] = [missingMaster]
+            });
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+        var cleaningEngine = Substitute.For<ICleaningEngine>();
+        var uia = new UiaAnnouncementService(TimeSpan.Zero);
+        var announcements = new List<UiaAnnouncement>();
+        uia.Announced += (_, a) => announcements.Add(a);
+
+        _skipListService.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = call.ArgAt<PluginKey>(1),
+                Decision = SkipListDecision.Cleanable
+            });
+
+        // Low free disk space on active Data/ directory (below 64 MiB floor).
+        _diskSpaceProbe.TryGetAvailableFreeSpaceBytes(@"C:\Games\SkyrimSE\Data").Returns(10L * 1024 * 1024);
+        _diskSpaceProbe.GetVolumeKey(@"C:\Games\SkyrimSE\Data").Returns("C:\\");
+
+        var initialSnapshot = await ViewModelTestHarness.CreateRealLootSnapshotAsync(
+            _sandboxRoot,
+            TargetGame.SkyrimSE,
+            masterlistYaml: "plugins: []\n");
+        var updatedSnapshot = await ViewModelTestHarness.CreateRealLootSnapshotAsync(
+            _sandboxRoot,
+            TargetGame.SkyrimSE,
+            masterlistYaml: "plugins:\n  - name: 'BrokenDependent.esp'\n    dirty:\n      - crc: 0x12345678\n        util: 'xEdit'\n        itm: 4\n");
+
+        _lootMetadataService.LoadAsync(TargetGame.SkyrimSE, Arg.Any<LootLoadOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(initialSnapshot));
+        _lootMetadataService.RefreshMasterlistAsync(TargetGame.SkyrimSE, true, Arg.Any<LootLoadOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new LootRefreshResult(LootRefreshOutcome.Updated, updatedSnapshot)));
+        _lootMetadataService.EvaluatePluginsAsync(
+                updatedSnapshot,
+                Arg.Any<IReadOnlyList<(PluginKey Plugin, string FilePath)>>(),
+                Arg.Any<bool>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<PluginLootEvaluation>>(
+            [
+                new PluginLootEvaluation
+                {
+                    Plugin = brokenMod,
+                    Status = LootCleaningStatus.KnownDirty,
+                    ComputedCrc32 = 0x12345678,
+                    MatchedDirtyEntry = new LootDirtyEntry(0x12345678, 4, 0, 0, "xEdit")
+                }
+            ]));
+
+        using var sut = CreateWiredSut(
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter,
+            uiaAnnouncementService: uia,
+            uiDispatcher: new ImmediateUiDispatcher());
+
+        await sut.InitializeAsync(ct);
+
+        var row = sut.CleanPage.AllPlugins.Single(r => r.Plugin == brokenMod);
+        row.LootStatus.ShouldBe(LootCleaningStatus.Unknown);
+
+        // Queuing a plugin with a missing Master updates BOTH MissingMasters and LowDiskSpace safety banners.
+        row.IsQueued = true;
+        sut.SafetyBanners.Banners.ShouldContain(b => b.Kind == SafetyBannerKind.MissingMasters);
+        sut.SafetyBanners.Banners.ShouldContain(b => b.Kind == SafetyBannerKind.LowDiskSpace);
+
+        // Refreshing LOOT metadata in QuietFooter raises SnapshotChanged -> updates CleanPage row LOOT status.
+        await sut.QuietFooter.CheckLootUpdateCommand.ExecuteAsync(null);
+        await Task.Delay(25, ct);
+        row.LootStatus.ShouldBe(LootCleaningStatus.KnownDirty);
+
+        // Fatal unhandled exception from ICleaningEngine cleans up run state and emits Assertive UIA alert.
+        cleaningEngine.ExecuteAsync(
+                Arg.Any<CleaningQueueRequest>(),
+                Arg.Any<IProgress<CleaningProgressEvent>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns<Task<CleaningRunReport>>(_ => Task.FromException<CleaningRunReport>(new IOException("Disk vanished")));
+
+        var fatalReport = await sut.ExecuteQueuedRunAsync(CleaningMode.LiveClean, ct);
+        fatalReport.ShouldNotBeNull();
+        fatalReport!.FatalError.ShouldBe("Disk vanished");
+        sut.IsRunActive.ShouldBeFalse();
+        sut.SelectedSection.ShouldBe(NavigationSection.Clean);
+        announcements.ShouldContain(a =>
+            a.Politeness == UiaAnnouncementPoliteness.Assertive
+            && a.Category == "run-error"
+            && a.Message.Contains("Disk vanished", StringComparison.Ordinal));
+
+        // Unqueuing clears missing-Master and low-disk-space banners.
+        row.IsQueued = false;
+        sut.SafetyBanners.Banners.ShouldNotContain(b => b.Kind == SafetyBannerKind.MissingMasters);
+        sut.SafetyBanners.Banners.ShouldNotContain(b => b.Kind == SafetyBannerKind.LowDiskSpace);
+    }
+
+    [Fact]
+    public async Task QueueLifecycle_GameSwitchRefreshAndSkipListChanged_ReloadAndReevaluateCleanPage()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var skyrimMod = PluginKey.Parse("SkyrimMod.esp");
+        var fo4Mod = PluginKey.Parse("FalloutMod.esp");
+        var resolveCount = 0;
+
+        var resolver = Substitute.For<ILoadOrderResolver>();
+        resolver.Resolve(Arg.Any<LoadOrderResolutionRequest>())
+            .Returns(call =>
+            {
+                resolveCount++;
+                var req = call.ArgAt<LoadOrderResolutionRequest>(0);
+                var plugin = req.TargetGame == TargetGame.Fallout4 ? fo4Mod : skyrimMod;
+                var entry = CreateLoadOrderEntry(req.DataDirectory, plugin, 0);
+                return new ResolvedLoadOrder(
+                    req.TargetGame,
+                    req.DataDirectory,
+                    null,
+                    null,
+                    [entry],
+                    Array.Empty<UnreadablePluginDiagnostic>());
+            });
+        resolver.ResolveTransitiveMasters(Arg.Any<ResolvedLoadOrder>(), Arg.Any<PluginKey>())
+            .Returns(call =>
+            {
+                var lo = call.ArgAt<ResolvedLoadOrder>(0);
+                var target = call.ArgAt<PluginKey>(1);
+                return lo.TryGetPlugin(target, out var entry)
+                    ? TransitiveMasterClosure.Success(target, Array.Empty<ResolvedLoadOrderEntry>(), [entry])
+                    : TransitiveMasterClosure.TargetMissing(target, lo.DataDirectory);
+            });
+
+        var skipSkyrimMod = false;
+        _skipListService.Evaluate(Arg.Any<TargetGame>(), Arg.Any<PluginKey>())
+            .Returns(call =>
+            {
+                var game = call.ArgAt<TargetGame>(0);
+                var plugin = call.ArgAt<PluginKey>(1);
+                var skipped = game == TargetGame.SkyrimSE && plugin == skyrimMod && skipSkyrimMod;
+                return new SkipListEvaluation
+                {
+                    TargetGame = game,
+                    Plugin = plugin,
+                    Decision = skipped ? SkipListDecision.SkippedByUserRule : SkipListDecision.Cleanable,
+                    Reason = skipped ? "User rule added" : null
+                };
+            });
+
+        using var sut = CreateWiredSut(
+            loadOrderResolver: resolver,
+            cleaningQueueSorter: new CleaningQueueSorter(resolver),
+            uiDispatcher: new ImmediateUiDispatcher());
+
+        await sut.InitializeAsync(ct);
+        sut.CleanPage.AllPlugins.Select(static r => r.Plugin).ShouldBe([skyrimMod]);
+        sut.CleanPage.AllPlugins[0].IsQueued = true;
+        sut.EnvironmentRibbon.QueuedPluginCount.ShouldBe(1);
+
+        // F5 / Refresh reloads queue and preserves queued selection.
+        var resolvesBeforeRefresh = resolveCount;
+        sut.CleanPage.RefreshCommand.Execute(null);
+        await Task.Delay(25, ct);
+        resolveCount.ShouldBeGreaterThan(resolvesBeforeRefresh);
+        sut.CleanPage.AllPlugins[0].IsQueued.ShouldBeTrue();
+        sut.EnvironmentRibbon.QueuedPluginCount.ShouldBe(1);
+
+        // External ISkipListService.SkipListChanged re-evaluates CleanPage and unqueues newly skipped Plugin.
+        skipSkyrimMod = true;
+        _skipListService.SkipListChanged += Raise.Event();
+        sut.CleanPage.AllPlugins[0].IsSkipListBlocked.ShouldBeTrue();
+        sut.CleanPage.AllPlugins[0].IsQueued.ShouldBeFalse();
+        sut.EnvironmentRibbon.QueuedPluginCount.ShouldBe(0);
+
+        // Switching active Target Game reloads CleanPage for Fallout 4.
+        sut.SelectedGame = _fallout4;
+        await Task.Delay(25, ct);
+        sut.CleanPage.AllPlugins.Select(static r => r.Plugin).ShouldBe([fo4Mod]);
+    }
+
+    private MainWindowViewModel CreateWiredSut(
+        ICleaningEngine? cleaningEngine = null,
+        ILoadOrderResolver? loadOrderResolver = null,
+        ICleaningQueueSorter? cleaningQueueSorter = null,
+        IReportHistoryService? reportHistoryService = null,
+        IUiaAnnouncementService? uiaAnnouncementService = null,
+        IUiDispatcher? uiDispatcher = null)
+        => new(
+            _gameRegistry,
+            _settingsService,
+            LaunchOptions.Empty,
+            _discoveryService,
+            _skipListService,
+            _lootMetadataService,
+            _alternateOutputService,
+            _diskSpaceProbe,
+            _platformShell,
+            themeService: Substitute.For<IThemeService>(),
+            activeRunCloseGuard: new ActiveRunCloseGuard(),
+            uiaAnnouncementService: uiaAnnouncementService ?? new UiaAnnouncementService(),
+            reducedMotionService: Substitute.For<IReducedMotionService>(),
+            logRingBuffer: new LogRingBuffer(),
+            logSinkHealthMonitor: new LogSinkHealthMonitor(),
+            appPaths: Substitute.For<IAppPaths>(),
+            cleanPage: null,
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: cleaningQueueSorter,
+            reportHistoryService: reportHistoryService,
+            uiDispatcher: uiDispatcher);
+
+    private static ResolvedLoadOrderEntry CreateLoadOrderEntry(
+        string dataDirectory,
+        PluginKey plugin,
+        int index,
+        IReadOnlyList<PluginKey>? declaredMasters = null)
+    {
+        var filePath = Path.Combine(dataDirectory, plugin.FileName);
+        var header = new PluginHeaderInfo(
+            Plugin: plugin,
+            FilePath: filePath,
+            RawFlags: plugin.Type == PluginType.Master ? 0x0000_0001u : 0u,
+            HasEsmFlag: plugin.Type == PluginType.Master,
+            HasEslFlag: plugin.Type == PluginType.Light,
+            IsLocalized: false,
+            HeaderVersion: 1.7f,
+            FormVersion: 44,
+            DeclaredMasters: declaredMasters ?? Array.Empty<PluginKey>(),
+            LastWriteTimeUtc: DateTimeOffset.UtcNow);
+
+        return new ResolvedLoadOrderEntry(
+            Plugin: plugin,
+            FilePath: filePath,
+            GlobalLoadOrderIndex: index,
+            Header: header,
+            ActivationState: PluginActivationState.Active,
+            OfficialIndex: null,
+            CreationClubIndex: null,
+            PluginsTxtIndex: index);
+    }
+
+    private static ILoadOrderResolver CreateMockLoadOrderResolver(
+        TargetGame game,
+        string dataDirectory,
+        IReadOnlyList<PluginKey> plugins,
+        IReadOnlyDictionary<PluginKey, IReadOnlyList<PluginKey>>? missingMastersByPlugin = null)
+    {
+        var entries = new List<ResolvedLoadOrderEntry>(plugins.Count);
+        for (var i = 0; i < plugins.Count; i++)
+        {
+            var key = plugins[i];
+            var missing = missingMastersByPlugin is not null && missingMastersByPlugin.TryGetValue(key, out var list)
+                ? list
+                : Array.Empty<PluginKey>();
+            entries.Add(CreateLoadOrderEntry(dataDirectory, key, i, missing));
+        }
+
+        var loadOrder = new ResolvedLoadOrder(
+            game,
+            dataDirectory,
+            null,
+            null,
+            entries,
+            Array.Empty<UnreadablePluginDiagnostic>());
+
+        var resolver = Substitute.For<ILoadOrderResolver>();
+        resolver.Resolve(Arg.Any<LoadOrderResolutionRequest>()).Returns(loadOrder);
+        resolver.ResolveTransitiveMasters(Arg.Any<ResolvedLoadOrder>(), Arg.Any<PluginKey>())
+            .Returns(call =>
+            {
+                var target = call.ArgAt<PluginKey>(1);
+                if (missingMastersByPlugin is not null && missingMastersByPlugin.TryGetValue(target, out var missingList) && missingList.Count > 0)
+                {
+                    return TransitiveMasterClosure.DependencyFailure(
+                        target,
+                        missingList.Select(m => new MissingMasterDiagnostic(target, m, IsDirect: true)).ToArray(),
+                        Array.Empty<UnreadableMasterDiagnostic>(),
+                        Array.Empty<DependencyCycleDiagnostic>(),
+                        $"Missing required Master: {missingList[0].FileName}");
+                }
+
+                return loadOrder.TryGetPlugin(target, out var entry)
+                    ? TransitiveMasterClosure.Success(target, Array.Empty<ResolvedLoadOrderEntry>(), [entry])
+                    : TransitiveMasterClosure.TargetMissing(target, dataDirectory);
+            });
+
+        return resolver;
+    }
+
+    private sealed class ImmediateUiDispatcher : IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+
+        public void Post(Action action, DispatcherPriority priority) => action();
     }
 
     private sealed class RecordingSynchronizationContext : SynchronizationContext

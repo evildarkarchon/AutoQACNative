@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using AutoQACNative.App.Accessibility;
+using AutoQACNative.App.Execution;
 using AutoQACNative.App.Services;
 using AutoQACNative.App.ViewModels.Pages;
 using AutoQACNative.App.Windowing;
@@ -38,16 +40,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     public const double CompactRailBreakpointWidth = 1100.0;
     public const double CollapseInspectorBreakpointWidth = 1024.0;
+    private const long DiskSpaceFloorBytes = 64L * 1024 * 1024;
 
     private readonly ISettingsService _settingsService;
     private readonly ISkipListService _skipListService;
     private readonly IActiveRunCloseGuard _closeGuard;
     private readonly IUiaAnnouncementService _uiaAnnouncements;
     private readonly IReducedMotionService? _reducedMotionService;
+    private readonly ICleaningEngine? _cleaningEngine;
+    private readonly IReportHistoryService? _reportHistoryService;
+    private readonly IUiDispatcher _uiDispatcher;
+    private readonly TimeProvider _timeProvider;
     private readonly PageViewModelBase[] _allPages;
+    private readonly Dictionary<PluginKey, PluginCleaningResult> _completedResultsDuringRun = new();
 
     private IDisposable? _activeRunGuardHandle;
     private IDisposable? _atomicCommitGuardHandle;
+    private CancellationTokenSource? _activeRunCts;
+    private CancellationTokenSource? _queueLoadCts;
+    private (TargetGame? Game, string? DataDirectory, string? PluginsTxtPath) _loadedQueueContext;
+    private (PluginKey Plugin, CleaningPhase Phase, int? PassNumber, bool IsNonCancellable)? _lastAnnouncedPhaseState;
     private string _lastAssertiveBannerText = string.Empty;
     private bool _disposed;
 
@@ -68,7 +80,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IReducedMotionService reducedMotionService,
         ILogRingBuffer logRingBuffer,
         ILogSinkHealthMonitor logSinkHealthMonitor,
-        IAppPaths appPaths)
+        IAppPaths appPaths,
+        CleanViewModel? cleanPage = null,
+        ICleaningEngine? cleaningEngine = null,
+        ILoadOrderResolver? loadOrderResolver = null,
+        ICleaningQueueSorter? cleaningQueueSorter = null,
+        IReportHistoryService? reportHistoryService = null,
+        IUiDispatcher? uiDispatcher = null)
         : this(
             gameRegistry,
             settingsService,
@@ -86,7 +104,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             logRingBuffer,
             logSinkHealthMonitor,
             appPaths,
-            timeProvider: null)
+            timeProvider: null,
+            cleanPage: cleanPage,
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: cleaningQueueSorter,
+            reportHistoryService: reportHistoryService,
+            uiDispatcher: uiDispatcher)
     {
     }
 
@@ -117,7 +141,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             logRingBuffer: null,
             logSinkHealthMonitor: null,
             appPaths: null,
-            timeProvider: null)
+            timeProvider: null,
+            cleanPage: null,
+            cleaningEngine: null,
+            loadOrderResolver: null,
+            cleaningQueueSorter: null,
+            reportHistoryService: null,
+            uiDispatcher: null)
     {
     }
 
@@ -138,7 +168,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ILogRingBuffer? logRingBuffer,
         ILogSinkHealthMonitor? logSinkHealthMonitor,
         IAppPaths? appPaths,
-        TimeProvider? timeProvider)
+        TimeProvider? timeProvider = null,
+        CleanViewModel? cleanPage = null,
+        ICleaningEngine? cleaningEngine = null,
+        ILoadOrderResolver? loadOrderResolver = null,
+        ICleaningQueueSorter? cleaningQueueSorter = null,
+        IReportHistoryService? reportHistoryService = null,
+        IUiDispatcher? uiDispatcher = null)
     {
         ArgumentNullException.ThrowIfNull(gameRegistry);
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
@@ -152,8 +188,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _closeGuard = activeRunCloseGuard ?? throw new ArgumentNullException(nameof(activeRunCloseGuard));
         _uiaAnnouncements = uiaAnnouncementService ?? throw new ArgumentNullException(nameof(uiaAnnouncementService));
         _reducedMotionService = reducedMotionService;
+        _cleaningEngine = cleaningEngine;
+        _reportHistoryService = reportHistoryService;
+        _uiDispatcher = uiDispatcher ?? AvaloniaUiDispatcher.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
 
-        CleanPage = new CleanViewModel();
+        CleanPage = cleanPage ?? new CleanViewModel(
+            loadOrderResolver,
+            cleaningQueueSorter,
+            _skipListService,
+            lootMetadataService,
+            _settingsService,
+            _uiaAnnouncements);
         ReportPage = new ReportViewModel();
         BackupsPage = new BackupsViewModel();
         SkipListPage = new SkipListViewModel();
@@ -205,9 +251,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         EnvironmentRibbon.GameSelectionChanged += OnRibbonGameSelectionChanged;
         EnvironmentRibbon.EnvironmentChanged += OnRibbonEnvironmentChanged;
         EnvironmentRibbon.OutputSettingsChanged += OnRibbonOutputSettingsChanged;
+        EnvironmentRibbon.DryRunRequested += OnRibbonDryRunRequested;
+        EnvironmentRibbon.CleanRequested += OnRibbonCleanRequested;
         EnvironmentRibbon.CancelRunRequested += OnRibbonCancelRunRequested;
         SafetyBanners.BannersChanged += OnSafetyBannersChanged;
         SafetyBanners.SkipListRecovered += OnSkipListRecovered;
+        QuietFooter.SnapshotChanged += OnQuietFooterSnapshotChanged;
+        CleanPage.PropertyChanged += OnCleanPagePropertyChanged;
+        CleanPage.QueuePlanChanged += OnCleanQueuePlanChanged;
+        CleanPage.RefreshRequested += OnCleanPageRefreshRequested;
+        CleanPage.SinglePluginRunRequested += OnCleanPageSinglePluginRunRequested;
+        CleanPage.CancelRunRequested += OnCleanPageCancelRunRequested;
+        _skipListService.SkipListChanged += OnSkipListChanged;
         _settingsService.SettingsChanged += OnSettingsChanged;
 
         if (_reducedMotionService is not null)
@@ -222,6 +277,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _selectedSection = NavigationSection.Clean;
         _currentPageViewModel = CleanPage;
+        _loadedQueueContext = GetCurrentQueueContext();
 
         SyncAllForActiveGame(triggerLootLoad: false);
     }
@@ -340,10 +396,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 return string.Empty;
             }
 
-            var modeLabel = ActiveRunMode == CleaningMode.DryRun ? "Dry Run" : "Cleaning";
-            return $"[{modeLabel} {RunCurrentPluginIndex}/{RunTotalPlugins}]";
+            return CleaningRunFormatting.FormatWindowTitleLiveSuffix(
+                ActiveRunMode.Value,
+                RunCurrentPluginIndex,
+                RunTotalPlugins);
         }
     }
+
+    /// <summary>
+    /// Tracks whether a modal dialog (such as the active-run close guard) is currently open in the host window
+    /// so auto-switching to Report does not steal keyboard focus from the modal.
+    /// </summary>
+    public bool IsModalDialogOpen { get; set; }
+
+    /// <summary>
+    /// Most recent live execution task started via ribbon or Clean view run actions.
+    /// </summary>
+    public Task<CleaningRunReport?>? ActiveRunTask { get; private set; }
 
     public string TitleBarDisplayText
     {
@@ -372,6 +441,39 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         await _skipListService.LoadAsync(cancellationToken);
         SyncSafetyAndSkipListState();
         await QuietFooter.LoadMetadataAsync(cancellationToken);
+        await ReloadCleanQueueAsync(preserveQueuedSelection: true, cancellationToken);
+    }
+
+    public Task RefreshCleanQueueAsync(bool preserveQueuedSelection = true, CancellationToken cancellationToken = default)
+        => ReloadCleanQueueAsync(preserveQueuedSelection, cancellationToken);
+
+    public Task<CleaningRunReport?> ExecuteQueuedRunAsync(
+        CleaningMode mode,
+        CancellationToken cancellationToken = default)
+    {
+        var queuedPlugins = CleanPage.GetQueuedPluginsForExecution();
+        return ExecuteRunInternalAsync(
+            mode,
+            queuedPlugins,
+            isSinglePluginQuickRun: false,
+            cancellationToken);
+    }
+
+    public Task<CleaningRunReport?> ExecuteSinglePluginRunAsync(
+        PluginKey plugin,
+        CleaningMode mode,
+        CancellationToken cancellationToken = default)
+    {
+        if (plugin.IsNull)
+        {
+            return Task.FromResult<CleaningRunReport?>(null);
+        }
+
+        return ExecuteRunInternalAsync(
+            mode,
+            [plugin],
+            isSinglePluginQuickRun: true,
+            cancellationToken);
     }
 
     public void UpdateViewportWidth(double width)
@@ -408,11 +510,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ActiveRunPluginName = null;
         IsCancelRequested = false;
         IsInAtomicCommitWindow = false;
+        _lastAnnouncedPhaseState = null;
 
         _closeGuard.UpdateRunProgress(RunCurrentPluginIndex, RunTotalPlugins, ActiveRunPluginName);
         PropagateRunStateToChildren();
 
-        var modeLabel = mode == CleaningMode.DryRun ? "Dry Run" : "Quick Auto Clean";
+        var modeLabel = CleaningRunFormatting.FormatModeLabel(mode);
         var gameLabel = SelectedGame?.DisplayName ?? "Target Game";
         _uiaAnnouncements.AnnouncePolite(
             $"Started {modeLabel} for {gameLabel} ({safeTotal} Plugins).",
@@ -437,14 +540,27 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             case PluginStartedProgressEvent started:
                 ActiveRunPluginName = started.Plugin.FileName;
                 RunCurrentPluginIndex = ClampProgressIndex(started.PluginIndex + 1, progressEvent.TotalPlugins);
+                AnnounceCoarsePhaseTransitionIfChanged(
+                    started.Plugin,
+                    started.Phase,
+                    passNumber: null,
+                    started.IsNonCancellable,
+                    CleaningRunFormatting.FormatPhaseLabel(started));
                 break;
             case PluginPhaseProgressEvent phaseEvent:
                 ActiveRunPluginName = phaseEvent.Plugin.FileName;
                 RunCurrentPluginIndex = ClampProgressIndex(phaseEvent.PluginIndex + 1, progressEvent.TotalPlugins);
+                AnnounceCoarsePhaseTransitionIfChanged(
+                    phaseEvent.Plugin,
+                    phaseEvent.Phase,
+                    phaseEvent.PassNumber,
+                    phaseEvent.IsNonCancellable,
+                    CleaningRunFormatting.FormatPhaseLabel(phaseEvent));
                 break;
             case PluginCompletedProgressEvent completed:
                 ActiveRunPluginName = completed.Result.Plugin.FileName;
                 RunCurrentPluginIndex = ClampProgressIndex(completed.CompletedPlugins, progressEvent.TotalPlugins);
+                _completedResultsDuringRun[completed.Result.Plugin] = completed.Result;
                 break;
             case RunCompletedProgressEvent:
                 RunCurrentPluginIndex = ClampProgressIndex(progressEvent.CompletedPlugins, progressEvent.TotalPlugins);
@@ -461,6 +577,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var inCommitWindow = progressEvent.IsNonCancellable || progressEvent.Phase == CleaningPhase.Committing;
         SetAtomicCommitWindow(inCommitWindow);
+        CleanPage.ApplyProgressEvent(progressEvent);
         PropagateRunStateToChildren();
     }
 
@@ -499,7 +616,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         IsCancelRequested = true;
+        CleanPage.MarkCancelling();
         PropagateRunStateToChildren();
+
+        try
+        {
+            _activeRunCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
         RunCancellationRequested?.Invoke(this, EventArgs.Empty);
 
         _uiaAnnouncements.AnnouncePolite(
@@ -509,8 +636,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     public void CompleteRun(bool autoSwitchToReport = true, bool isModalOpen = false)
+        => CompleteRunCore(report: null, autoSwitchToReport, isModalOpen);
+
+    public void CompleteRun(
+        CleaningRunReport report,
+        bool autoSwitchToReport = true,
+        bool isModalOpen = false)
     {
-        var completedMode = ActiveRunMode;
+        ArgumentNullException.ThrowIfNull(report);
+        CompleteRunCore(report, autoSwitchToReport, isModalOpen);
+    }
+
+    private void CompleteRunCore(
+        CleaningRunReport? report,
+        bool autoSwitchToReport,
+        bool isModalOpen)
+    {
+        var completedMode = report?.Mode ?? ActiveRunMode;
 
         SetAtomicCommitWindow(false);
         _activeRunGuardHandle?.Dispose();
@@ -523,6 +665,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ActiveRunPhase = null;
         ActiveRunPluginName = null;
         IsCancelRequested = false;
+        _lastAnnouncedPhaseState = null;
 
         PropagateRunStateToChildren();
 
@@ -531,10 +674,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             SelectedSection = NavigationSection.Report;
             AutoSwitchedToReport?.Invoke(this, new AutoSwitchReportEventArgs(shouldMoveFocus: !isModalOpen));
 
-            var modeLabel = completedMode == CleaningMode.DryRun ? "Dry Run" : "Quick Auto Clean";
             var gameLabel = SelectedGame?.DisplayName ?? "Target Game";
+            var summary = report is not null
+                ? CleaningRunFormatting.FormatRunOutcomeUiaSummary(report, gameLabel)
+                : $"{(completedMode == CleaningMode.DryRun ? "Dry Run" : "Quick Auto Clean")} finished for {gameLabel}. Showing Cleaning Report.";
+
             _uiaAnnouncements.AnnouncePolite(
-                $"{modeLabel} finished for {gameLabel}. Showing Cleaning Report.",
+                summary,
                 category: "run-complete",
                 bypassThrottle: true);
         }
@@ -610,9 +756,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         EnvironmentRibbon.GameSelectionChanged -= OnRibbonGameSelectionChanged;
         EnvironmentRibbon.EnvironmentChanged -= OnRibbonEnvironmentChanged;
         EnvironmentRibbon.OutputSettingsChanged -= OnRibbonOutputSettingsChanged;
+        EnvironmentRibbon.DryRunRequested -= OnRibbonDryRunRequested;
+        EnvironmentRibbon.CleanRequested -= OnRibbonCleanRequested;
         EnvironmentRibbon.CancelRunRequested -= OnRibbonCancelRunRequested;
         SafetyBanners.BannersChanged -= OnSafetyBannersChanged;
         SafetyBanners.SkipListRecovered -= OnSkipListRecovered;
+        QuietFooter.SnapshotChanged -= OnQuietFooterSnapshotChanged;
+        CleanPage.PropertyChanged -= OnCleanPagePropertyChanged;
+        CleanPage.QueuePlanChanged -= OnCleanQueuePlanChanged;
+        CleanPage.RefreshRequested -= OnCleanPageRefreshRequested;
+        CleanPage.SinglePluginRunRequested -= OnCleanPageSinglePluginRunRequested;
+        CleanPage.CancelRunRequested -= OnCleanPageCancelRunRequested;
+        _skipListService.SkipListChanged -= OnSkipListChanged;
         _settingsService.SettingsChanged -= OnSettingsChanged;
 
         if (_reducedMotionService is not null)
@@ -632,6 +787,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             page.NavigationRequested -= OnPageNavigationRequested;
         }
+
+        try
+        {
+            _activeRunCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _queueLoadCts?.Cancel();
+        _queueLoadCts?.Dispose();
+        _queueLoadCts = null;
 
         SetAtomicCommitWindow(false);
         _activeRunGuardHandle?.Dispose();
@@ -671,16 +838,81 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SyncPageContexts();
         SafetyBanners.EvaluateEnvironmentSafety(environment);
         SyncSafetyAndSkipListState();
+
+        var nextContext = GetCurrentQueueContext();
+        if (!IsRunActive && !_disposed && !nextContext.Equals(_loadedQueueContext))
+        {
+            var preserveSelection = _loadedQueueContext.Game == nextContext.Game;
+            ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadCleanQueueAsync(preserveSelection));
+        }
+        else
+        {
+            EvaluateQueuedLowDiskSpace();
+        }
     }
 
     private void OnRibbonOutputSettingsChanged(object? sender, EventArgs e)
     {
         SyncSafetyAndSkipListState();
+        EvaluateQueuedLowDiskSpace();
+    }
+
+    private void OnRibbonDryRunRequested(object? sender, EventArgs e)
+    {
+        LaunchRunFireAndForget(() => ExecuteQueuedRunAsync(CleaningMode.DryRun));
+    }
+
+    private void OnRibbonCleanRequested(object? sender, EventArgs e)
+    {
+        LaunchRunFireAndForget(() => ExecuteQueuedRunAsync(CleaningMode.LiveClean));
     }
 
     private void OnRibbonCancelRunRequested(object? sender, EventArgs e)
     {
         RequestCancelRun();
+    }
+
+    private void OnCleanPageCancelRunRequested(object? sender, EventArgs e)
+    {
+        RequestCancelRun();
+    }
+
+    private void OnCleanPageSinglePluginRunRequested(object? sender, SinglePluginRunRequestedEventArgs e)
+    {
+        LaunchRunFireAndForget(() => ExecuteSinglePluginRunAsync(e.Plugin, e.Mode));
+    }
+
+    private void OnCleanPageRefreshRequested(object? sender, EventArgs e)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadCleanQueueAsync(preserveQueuedSelection: true));
+    }
+
+    private void OnCleanPagePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CleanViewModel.QueuedPluginCount))
+        {
+            EnvironmentRibbon.QueuedPluginCount = CleanPage.QueuedPluginCount;
+        }
+    }
+
+    private void OnCleanQueuePlanChanged(object? sender, EventArgs e)
+    {
+        UpdateQueueSafetyDiagnostics();
+    }
+
+    private void OnQuietFooterSnapshotChanged(object? sender, LootMetadataSnapshot? snapshot)
+    {
+        if (_disposed || IsRunActive || snapshot is null || SelectedGame?.Game != snapshot.TargetGame)
+        {
+            return;
+        }
+
+        ViewModelTaskHelpers.FireAndForgetSafe(() => ApplyLootSnapshotToCleanPageAsync(snapshot));
     }
 
     private void OnSafetyBannersChanged(object? sender, EventArgs e)
@@ -705,6 +937,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnSkipListRecovered(object? sender, EventArgs e)
     {
         SyncSafetyAndSkipListState();
+        CleanPage.ReevaluateSkipList();
+    }
+
+    private void OnSkipListChanged(object? sender, EventArgs e)
+    {
+        DispatchToUi(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            SyncSafetyAndSkipListState();
+            CleanPage.ReevaluateSkipList();
+        });
     }
 
     private void OnSettingsChanged(object? sender, AppSettings updated)
@@ -718,7 +965,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             SettingsPage.LoadFromSettings(updated);
             var uiPrefs = updated.Ui.Normalize();
-            CleanPage.ApplyUiPreferences(uiPrefs);
+            if (!CleanPage.IsPersistingOwnSettings)
+            {
+                CleanPage.ApplyUiPreferences(uiPrefs);
+            }
             LogDrawerHeight = uiPrefs.LogDrawerHeight;
 
             if (!IsRunActive && !EnvironmentRibbon.IsPersistingOwnSettings)
@@ -727,18 +977,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             SyncSafetyAndSkipListState();
+            EvaluateQueuedLowDiskSpace();
         });
     }
 
-    private static void DispatchToUi(Action action)
+    private void DispatchToUi(Action action)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (_uiDispatcher.CheckAccess())
         {
             action();
         }
         else
         {
-            Dispatcher.UIThread.Post(action);
+            _uiDispatcher.Post(action, DispatcherPriority.Normal);
         }
     }
 
@@ -785,6 +1036,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SkipListPage.IsSkipListCorrupt = _skipListService.IsCorrupt;
         SkipListPage.CorruptReason = _skipListService.LoadError?.Reason;
 
+        if (CleanPage.IsSkipListCorrupt != _skipListService.IsCorrupt)
+        {
+            CleanPage.ReevaluateSkipList();
+        }
+
         if (SelectedGame is not null)
         {
             SkipListPage.HardBlockedMasterCount = _skipListService.GetHardBlockedMasters(SelectedGame.Game).Count;
@@ -797,6 +1053,449 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 SkipListPage.UserRuleCount = doc.Global.Skip.Count + section.Skip.Count + section.Allow.Count;
             }
         }
+    }
+
+    private void LaunchRunFireAndForget(Func<Task<CleaningRunReport?>> runFactory)
+    {
+        var task = runFactory();
+        ActiveRunTask = task;
+        ViewModelTaskHelpers.FireAndForgetSafe(() => task);
+    }
+
+    private async Task<CleaningRunReport?> ExecuteRunInternalAsync(
+        CleaningMode mode,
+        IReadOnlyList<PluginKey> targetPlugins,
+        bool isSinglePluginQuickRun,
+        CancellationToken externalCancellationToken)
+    {
+        if (_disposed
+            || IsRunActive
+            || _cleaningEngine is null
+            || _skipListService.IsCorrupt
+            || SafetyBanners.IsExecutionBlocked
+            || CleanPage.IsSkipListCorrupt
+            || SelectedGame is not { } selectedGame
+            || string.IsNullOrWhiteSpace(EnvironmentRibbon.ActiveDataDirectory)
+            || targetPlugins.Count == 0)
+        {
+            return null;
+        }
+
+        var dataDirectory = EnvironmentRibbon.ActiveDataDirectory!;
+        var settings = _settingsService.Current;
+        var gameSettings = settings.GetGameSettings(selectedGame.Game);
+
+        if (mode == CleaningMode.LiveClean
+            && gameSettings.AlternateOutputEnabled
+            && !EnvironmentRibbon.IsAlternateOutputValid)
+        {
+            return null;
+        }
+
+        if (isSinglePluginQuickRun)
+        {
+            var protection = TryEvaluateSkipList(selectedGame.Game, targetPlugins[0]);
+            if (protection is { IsSkipped: true })
+            {
+                return null;
+            }
+        }
+
+        var pluginsTxtPath = EnvironmentRibbon.ResolvedEnvironment?.ActivePluginsTxtPath
+            ?? gameSettings.CustomPluginsTxtPath;
+
+        var request = new CleaningQueueRequest
+        {
+            TargetGame = selectedGame.Game,
+            DataDirectory = dataDirectory,
+            Plugins = targetPlugins,
+            Mode = mode,
+            PluginsTxtPath = pluginsTxtPath,
+            StopOnFirstError = settings.StopOnFirstError,
+            SkipLootVerifiedClean = settings.SkipLootVerifiedClean,
+            CreateBackup = settings.BackupEnabled,
+            BackupRootOverride = settings.BackupRootOverride,
+            AlternateOutputDirectory = gameSettings.AlternateOutputEnabled ? gameSettings.AlternateOutputDir : null,
+            AlternateOutputAsZip = gameSettings.AlternateOutputEnabled && gameSettings.AlternateOutputZip
+        };
+
+        var plannedPlugins = !isSinglePluginQuickRun && CleanPage.PlannedExecutionOrder.Count > 0
+            ? CleanPage.PlannedExecutionOrder
+            : targetPlugins;
+
+        var startedAtUtc = _timeProvider.GetUtcNow();
+        var fallbackRunId = Guid.NewGuid();
+        var runCompletionTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runCts = CancellationTokenSource.CreateLinkedTokenSource(externalCancellationToken);
+        _activeRunCts = runCts;
+        _completedResultsDuringRun.Clear();
+
+        BeginRun(mode, plannedPlugins.Count, runCompletionTcs.Task);
+        CleanPage.BeginRun(mode, plannedPlugins, isSinglePluginQuickRun);
+
+        using var progressAdapter = new CoalescedCleaningProgressAdapter(
+            OnCoalescedProgressEvent,
+            _uiDispatcher);
+
+        try
+        {
+            var report = await _cleaningEngine.ExecuteAsync(request, progressAdapter, runCts.Token);
+            progressAdapter.Dispose();
+
+            var (persistedReport, recentCount) = await TryFetchPersistedReportAsync(report);
+            CleanPage.CompleteRun(report);
+            ReportPage.SetCompletedRun(report, persistedReport, recentCount);
+            CompleteRun(report, autoSwitchToReport: true, isModalOpen: IsModalDialogOpen);
+            return report;
+        }
+        catch (OperationCanceledException)
+        {
+            progressAdapter.Dispose();
+
+            var cancelledReport = BuildPartialCancelledReport(
+                fallbackRunId,
+                request,
+                plannedPlugins,
+                startedAtUtc);
+
+            var (persistedReport, recentCount) = await TryFetchPersistedReportAsync(cancelledReport);
+            CleanPage.CompleteRun(cancelledReport);
+            ReportPage.SetCompletedRun(cancelledReport, persistedReport, recentCount);
+            CompleteRun(cancelledReport, autoSwitchToReport: true, isModalOpen: IsModalDialogOpen);
+            return cancelledReport;
+        }
+        catch (Exception ex)
+        {
+            progressAdapter.Dispose();
+
+            var fatalReport = BuildFatalErrorReport(
+                fallbackRunId,
+                request,
+                plannedPlugins,
+                startedAtUtc,
+                ex.Message);
+
+            CleanPage.CompleteRun(fatalReport);
+            CompleteRun(autoSwitchToReport: false);
+
+            var modeLabel = CleaningRunFormatting.FormatModeLabel(mode);
+            _uiaAnnouncements.AnnounceAssertive(
+                $"{modeLabel} failed for {selectedGame.DisplayName}: {ex.Message}",
+                category: "run-error");
+            return fatalReport;
+        }
+        finally
+        {
+            progressAdapter.Dispose();
+            SetAtomicCommitWindow(false);
+            if (ReferenceEquals(_activeRunCts, runCts))
+            {
+                _activeRunCts = null;
+            }
+
+            runCts.Dispose();
+            _completedResultsDuringRun.Clear();
+            runCompletionTcs.TrySetResult();
+        }
+    }
+
+    private void OnCoalescedProgressEvent(CleaningProgressEvent progressEvent)
+    {
+        if (_disposed || !IsRunActive)
+        {
+            return;
+        }
+
+        ApplyProgressEvent(progressEvent);
+    }
+
+    private void AnnounceCoarsePhaseTransitionIfChanged(
+        PluginKey plugin,
+        CleaningPhase phase,
+        int? passNumber,
+        bool isNonCancellable,
+        string phaseLabel)
+    {
+        var nextState = (plugin, phase, passNumber, isNonCancellable);
+        if (_lastAnnouncedPhaseState == nextState)
+        {
+            return;
+        }
+
+        _lastAnnouncedPhaseState = nextState;
+        _uiaAnnouncements.AnnouncePolite(
+            $"{plugin.FileName}: {phaseLabel}.",
+            category: "run-phase",
+            bypassThrottle: false);
+    }
+
+    private async Task<(PersistedCleaningReport? Persisted, int? RecentCount)> TryFetchPersistedReportAsync(
+        CleaningRunReport report)
+    {
+        if (_reportHistoryService is null)
+        {
+            return (null, null);
+        }
+
+        try
+        {
+            var latest = await _reportHistoryService.GetLatestReportAsync(report.TargetGame);
+            var matchingPersisted = latest is not null && latest.Report.RunId == report.RunId
+                ? latest
+                : null;
+            return (matchingPersisted, null);
+        }
+        catch
+        {
+            // Report history lookup is fail-open; live CleaningRunReport is still presented directly.
+            return (null, null);
+        }
+    }
+
+    private CleaningRunReport BuildPartialCancelledReport(
+        Guid runId,
+        CleaningQueueRequest request,
+        IReadOnlyList<PluginKey> plannedPlugins,
+        DateTimeOffset startedAtUtc)
+    {
+        var results = new List<PluginCleaningResult>(plannedPlugins.Count);
+        var activeName = ActiveRunPluginName;
+
+        foreach (var plugin in plannedPlugins)
+        {
+            if (_completedResultsDuringRun.TryGetValue(plugin, out var completed))
+            {
+                results.Add(completed);
+            }
+            else if (!string.IsNullOrWhiteSpace(activeName)
+                && string.Equals(plugin.FileName, activeName, StringComparison.OrdinalIgnoreCase))
+            {
+                results.Add(new PluginCleaningResult
+                {
+                    Plugin = plugin,
+                    Status = CleaningStatus.Cancelled,
+                    ErrorMessage = "Cancelled before completion."
+                });
+                activeName = null;
+            }
+            else
+            {
+                results.Add(new PluginCleaningResult
+                {
+                    Plugin = plugin,
+                    Status = CleaningStatus.NotRun
+                });
+            }
+        }
+
+        return new CleaningRunReport
+        {
+            RunId = runId,
+            TargetGame = request.TargetGame,
+            Mode = request.Mode,
+            DataDirectory = request.DataDirectory,
+            StartedAtUtc = startedAtUtc,
+            CompletedAtUtc = _timeProvider.GetUtcNow(),
+            WasCancelled = true,
+            Results = results
+        };
+    }
+
+    private CleaningRunReport BuildFatalErrorReport(
+        Guid runId,
+        CleaningQueueRequest request,
+        IReadOnlyList<PluginKey> plannedPlugins,
+        DateTimeOffset startedAtUtc,
+        string fatalError)
+    {
+        var results = new List<PluginCleaningResult>(plannedPlugins.Count);
+        foreach (var plugin in plannedPlugins)
+        {
+            if (_completedResultsDuringRun.TryGetValue(plugin, out var completed))
+            {
+                results.Add(completed);
+            }
+            else
+            {
+                results.Add(new PluginCleaningResult
+                {
+                    Plugin = plugin,
+                    Status = CleaningStatus.NotRun
+                });
+            }
+        }
+
+        return new CleaningRunReport
+        {
+            RunId = runId,
+            TargetGame = request.TargetGame,
+            Mode = request.Mode,
+            DataDirectory = request.DataDirectory,
+            StartedAtUtc = startedAtUtc,
+            CompletedAtUtc = _timeProvider.GetUtcNow(),
+            WasCancelled = false,
+            FatalError = fatalError,
+            Results = results
+        };
+    }
+
+    private SkipListEvaluation? TryEvaluateSkipList(TargetGame game, PluginKey plugin)
+    {
+        try
+        {
+            return _skipListService.Evaluate(game, plugin);
+        }
+        catch (SkipListCorruptException)
+        {
+            return new SkipListEvaluation
+            {
+                TargetGame = game,
+                Plugin = plugin,
+                Decision = SkipListDecision.HardBlockedMaster,
+                Reason = "Skip List configuration is corrupt."
+            };
+        }
+    }
+
+    private (TargetGame? Game, string? DataDirectory, string? PluginsTxtPath) GetCurrentQueueContext()
+    {
+        var game = SelectedGame?.Game;
+        var dataDirectory = EnvironmentRibbon.ActiveDataDirectory;
+        var pluginsTxtPath = EnvironmentRibbon.ResolvedEnvironment?.ActivePluginsTxtPath
+            ?? (game is { } g ? _settingsService.Current.GetGameSettings(g).CustomPluginsTxtPath : null);
+        return (game, dataDirectory, pluginsTxtPath);
+    }
+
+    private async Task ReloadCleanQueueAsync(
+        bool preserveQueuedSelection,
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        var previousCts = _queueLoadCts;
+        var loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _queueLoadCts = loadCts;
+
+        if (previousCts is not null)
+        {
+            try
+            {
+                previousCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            previousCts.Dispose();
+        }
+
+        var context = GetCurrentQueueContext();
+        _loadedQueueContext = context;
+
+        if (context.Game is not { } targetGame)
+        {
+            UpdateQueueSafetyDiagnostics();
+            return;
+        }
+
+        var lootSnapshot = QuietFooter.CurrentSnapshot is { } snap && snap.TargetGame == targetGame
+            ? snap
+            : null;
+
+        try
+        {
+            await CleanPage.LoadQueueAsync(
+                targetGame,
+                context.DataDirectory,
+                context.PluginsTxtPath,
+                lootSnapshot,
+                preserveQueuedSelection,
+                loadCts.Token);
+
+            UpdateQueueSafetyDiagnostics();
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Superseded by a newer reload or shutdown.
+        }
+        finally
+        {
+            if (ReferenceEquals(_queueLoadCts, loadCts))
+            {
+                _queueLoadCts = null;
+            }
+
+            loadCts.Dispose();
+        }
+    }
+
+    private async Task ApplyLootSnapshotToCleanPageAsync(LootMetadataSnapshot snapshot)
+    {
+        if (_disposed
+            || IsRunActive
+            || SelectedGame?.Game != snapshot.TargetGame
+            || CleanPage.AllPlugins.Count == 0)
+        {
+            return;
+        }
+
+        await CleanPage.ApplyLootSnapshotAsync(snapshot);
+    }
+
+    private void UpdateQueueSafetyDiagnostics()
+    {
+        SafetyBanners.UpdateMissingMasters(CleanPage.QueuedMissingMasterDiagnostics);
+        EvaluateQueuedLowDiskSpace();
+    }
+
+    private void EvaluateQueuedLowDiskSpace()
+    {
+        if (SelectedGame is not { } selectedGame || CleanPage.QueuedPluginCount == 0)
+        {
+            SafetyBanners.ClearLowDiskSpace();
+            return;
+        }
+
+        var settings = _settingsService.Current;
+        var gameSettings = settings.GetGameSettings(selectedGame.Game);
+        var targetVolumePath = gameSettings.AlternateOutputEnabled && !string.IsNullOrWhiteSpace(gameSettings.AlternateOutputDir)
+            ? gameSettings.AlternateOutputDir
+            : EnvironmentRibbon.ActiveDataDirectory;
+
+        if (string.IsNullOrWhiteSpace(targetVolumePath))
+        {
+            SafetyBanners.ClearLowDiskSpace();
+            return;
+        }
+
+        var queuedSet = new HashSet<PluginKey>(CleanPage.GetQueuedPluginsForExecution());
+        long totalQueuedBytes = 0;
+        foreach (var row in CleanPage.AllPlugins)
+        {
+            if (!queuedSet.Contains(row.Plugin) || string.IsNullOrWhiteSpace(row.FilePath))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (File.Exists(row.FilePath))
+                {
+                    totalQueuedBytes += new FileInfo(row.FilePath).Length;
+                }
+            }
+            catch
+            {
+                // Best-effort advisory estimate; engine performs authoritative pre-flight check.
+            }
+        }
+
+        var multiplier = !gameSettings.AlternateOutputEnabled && settings.BackupEnabled ? 2L : 1L;
+        var estimatedRequiredBytes = (totalQueuedBytes * multiplier) + DiskSpaceFloorBytes;
+        SafetyBanners.EvaluateLowDiskSpace(targetVolumePath, estimatedRequiredBytes);
     }
 
     private void PropagateRunStateToChildren()

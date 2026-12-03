@@ -1,8 +1,10 @@
 using AutoQACNative.App.Accessibility;
+using AutoQACNative.App.Execution;
 using AutoQACNative.App.Input;
 using AutoQACNative.App.Logging;
 using AutoQACNative.App.Services;
 using AutoQACNative.App.ViewModels;
+using AutoQACNative.App.ViewModels.Pages;
 using AutoQACNative.App.Windowing;
 using AutoQACNative.Core;
 using AutoQACNative.Core.Abstractions;
@@ -67,7 +69,15 @@ public static class ServiceCompositionRoot
         services.TryAddTransient<ILandmarkFocusCycler, WorkbenchLandmarkCycler>();
         services.TryAddSingleton<IWindowBoundsManager, WindowBoundsManager>();
         services.TryAddSingleton<IActiveRunCloseGuard, ActiveRunCloseGuard>();
+        services.TryAddSingleton<IUiDispatcher>(AvaloniaUiDispatcher.Instance);
 
+        services.TryAddTransient<CleanViewModel>(static sp => new CleanViewModel(
+            sp.GetRequiredService<ILoadOrderResolver>(),
+            sp.GetRequiredService<ICleaningQueueSorter>(),
+            sp.GetRequiredService<ISkipListService>(),
+            sp.GetRequiredService<ILootMetadataService>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<IUiaAnnouncementService>()));
         services.TryAddTransient<MainWindowViewModel>();
 
         return services;

@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using FluentAvalonia.UI.Controls;
 using FluentAvalonia.UI.Windowing;
 
@@ -245,12 +246,14 @@ public partial class MainWindow : FAAppWindow
             _attachedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _attachedViewModel.AutoSwitchedToReport -= OnAutoSwitchedToReport;
             _attachedViewModel.SettingsPage.ResetWindowLayoutRequested -= OnResetWindowLayoutRequested;
+            _attachedViewModel.IsModalDialogOpen = false;
         }
 
         _attachedViewModel = next;
 
         if (_attachedViewModel is not null)
         {
+            _attachedViewModel.IsModalDialogOpen = _isModalDialogOpen;
             _attachedViewModel.PropertyChanged += OnViewModelPropertyChanged;
             _attachedViewModel.AutoSwitchedToReport += OnAutoSwitchedToReport;
             _attachedViewModel.SettingsPage.ResetWindowLayoutRequested += OnResetWindowLayoutRequested;
@@ -288,18 +291,18 @@ public partial class MainWindow : FAAppWindow
     {
         if (CloseConfirmationHandler is { } customHandler)
         {
-            _isModalDialogOpen = true;
+            SetModalDialogOpen(true);
             try
             {
                 return await customHandler(prompt);
             }
             finally
             {
-                _isModalDialogOpen = false;
+                SetModalDialogOpen(false);
             }
         }
 
-        _isModalDialogOpen = true;
+        SetModalDialogOpen(true);
         try
         {
             var dialog = new FAContentDialog
@@ -316,7 +319,16 @@ public partial class MainWindow : FAAppWindow
         }
         finally
         {
-            _isModalDialogOpen = false;
+            SetModalDialogOpen(false);
+        }
+    }
+
+    private void SetModalDialogOpen(bool isOpen)
+    {
+        _isModalDialogOpen = isOpen;
+        if (_attachedViewModel is not null)
+        {
+            _attachedViewModel.IsModalDialogOpen = isOpen;
         }
     }
 
@@ -363,7 +375,18 @@ public partial class MainWindow : FAAppWindow
 
         if (e.ShouldMoveFocus && !_isModalDialogOpen)
         {
-            ReportPageView?.FocusSummaryHeading();
+            if (ReportPageView?.FocusSummaryHeading() != true)
+            {
+                Dispatcher.UIThread.Post(
+                    () =>
+                    {
+                        if (!_isModalDialogOpen && _attachedViewModel?.SelectedSection == NavigationSection.Report)
+                        {
+                            ReportPageView?.FocusSummaryHeading();
+                        }
+                    },
+                    DispatcherPriority.Loaded);
+            }
         }
     }
 

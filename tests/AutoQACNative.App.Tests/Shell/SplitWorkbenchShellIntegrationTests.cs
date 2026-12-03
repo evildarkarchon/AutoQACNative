@@ -1,13 +1,16 @@
 using AutoQACNative.App.Accessibility;
 using AutoQACNative.App.Composition;
+using AutoQACNative.App.Execution;
 using AutoQACNative.App.Input;
 using AutoQACNative.App.Services;
 using AutoQACNative.App.Tests.ViewModels;
 using AutoQACNative.App.ViewModels;
+using AutoQACNative.App.ViewModels.Pages;
 using AutoQACNative.App.Views;
 using AutoQACNative.App.Windowing;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Domain;
+using AutoQACNative.Core.LoadOrder;
 using AutoQACNative.Core.Logging;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
@@ -498,6 +501,8 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         provider.GetRequiredService<ILandmarkFocusCycler>().ShouldNotBeSameAs(provider.GetRequiredService<ILandmarkFocusCycler>());
         provider.GetRequiredService<IWindowBoundsManager>().ShouldBeSameAs(provider.GetRequiredService<IWindowBoundsManager>());
         provider.GetRequiredService<IActiveRunCloseGuard>().ShouldBeSameAs(provider.GetRequiredService<IActiveRunCloseGuard>());
+        provider.GetRequiredService<IUiDispatcher>().ShouldBeSameAs(AvaloniaUiDispatcher.Instance);
+        provider.GetRequiredService<CleanViewModel>().ShouldNotBeSameAs(provider.GetRequiredService<CleanViewModel>());
 
         using var vm = provider.GetRequiredService<MainWindowViewModel>();
         vm.LiveLogDrawer.ShouldNotBeNull();
@@ -589,6 +594,187 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task MainWindow_LiveRunCompletion_AutoSwitchesToReportMovesFocusEmitsSinglePoliteSummary_AndRetainsCleanRowStatuses()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var loadOrderResolver = CreateSinglePluginLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", modA);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+        var cleaningEngine = Substitute.For<ICleaningEngine>();
+        var report = new CleaningRunReport
+        {
+            RunId = Guid.NewGuid(),
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = CleaningMode.LiveClean,
+            DataDirectory = @"C:\Games\SkyrimSE\Data",
+            StartedAtUtc = DateTimeOffset.UtcNow,
+            CompletedAtUtc = DateTimeOffset.UtcNow,
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = modA,
+                    Status = CleaningStatus.Cleaned,
+                    ItmCount = 2,
+                    PassesExecuted = 1
+                }
+            ]
+        };
+
+        cleaningEngine.ExecuteAsync(
+                Arg.Any<CleaningQueueRequest>(),
+                Arg.Any<IProgress<CleaningProgressEvent>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(report));
+
+        var harness = CreateMockedWindow(
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        AutoSwitchReportEventArgs? autoSwitch = null;
+        vm.AutoSwitchedToReport += (_, args) => autoSwitch = args;
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(ct);
+            Dispatcher.UIThread.RunJobs();
+
+            var rowA = vm.CleanPage.AllPlugins.Single(r => r.Plugin == modA);
+            rowA.IsQueued = true;
+            Dispatcher.UIThread.RunJobs();
+
+            await vm.ExecuteQueuedRunAsync(CleaningMode.LiveClean, ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.SelectedSection.ShouldBe(NavigationSection.Report);
+            window.FindControl<Control>("ReportPageView")!.IsVisible.ShouldBeTrue();
+            window.FindControl<Control>("CleanPageView")!.IsVisible.ShouldBeFalse();
+
+            autoSwitch.ShouldNotBeNull();
+            autoSwitch!.ShouldMoveFocus.ShouldBeTrue();
+
+            var reportView = window.FindControl<Views.Pages.ReportView>("ReportPageView")!;
+            var focusHost = reportView.FindControl<Border>("ReportSummaryFocusHost")!;
+            focusHost.IsFocused.ShouldBeTrue();
+
+            var liveRegion = window.FindControl<UiaLiveRegionHost>("LiveRegionHost")!;
+            liveRegion.PoliteRegion.Text.ShouldBe(
+                CleaningRunFormatting.FormatRunOutcomeUiaSummary(report, "Skyrim SE/AE"));
+
+            // Navigating back to Clean retains inline per-row status.
+            vm.NavigateToSection(NavigationSection.Clean);
+            Dispatcher.UIThread.RunJobs();
+            rowA.RunStatus.ShouldBe(CleaningStatus.Cleaned);
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_LiveRunCompletesWhileCloseGuardModalIsOpen_SwitchesToReportWithoutStealingFocus()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var loadOrderResolver = CreateSinglePluginLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", modA);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+        var cleaningEngine = Substitute.For<ICleaningEngine>();
+
+        var releaseRunTcs = new TaskCompletionSource<CleaningRunReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleaningEngine.ExecuteAsync(
+                Arg.Any<CleaningQueueRequest>(),
+                Arg.Any<IProgress<CleaningProgressEvent>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(releaseRunTcs.Task);
+
+        var harness = CreateMockedWindow(
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        var modalOpenedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var modalDecisionTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.CloseConfirmationHandler = _ =>
+        {
+            modalOpenedTcs.TrySetResult();
+            return modalDecisionTcs.Task;
+        };
+
+        AutoSwitchReportEventArgs? autoSwitch = null;
+        vm.AutoSwitchedToReport += (_, args) => autoSwitch = args;
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.CleanPage.AllPlugins.Single(r => r.Plugin == modA).IsQueued = true;
+            var runTask = vm.ExecuteQueuedRunAsync(CleaningMode.LiveClean, ct);
+
+            // Attempt to close window while run is active -> modal close guard opens.
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            await modalOpenedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+            vm.IsModalDialogOpen.ShouldBeTrue();
+
+            // Run completes while the modal dialog is still open.
+            releaseRunTcs.TrySetResult(new CleaningRunReport
+            {
+                RunId = Guid.NewGuid(),
+                TargetGame = TargetGame.SkyrimSE,
+                Mode = CleaningMode.LiveClean,
+                DataDirectory = @"C:\Games\SkyrimSE\Data",
+                StartedAtUtc = DateTimeOffset.UtcNow,
+                CompletedAtUtc = DateTimeOffset.UtcNow,
+                Results =
+                [
+                    new PluginCleaningResult
+                    {
+                        Plugin = modA,
+                        Status = CleaningStatus.Cleaned,
+                        PassesExecuted = 1
+                    }
+                ]
+            });
+
+            await runTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            // Underlying view switched to Report, but focus was NOT stolen from the open modal dialog.
+            vm.SelectedSection.ShouldBe(NavigationSection.Report);
+            window.FindControl<Control>("ReportPageView")!.IsVisible.ShouldBeTrue();
+            autoSwitch.ShouldNotBeNull();
+            autoSwitch!.ShouldMoveFocus.ShouldBeFalse();
+
+            var reportView = window.FindControl<Views.Pages.ReportView>("ReportPageView")!;
+            var focusHost = reportView.FindControl<Border>("ReportSummaryFocusHost")!;
+            focusHost.IsFocused.ShouldBeFalse();
+
+            // Dismiss modal with "Keep Running" -> modal flag clears cleanly.
+            modalDecisionTcs.TrySetResult(false);
+            await Task.Delay(30, ct);
+            Dispatcher.UIThread.RunJobs();
+            vm.IsModalDialogOpen.ShouldBeFalse();
+        }
+        finally
+        {
+            modalDecisionTcs.TrySetResult(false);
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
     private static MainWindow CreateDiMainWindow(IServiceProvider provider)
         => new(
             provider.GetRequiredService<MainWindowViewModel>(),
@@ -602,7 +788,10 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
 
     private (MainWindow Window, MainWindowViewModel ViewModel) CreateMockedWindow(
         LootMetadataSnapshot? lootSnapshot = null,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        ICleaningEngine? cleaningEngine = null,
+        ILoadOrderResolver? loadOrderResolver = null,
+        ICleaningQueueSorter? cleaningQueueSorter = null)
     {
         var registry = ViewModelTestHarness.CreateGameRegistry(out _, out _);
         var settings = settingsService ?? new InMemorySettingsService();
@@ -618,6 +807,13 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         skipList.GetBundledRules(Arg.Any<TargetGame>()).Returns(Array.Empty<BundledSkipRule>());
         skipList.LoadAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new SkipListLoadResult(true, UserSkipListDocument.Empty)));
+        skipList.Evaluate(Arg.Any<TargetGame>(), Arg.Any<PluginKey>())
+            .Returns(call => new SkipListEvaluation
+            {
+                TargetGame = call.ArgAt<TargetGame>(0),
+                Plugin = call.ArgAt<PluginKey>(1),
+                Decision = SkipListDecision.Cleanable
+            });
 
         var loot = Substitute.For<ILootMetadataService>();
         if (lootSnapshot is not null)
@@ -656,7 +852,11 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
             reducedMotion,
             ringBuffer,
             healthMonitor,
-            _appPaths);
+            _appPaths,
+            cleanPage: null,
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: cleaningQueueSorter);
 
         var window = new MainWindow(
             vm,
@@ -669,6 +869,53 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
             settingsService: settings);
 
         return (window, vm);
+    }
+
+    private static ILoadOrderResolver CreateSinglePluginLoadOrderResolver(
+        TargetGame game,
+        string dataDirectory,
+        PluginKey plugin)
+    {
+        var filePath = Path.Combine(dataDirectory, plugin.FileName);
+        var header = new PluginHeaderInfo(
+            Plugin: plugin,
+            FilePath: filePath,
+            RawFlags: plugin.Type == PluginType.Master ? 0x0000_0001u : 0u,
+            HasEsmFlag: plugin.Type == PluginType.Master,
+            HasEslFlag: plugin.Type == PluginType.Light,
+            IsLocalized: false,
+            HeaderVersion: 1.7f,
+            FormVersion: 44,
+            DeclaredMasters: Array.Empty<PluginKey>(),
+            LastWriteTimeUtc: DateTimeOffset.UtcNow);
+        var entry = new ResolvedLoadOrderEntry(
+            Plugin: plugin,
+            FilePath: filePath,
+            GlobalLoadOrderIndex: 0,
+            Header: header,
+            ActivationState: PluginActivationState.Active,
+            OfficialIndex: null,
+            CreationClubIndex: null,
+            PluginsTxtIndex: 0);
+        var loadOrder = new ResolvedLoadOrder(
+            game,
+            dataDirectory,
+            null,
+            null,
+            [entry],
+            Array.Empty<UnreadablePluginDiagnostic>());
+
+        var resolver = Substitute.For<ILoadOrderResolver>();
+        resolver.Resolve(Arg.Any<LoadOrderResolutionRequest>()).Returns(loadOrder);
+        resolver.ResolveTransitiveMasters(Arg.Any<ResolvedLoadOrder>(), Arg.Any<PluginKey>())
+            .Returns(call =>
+            {
+                var target = call.ArgAt<PluginKey>(1);
+                return loadOrder.TryGetPlugin(target, out var resolved)
+                    ? TransitiveMasterClosure.Success(target, Array.Empty<ResolvedLoadOrderEntry>(), [resolved])
+                    : TransitiveMasterClosure.TargetMissing(target, dataDirectory);
+            });
+        return resolver;
     }
 
     private static void RaiseTunnelKey(Window window, Key key, KeyModifiers modifiers)
