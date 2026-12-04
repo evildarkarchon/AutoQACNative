@@ -650,6 +650,63 @@ public sealed class BackupsViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task ApplySettingsAndLoadBackupsAsync_ClearingBackupRootOverrideResetsBackToDefaultDirectory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (backupService, hasher, dataDir) = CreateRealBackupSandbox();
+        var defaultGameBackupDir = backupService.ResolveTargetGameBackupDirectory(TargetGame.SkyrimSE);
+        var customBackupRoot = Path.Combine(_sandboxRoot, "CustomBackupsRoot");
+        var customGameBackupDir = backupService.ResolveTargetGameBackupDirectory(TargetGame.SkyrimSE, customBackupRoot);
+
+        // Seed one Backup run in the default backup root and another in the custom backup root
+        await SeedBackupRunAsync(backupService, hasher, dataDir, TargetGame.SkyrimSE,
+            [("DefaultMod.esp", "pre-def", "post-def", [])], ct);
+
+        var customSession = backupService.BeginRunBackupSession(TargetGame.SkyrimSE, dataDir, Guid.NewGuid(), customBackupRoot);
+        var customPluginPath = Path.Combine(dataDir, "CustomMod.esp");
+        await File.WriteAllTextAsync(customPluginPath, "pre-custom", ct);
+        var preCrc = await hasher.ComputeCrc32Async(customPluginPath, bypassCache: true, ct);
+        await customSession.CopyPluginForBackupAsync(PluginKey.Parse("CustomMod.esp"), customPluginPath, preCrc, ct);
+        await File.WriteAllTextAsync(customPluginPath, "post-custom", ct);
+        var postCrc = await hasher.ComputeCrc32Async(customPluginPath, bypassCache: true, ct);
+        await customSession.RecordCommittedPluginAsync(
+            new BackupPluginEntry
+            {
+                PluginFileName = "CustomMod.esp",
+                PreCleanCrc32 = preCrc,
+                PostCleanCrc32 = postCrc,
+                PreCleanFileSize = 10,
+                PostCleanFileSize = 11
+            },
+            ct);
+
+        var settingsService = new InMemorySettingsService(new AppSettings
+        {
+            BackupEnabled = true,
+            BackupRootOverride = customBackupRoot
+        });
+
+        var sut = new BackupsViewModel(
+            backupService: backupService,
+            settingsService: settingsService);
+
+        // 1. Load with explicit custom BackupRootOverride -> shows CustomMod.esp under customBackupRoot
+        await sut.LoadBackupsAsync(TargetGame.SkyrimSE, dataDir, customBackupRoot, ct);
+        sut.BackupDirectoryPath.ShouldBe(customGameBackupDir);
+        sut.Runs.Single().Plugins.Single().PluginFileName.ShouldBe("CustomMod.esp");
+
+        // 2. Clear BackupRootOverride in Settings -> ApplySettings immediately resets path to default
+        await settingsService.UpdateAsync(static s => s with { BackupRootOverride = null }, ct);
+        sut.ApplySettings(settingsService.Current);
+        sut.BackupDirectoryPath.ShouldBe(defaultGameBackupDir);
+
+        // 3. Reloading with backupRootOverride: null lists default root (DefaultMod.esp), not stale custom root
+        await sut.LoadBackupsAsync(TargetGame.SkyrimSE, dataDir, backupRootOverride: null, cancellationToken: ct);
+        sut.BackupDirectoryPath.ShouldBe(defaultGameBackupDir);
+        sut.Runs.Single().Plugins.Single().PluginFileName.ShouldBe("DefaultMod.esp");
+    }
+
+    [Fact]
     public async Task RestorePlugin_MasterWithCorruptDependentBackup_SurfacesDependentIntegrityFailureInExpandedDialogAndSkipsCorruptDependent()
     {
         var ct = TestContext.Current.CancellationToken;

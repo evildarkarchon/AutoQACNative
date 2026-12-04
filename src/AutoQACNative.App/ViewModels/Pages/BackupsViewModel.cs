@@ -260,13 +260,13 @@ public sealed partial class BackupsViewModel : PageViewModelBase
             settings.BackupEnabled,
             settings.BackupRetentionCount);
 
-        var effectiveOverride = _backupRootOverride ?? settings.BackupRootOverride;
+        _backupRootOverride = NormalizeOptionalPath(settings.BackupRootOverride);
         if (_backupService is not null && ActiveGame is { } activeGame)
         {
-            BackupDirectoryPath = _backupService.ResolveTargetGameBackupDirectory(activeGame, effectiveOverride);
+            BackupDirectoryPath = _backupService.ResolveTargetGameBackupDirectory(activeGame, _backupRootOverride);
         }
 
-        UpdateBackupRootInsideDataWarning(ActiveDataDirectory, effectiveOverride);
+        UpdateBackupRootInsideDataWarning(ActiveDataDirectory, _backupRootOverride);
     }
 
     public void RefreshSettingsSnapshot()
@@ -295,15 +295,19 @@ public sealed partial class BackupsViewModel : PageViewModelBase
             ActiveDataDirectory = activeDataDirectory;
         }
 
-        if (backupRootOverride is not null)
-        {
-            _backupRootOverride = string.IsNullOrWhiteSpace(backupRootOverride)
-                ? null
-                : backupRootOverride.Trim();
-        }
-
         var settings = _settingsService?.Current ?? AppSettings.Default;
         ApplySettings(settings);
+
+        if (backupRootOverride is not null)
+        {
+            _backupRootOverride = NormalizeOptionalPath(backupRootOverride);
+            if (_backupService is not null)
+            {
+                BackupDirectoryPath = _backupService.ResolveTargetGameBackupDirectory(game, _backupRootOverride);
+            }
+
+            UpdateBackupRootInsideDataWarning(ActiveDataDirectory, _backupRootOverride);
+        }
 
         var effectiveRootOverride = ResolveEffectiveBackupRootOverride();
         var effectiveDataDir = ActiveDataDirectory;
@@ -381,8 +385,9 @@ public sealed partial class BackupsViewModel : PageViewModelBase
         base.Refresh();
         if (_backupService is not null && ActiveGame is { } activeGame && !IsBusy)
         {
+            var overrideForRefresh = _settingsService is not null ? null : _backupRootOverride;
             ViewModelTaskHelpers.FireAndForgetSafe(
-                () => LoadBackupsAsync(activeGame, ActiveDataDirectory, _backupRootOverride));
+                () => LoadBackupsAsync(activeGame, ActiveDataDirectory, overrideForRefresh));
         }
     }
 
@@ -873,7 +878,10 @@ public sealed partial class BackupsViewModel : PageViewModelBase
     }
 
     private string? ResolveEffectiveBackupRootOverride()
-        => _backupRootOverride ?? _settingsService?.Current.BackupRootOverride;
+        => _backupRootOverride;
+
+    private static string? NormalizeOptionalPath(string? path)
+        => string.IsNullOrWhiteSpace(path) ? null : path.Trim();
 
     private void UpdateBackupRootInsideDataWarning(string? dataDirectory, string? backupRootOverride)
     {
