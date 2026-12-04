@@ -30,6 +30,15 @@ public sealed record QueueMultiToggleResult(
     bool NewQueuedState);
 
 /// <summary>
+/// Summary returned by <see cref="CleanViewModel.SelectPluginsByKeys"/> when applying a specific
+/// Cleaning Queue selection (for example, handing a Dry Run queue from Report to Clean).
+/// </summary>
+public sealed record QueueSelectionApplyResult(
+    int SelectedCount,
+    IReadOnlyList<PluginKey> MissingFromLoadOrder,
+    IReadOnlyList<PluginKey> ExcludedProtectedPlugins);
+
+/// <summary>
 /// View host ViewModel for the Clean (Cleaning Queue &amp; Plugin Inspector) workbench view.
 /// Coordinates queue loading, filter chips, search, LOOT-Dirty selection preset, Space multi-row toggling,
 /// pre-flight topological-order preview, single-Plugin quick actions, collapsible Plugin Inspector
@@ -614,6 +623,107 @@ public sealed partial class CleanViewModel : PageViewModelBase
 
     public IReadOnlyList<PluginKey> GetQueuedPluginsForExecution()
         => _queuedSelectionOrder.ToArray();
+
+    /// <summary>
+    /// Replaces the current Cleaning Queue selection with the eligible Plugins in <paramref name="plugins"/>,
+    /// surfacing any provided notice (such as missing Dry Run Plugins or a changed Data/ path) via
+    /// <see cref="StatusMessage"/> and a Polite UIA announcement.
+    /// </summary>
+    public QueueSelectionApplyResult SelectPluginsByKeys(
+        IReadOnlyList<PluginKey> plugins,
+        string? notice = null)
+    {
+        ArgumentNullException.ThrowIfNull(plugins);
+
+        if (IsRunActive || IsSkipListCorrupt)
+        {
+            return new QueueSelectionApplyResult(
+                0,
+                Array.Empty<PluginKey>(),
+                Array.Empty<PluginKey>());
+        }
+
+        var requestedSet = new HashSet<PluginKey>();
+        var missingFromLoadOrder = new List<PluginKey>();
+        var excludedProtected = new List<PluginKey>();
+
+        foreach (var key in plugins)
+        {
+            if (key.IsNull || !requestedSet.Add(key))
+            {
+                continue;
+            }
+
+            if (!_rowsByPlugin.TryGetValue(key, out var row))
+            {
+                missingFromLoadOrder.Add(key);
+            }
+            else if (!row.CanToggleQueue)
+            {
+                excludedProtected.Add(key);
+            }
+        }
+
+        _isBatchUpdatingQueue = true;
+        try
+        {
+            _queuedSelectionOrder.Clear();
+            foreach (var row in AllPlugins)
+            {
+                var shouldQueue = requestedSet.Contains(row.Plugin) && row.CanToggleQueue;
+                row.SetQueuedInternal(shouldQueue, notifyParent: false);
+                if (shouldQueue)
+                {
+                    _queuedSelectionOrder.Add(row.Plugin);
+                }
+            }
+        }
+        finally
+        {
+            _isBatchUpdatingQueue = false;
+        }
+
+        RecomputeQueuePlanAndMetrics();
+        if (SelectedFilterKind == CleanQueueFilterKind.Queued)
+        {
+            RebuildVisiblePlugins();
+        }
+
+        var selectedCount = _queuedSelectionOrder.Count;
+        var selectedNoun = selectedCount == 1 ? "Plugin" : "Plugins";
+        var parts = new List<string>(3)
+        {
+            selectedCount > 0
+                ? $"Loaded {selectedCount} {selectedNoun} into the Cleaning Queue."
+                : "No eligible Plugins were queued."
+        };
+
+        if (excludedProtected.Count > 0)
+        {
+            var protectedNoun = excludedProtected.Count == 1 ? "Plugin" : "Plugins";
+            parts.Add($"Skipped {excludedProtected.Count} protected {protectedNoun} (Hard-Blocked or Skip List).");
+        }
+
+        if (!string.IsNullOrWhiteSpace(notice))
+        {
+            parts.Add(notice.Trim());
+        }
+        else if (missingFromLoadOrder.Count > 0)
+        {
+            var missingVerb = missingFromLoadOrder.Count == 1 ? "Plugin is" : "Plugins are";
+            var names = string.Join(", ", missingFromLoadOrder.Select(static p => p.FileName));
+            parts.Add($"{missingFromLoadOrder.Count} {missingVerb} not in the current Load Order ({names}).");
+        }
+
+        var message = string.Join(" ", parts);
+        StatusMessage = message;
+        _uiaAnnouncementService?.AnnouncePolite(message, category: "queue-selection", bypassThrottle: true);
+
+        return new QueueSelectionApplyResult(
+            selectedCount,
+            missingFromLoadOrder,
+            excludedProtected);
+    }
 
     public async Task<bool> ConfirmAllowOverrideAsync(
         CleanQueuePluginRowViewModel row,

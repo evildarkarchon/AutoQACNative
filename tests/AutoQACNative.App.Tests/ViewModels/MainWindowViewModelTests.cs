@@ -1478,6 +1478,458 @@ public sealed class MainWindowViewModelTests : IDisposable
         sut.CleanPage.ExecutionStatus.EffectiveIsIndeterminate.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task StartupAndGameSwitch_PreloadPersistedReportHistoryWithoutLeavingClean_AndPushLiveRunIntoRecentRuns()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var loadOrderResolver = CreateMockLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", [modA]);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+        var cleaningEngine = Substitute.For<ICleaningEngine>();
+        var reportHistory = Substitute.For<IReportHistoryService>();
+
+        var skyrimReports = Enumerable.Range(0, 12)
+            .Select(i => CreatePersistedReport(
+                TargetGame.SkyrimSE,
+                Guid.NewGuid(),
+                new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero).AddMinutes(-i),
+                modA))
+            .ToArray();
+
+        reportHistory.ListReportsAsync(TargetGame.SkyrimSE, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReportHistoryListResult(
+                TargetGame.SkyrimSE,
+                _sandboxRoot,
+                skyrimReports,
+                Array.Empty<ReportHistoryWarning>())));
+        reportHistory.ListReportsAsync(TargetGame.Fallout4, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReportHistoryListResult(
+                TargetGame.Fallout4,
+                _sandboxRoot,
+                Array.Empty<PersistedCleaningReport>(),
+                Array.Empty<ReportHistoryWarning>())));
+        reportHistory.VerifyHistoricalActionsAsync(
+                Arg.Any<PersistedCleaningReport>(),
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(new HistoricalReportActionAvailability
+            {
+                IsDryRun = call.ArgAt<PersistedCleaningReport>(0).Report.Mode == CleaningMode.DryRun
+            }));
+
+        using var sut = CreateWiredSut(
+            cleaningEngine: cleaningEngine,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter,
+            reportHistoryService: reportHistory,
+            uiDispatcher: new ImmediateUiDispatcher());
+
+        // Startup preloads up to 10 reports for SkyrimSE while landing on Clean.
+        await sut.InitializeAsync(ct);
+
+        sut.SelectedSection.ShouldBe(NavigationSection.Clean);
+        sut.CurrentPageViewModel.ShouldBeSameAs(sut.CleanPage);
+        sut.ReportPage.HasContent.ShouldBeTrue();
+        sut.ReportPage.RecentRuns.Count.ShouldBe(ReportHistoryPersistOptions.DefaultMaxRetainedReports);
+        sut.ReportPage.RecentReportCount.ShouldBe(ReportHistoryPersistOptions.DefaultMaxRetainedReports);
+        sut.ReportPage.LatestRunReport!.RunId.ShouldBe(skyrimReports[0].Report.RunId);
+
+        // Switching Target Game to Fallout 4 loads Fallout 4's empty history while staying on Clean.
+        sut.SelectedGame = _fallout4;
+        await Task.Delay(30, ct);
+
+        sut.SelectedSection.ShouldBe(NavigationSection.Clean);
+        sut.ReportPage.HasContent.ShouldBeFalse();
+        sut.ReportPage.RecentRuns.ShouldBeEmpty();
+
+        // Switching back to SkyrimSE reloads SkyrimSE's persisted reports while staying on Clean.
+        sut.SelectedGame = _skyrim;
+        await Task.Delay(30, ct);
+
+        sut.SelectedSection.ShouldBe(NavigationSection.Clean);
+        sut.ReportPage.HasContent.ShouldBeTrue();
+        sut.ReportPage.RecentRuns.Count.ShouldBe(ReportHistoryPersistOptions.DefaultMaxRetainedReports);
+
+        // Live run completion pushes the new run to the top of RecentRuns (still capped at 10) and auto-switches to Report.
+        var liveRunId = Guid.NewGuid();
+        var liveReport = new CleaningRunReport
+        {
+            RunId = liveRunId,
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = CleaningMode.LiveClean,
+            DataDirectory = @"C:\Games\SkyrimSE\Data",
+            StartedAtUtc = DateTimeOffset.UtcNow,
+            CompletedAtUtc = DateTimeOffset.UtcNow,
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = modA,
+                    Status = CleaningStatus.Cleaned,
+                    ItmCount = 1,
+                    PassesExecuted = 1
+                }
+            ]
+        };
+        var livePersisted = new PersistedCleaningReport
+        {
+            FilePath = Path.Combine(_sandboxRoot, "live.json"),
+            FileName = "live.json",
+            FileSizeBytes = 512,
+            Document = new JsonCleaningReportDocument { Report = liveReport, AppVersion = "1.0.0" }
+        };
+        reportHistory.GetLatestReportAsync(TargetGame.SkyrimSE, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<PersistedCleaningReport?>(livePersisted));
+        cleaningEngine.ExecuteAsync(
+                Arg.Any<CleaningQueueRequest>(),
+                Arg.Any<IProgress<CleaningProgressEvent>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(liveReport));
+
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA).IsQueued = true;
+        await sut.ExecuteQueuedRunAsync(CleaningMode.LiveClean, ct);
+
+        sut.SelectedSection.ShouldBe(NavigationSection.Report);
+        sut.ReportPage.LatestRunReport!.RunId.ShouldBe(liveRunId);
+        sut.ReportPage.RecentRuns[0].RunId.ShouldBe(liveRunId);
+        sut.ReportPage.RecentRuns.Count.ShouldBe(ReportHistoryPersistOptions.DefaultMaxRetainedReports);
+    }
+
+    [Fact]
+    public async Task LiveLogDrawer_DiagnosticContext_StaysSynchronizedAcrossStartupLootRefreshEnvironmentAndGameSwitch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var engineOptions = new CleaningEngineOptions();
+        var diagBundleService = Substitute.For<IDiagnosticBundleService>();
+        var skyrimEnvInitial = ViewModelTestHarness.CreateEnvironment(
+            TargetGame.SkyrimSE,
+            RuntimeEnvironmentKind.Mo2Usvfs,
+            dataDirectory: @"C:\Games\SkyrimSE\Data");
+        var falloutEnv = ViewModelTestHarness.CreateEnvironment(
+            TargetGame.Fallout4,
+            RuntimeEnvironmentKind.VortexDeployed,
+            dataDirectory: @"D:\Games\Fallout4\Data");
+
+        _discoveryService.ResolveEnvironment(TargetGame.SkyrimSE, Arg.Any<TargetGameSettings?>())
+            .Returns(_ => skyrimEnvInitial);
+        _discoveryService.ResolveEnvironment(TargetGame.Fallout4, Arg.Any<TargetGameSettings?>())
+            .Returns(_ => falloutEnv);
+
+        var skyrimLoot = await ViewModelTestHarness.CreateRealLootSnapshotAsync(_sandboxRoot, TargetGame.SkyrimSE);
+        var skyrimLootUpdated = await ViewModelTestHarness.CreateRealLootSnapshotAsync(_sandboxRoot, TargetGame.SkyrimSE);
+        var falloutLoot = await ViewModelTestHarness.CreateRealLootSnapshotAsync(_sandboxRoot, TargetGame.Fallout4);
+
+        _lootMetadataService.LoadAsync(TargetGame.SkyrimSE, Arg.Any<LootLoadOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(skyrimLoot));
+        _lootMetadataService.LoadAsync(TargetGame.Fallout4, Arg.Any<LootLoadOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(falloutLoot));
+        _lootMetadataService.RefreshMasterlistAsync(TargetGame.SkyrimSE, true, Arg.Any<LootLoadOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new LootRefreshResult(LootRefreshOutcome.Updated, skyrimLootUpdated)));
+
+        using var sut = CreateWiredSut(
+            diagnosticBundleService: diagBundleService,
+            cleaningEngineOptions: engineOptions,
+            uiDispatcher: new ImmediateUiDispatcher());
+
+        sut.LiveLogDrawer.ShouldNotBeNull();
+        sut.LiveLogDrawer!.CanExportDiagnosticBundle.ShouldBeTrue();
+
+        var initialReq = sut.LiveLogDrawer.BuildDiagnosticBundleRequest();
+        initialReq.TargetGame.ShouldBe(TargetGame.SkyrimSE);
+        initialReq.GameEnvironment.ShouldBeSameAs(skyrimEnvInitial);
+        initialReq.EngineOptions.ShouldBeSameAs(engineOptions);
+        initialReq.LootSnapshot.ShouldBeNull();
+
+        // After InitializeAsync, LOOT snapshot is populated on diagnostic context.
+        await sut.InitializeAsync(ct);
+        var afterInitReq = sut.LiveLogDrawer.BuildDiagnosticBundleRequest();
+        afterInitReq.LootSnapshot.ShouldBeSameAs(skyrimLoot);
+
+        // After manual LOOT refresh, diagnostic context picks up updated snapshot.
+        await sut.QuietFooter.CheckLootUpdateCommand.ExecuteAsync(null);
+        var afterLootRefreshReq = sut.LiveLogDrawer.BuildDiagnosticBundleRequest();
+        afterLootRefreshReq.LootSnapshot.ShouldBeSameAs(skyrimLootUpdated);
+
+        // After Target Game switch, diagnostic context reflects Fallout 4 environment and LOOT snapshot.
+        sut.SelectedGame = _fallout4;
+        await Task.Delay(30, ct);
+        var afterSwitchReq = sut.LiveLogDrawer.BuildDiagnosticBundleRequest();
+        afterSwitchReq.TargetGame.ShouldBe(TargetGame.Fallout4);
+        afterSwitchReq.GameEnvironment.ShouldBeSameAs(falloutEnv);
+        afterSwitchReq.LootSnapshot.ShouldBeSameAs(falloutLoot);
+        afterSwitchReq.EngineOptions.ShouldBeSameAs(engineOptions);
+    }
+
+    [Fact]
+    public async Task DryRunReport_RunLiveCleanWithSameQueue_SelectsAvailablePluginsInCleanSurfacesNoticeAndSwitchesToClean()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var modB = PluginKey.Parse("ModB.esp");
+        var modC = PluginKey.Parse("ModC.esp");
+        var missingMod = PluginKey.Parse("RemovedMod.esp");
+        var loadOrderResolver = CreateMockLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", [modA, modB, modC]);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+        var reportHistory = Substitute.For<IReportHistoryService>();
+        var uia = new UiaAnnouncementService(TimeSpan.Zero);
+        var announcements = new List<UiaAnnouncement>();
+        uia.Announced += (_, a) => announcements.Add(a);
+
+        _skipListService.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = call.ArgAt<PluginKey>(1),
+                Decision = SkipListDecision.Cleanable
+            });
+
+        var dryRunPersisted = CreatePersistedReport(
+            TargetGame.SkyrimSE,
+            Guid.NewGuid(),
+            DateTimeOffset.UtcNow,
+            modA,
+            mode: CleaningMode.DryRun);
+
+        const string expectedNotice = "1 originally queued Plugin is missing from the active Data/ directory (RemovedMod.esp).";
+        reportHistory.ListReportsAsync(TargetGame.SkyrimSE, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReportHistoryListResult(
+                TargetGame.SkyrimSE,
+                _sandboxRoot,
+                [dryRunPersisted],
+                Array.Empty<ReportHistoryWarning>())));
+        reportHistory.VerifyHistoricalActionsAsync(
+                Arg.Any<PersistedCleaningReport>(),
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new HistoricalReportActionAvailability
+            {
+                IsDryRun = true,
+                CanRunLiveCleanWithSameQueue = true,
+                AvailableQueuePlugins = [modA, modC],
+                MissingQueuePlugins = [missingMod],
+                DryRunQueueNotice = expectedNotice
+            }));
+
+        using var sut = CreateWiredSut(
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter,
+            reportHistoryService: reportHistory,
+            uiaAnnouncementService: uia,
+            uiDispatcher: new ImmediateUiDispatcher());
+
+        await sut.InitializeAsync(ct);
+
+        // Pre-select ModB on Clean, then navigate to Report to trigger "Run Live Clean with Same Queue".
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modB).IsQueued = true;
+        sut.NavigateToSection(NavigationSection.Report);
+        sut.SelectedSection.ShouldBe(NavigationSection.Report);
+        sut.ReportPage.RunLiveCleanWithSameQueueCommand.CanExecute(null).ShouldBeTrue();
+
+        sut.ReportPage.RunLiveCleanWithSameQueueCommand.Execute(null);
+
+        sut.SelectedSection.ShouldBe(NavigationSection.Clean);
+        sut.IsRunActive.ShouldBeFalse(); // Must never silently auto-start Live Clean
+        sut.CleanPage.GetQueuedPluginsForExecution().ShouldBe([modA, modC]);
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modB).IsQueued.ShouldBeFalse();
+        sut.EnvironmentRibbon.QueuedPluginCount.ShouldBe(2);
+        sut.CleanPage.StatusMessage.ShouldNotBeNull();
+        sut.CleanPage.StatusMessage!.ShouldContain(expectedNotice);
+        announcements.ShouldContain(a =>
+            a.Category == "queue-selection"
+            && a.Message.Contains(expectedNotice, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ReportBackupRestored_RefreshesCleanQueueBackupsPageAndReportActionAvailability()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var resolveCount = 0;
+        var loadOrderResolver = Substitute.For<ILoadOrderResolver>();
+        loadOrderResolver.Resolve(Arg.Any<LoadOrderResolutionRequest>())
+            .Returns(call =>
+            {
+                resolveCount++;
+                var req = call.ArgAt<LoadOrderResolutionRequest>(0);
+                var entry = CreateLoadOrderEntry(req.DataDirectory, modA, 0);
+                return new ResolvedLoadOrder(
+                    req.TargetGame,
+                    req.DataDirectory,
+                    null,
+                    null,
+                    [entry],
+                    Array.Empty<UnreadablePluginDiagnostic>());
+            });
+        loadOrderResolver.ResolveTransitiveMasters(Arg.Any<ResolvedLoadOrder>(), Arg.Any<PluginKey>())
+            .Returns(call =>
+            {
+                var lo = call.ArgAt<ResolvedLoadOrder>(0);
+                var target = call.ArgAt<PluginKey>(1);
+                return lo.TryGetPlugin(target, out var entry)
+                    ? TransitiveMasterClosure.Success(target, Array.Empty<ResolvedLoadOrderEntry>(), [entry])
+                    : TransitiveMasterClosure.TargetMissing(target, lo.DataDirectory);
+            });
+
+        _skipListService.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = call.ArgAt<PluginKey>(1),
+                Decision = SkipListDecision.Cleanable
+            });
+
+        var backupRunId = Guid.NewGuid();
+        var backupDir = Path.Combine(_sandboxRoot, "backup-run");
+        Directory.CreateDirectory(backupDir);
+
+        var persisted = CreatePersistedReport(
+            TargetGame.SkyrimSE,
+            Guid.NewGuid(),
+            DateTimeOffset.UtcNow,
+            modA,
+            backupRunId: backupRunId);
+
+        var verifyCalls = 0;
+        var reportHistory = Substitute.For<IReportHistoryService>();
+        reportHistory.ListReportsAsync(TargetGame.SkyrimSE, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReportHistoryListResult(
+                TargetGame.SkyrimSE,
+                _sandboxRoot,
+                [persisted],
+                Array.Empty<ReportHistoryWarning>())));
+        reportHistory.VerifyHistoricalActionsAsync(
+                Arg.Any<PersistedCleaningReport>(),
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                verifyCalls++;
+                return Task.FromResult(new HistoricalReportActionAvailability
+                {
+                    HasBackup = true,
+                    BackupRunId = backupRunId,
+                    ResolvedBackupDirectory = backupDir,
+                    CanUndoWholeRun = true,
+                    CanOpenBackupFolder = true
+                });
+            });
+
+        var backupService = Substitute.For<IBackupService>();
+        var restorePlan = new BackupRestorePlan(
+            RunDirectoryPath: backupDir,
+            Manifest: new BackupManifest
+            {
+                RunId = backupRunId,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                TargetGame = TargetGame.SkyrimSE,
+                DataPath = @"C:\Games\SkyrimSE\Data"
+            },
+            ActiveDataDirectory: @"C:\Games\SkyrimSE\Data",
+            IsDataPathMismatch: false,
+            Items: Array.Empty<BackupRestorePlanItem>(),
+            Warnings: Array.Empty<BackupRestoreWarning>(),
+            MasterDependentAdvisories: Array.Empty<BackupMasterDependentAdvisory>());
+        backupService.PlanRunRestoreAsync(backupDir, @"C:\Games\SkyrimSE\Data", null, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(restorePlan));
+        backupService.RestoreRunAsync(backupDir, @"C:\Games\SkyrimSE\Data", Arg.Any<BackupRestoreConfirmationOptions?>(), Arg.Any<IReadOnlyList<PluginKey>?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new BackupRestoreResult(
+                RunDirectoryPath: backupDir,
+                ActiveDataDirectory: @"C:\Games\SkyrimSE\Data",
+                Outcomes: [new BackupPluginRestoreOutcome(modA, BackupRestoreItemStatus.Restored, @"C:\Games\SkyrimSE\Data\ModA.esp", DateTimeOffset.UtcNow)],
+                MasterDependentAdvisories: Array.Empty<BackupMasterDependentAdvisory>())));
+
+        var interaction = Substitute.For<IReportInteractionService>();
+        interaction.ConfirmBackupRestoreAsync(restorePlan, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<BackupRestoreConfirmationOptions?>(BackupRestoreConfirmationOptions.Default));
+
+        using var sut = CreateWiredSut(
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: new CleaningQueueSorter(loadOrderResolver),
+            reportHistoryService: reportHistory,
+            backupService: backupService,
+            uiDispatcher: new ImmediateUiDispatcher());
+        sut.ReportPage.InteractionService = interaction;
+
+        var backupsRefreshCount = 0;
+        sut.BackupsPage.RefreshRequested += (_, _) => backupsRefreshCount++;
+
+        await sut.InitializeAsync(ct);
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA).IsQueued = true;
+
+        var resolvesBeforeRestore = resolveCount;
+        var verifyCallsBeforeRestore = verifyCalls;
+
+        await sut.ReportPage.UndoWholeRunCommand.ExecuteAsync(null);
+        await Task.Delay(30, ct);
+
+        resolveCount.ShouldBeGreaterThan(resolvesBeforeRestore);
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA).IsQueued.ShouldBeTrue();
+        backupsRefreshCount.ShouldBe(1);
+        verifyCalls.ShouldBeGreaterThan(verifyCallsBeforeRestore);
+    }
+
+    [Fact]
+    public async Task LiveLogDrawer_HeightPersistence_RespectsEchoGuardAndSyncsExternalSettingsUpdates()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var initialSettings = new InMemorySettingsService(new AppSettings
+        {
+            Ui = UiPreferences.Default with { LogDrawerHeight = 290 }
+        });
+
+        using var sut = new MainWindowViewModel(
+            _gameRegistry,
+            initialSettings,
+            LaunchOptions.Empty,
+            _discoveryService,
+            _skipListService,
+            _lootMetadataService,
+            _alternateOutputService,
+            _diskSpaceProbe,
+            _platformShell,
+            themeService: Substitute.For<IThemeService>(),
+            activeRunCloseGuard: new ActiveRunCloseGuard(),
+            uiaAnnouncementService: new UiaAnnouncementService(),
+            reducedMotionService: Substitute.For<IReducedMotionService>(),
+            logRingBuffer: new LogRingBuffer(),
+            logSinkHealthMonitor: new LogSinkHealthMonitor(),
+            appPaths: Substitute.For<IAppPaths>(),
+            uiDispatcher: new ImmediateUiDispatcher());
+
+        sut.IsLogDrawerExpanded.ShouldBeFalse();
+        sut.LogDrawerHeight.ShouldBe(290);
+        sut.LiveLogDrawer!.DrawerHeight.ShouldBe(290);
+
+        var drawerHeightChangeCount = 0;
+        sut.LiveLogDrawer.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(LiveLogDrawerViewModel.DrawerHeight))
+            {
+                drawerHeightChangeCount++;
+            }
+        };
+
+        // Committing height from drawer updates settings and MainWindowViewModel without echo-applying back.
+        await sut.LiveLogDrawer.CommitDrawerHeightAsync(360, ct);
+
+        initialSettings.Current.Ui.LogDrawerHeight.ShouldBe(360);
+        sut.LogDrawerHeight.ShouldBe(360);
+        sut.LiveLogDrawer.DrawerHeight.ShouldBe(360);
+        drawerHeightChangeCount.ShouldBe(1);
+
+        // External settings change updates both MainWindowViewModel and LiveLogDrawer.
+        await initialSettings.UpdateAsync(
+            static s => s with { Ui = s.Ui with { LogDrawerHeight = 410 } },
+            ct);
+
+        sut.LogDrawerHeight.ShouldBe(410);
+        sut.LiveLogDrawer.DrawerHeight.ShouldBe(410);
+        drawerHeightChangeCount.ShouldBe(2);
+    }
+
     private MainWindowViewModel CreateWiredSut(
         ICleaningEngine? cleaningEngine = null,
         ILoadOrderResolver? loadOrderResolver = null,
@@ -1485,7 +1937,10 @@ public sealed class MainWindowViewModelTests : IDisposable
         IReportHistoryService? reportHistoryService = null,
         IUiaAnnouncementService? uiaAnnouncementService = null,
         IUiDispatcher? uiDispatcher = null,
-        IReducedMotionService? reducedMotionService = null)
+        IReducedMotionService? reducedMotionService = null,
+        IBackupService? backupService = null,
+        IDiagnosticBundleService? diagnosticBundleService = null,
+        CleaningEngineOptions? cleaningEngineOptions = null)
         => new(
             _gameRegistry,
             _settingsService,
@@ -1508,7 +1963,57 @@ public sealed class MainWindowViewModelTests : IDisposable
             loadOrderResolver: loadOrderResolver,
             cleaningQueueSorter: cleaningQueueSorter,
             reportHistoryService: reportHistoryService,
-            uiDispatcher: uiDispatcher);
+            uiDispatcher: uiDispatcher,
+            reportPage: null,
+            liveLogDrawer: null,
+            backupService: backupService,
+            diagnosticBundleService: diagnosticBundleService,
+            cleaningEngineOptions: cleaningEngineOptions);
+
+    private PersistedCleaningReport CreatePersistedReport(
+        TargetGame game,
+        Guid runId,
+        DateTimeOffset completedAtUtc,
+        PluginKey plugin,
+        CleaningMode mode = CleaningMode.LiveClean,
+        string? dataDirectory = null,
+        Guid? backupRunId = null)
+    {
+        var dir = dataDirectory ?? (game == TargetGame.Fallout4 ? @"D:\Games\Fallout4\Data" : @"C:\Games\SkyrimSE\Data");
+        var report = new CleaningRunReport
+        {
+            RunId = runId,
+            TargetGame = game,
+            Mode = mode,
+            DataDirectory = dir,
+            StartedAtUtc = completedAtUtc.AddSeconds(-3),
+            CompletedAtUtc = completedAtUtc,
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = plugin,
+                    Status = mode == CleaningMode.DryRun ? CleaningStatus.WouldClean : CleaningStatus.Cleaned,
+                    ItmCount = 2,
+                    PassesExecuted = 1
+                }
+            ]
+        };
+
+        var fileName = $"{completedAtUtc:yyyy-MM-dd_HH-mm-ss}_{runId.ToString("N")[..8]}.json";
+        return new PersistedCleaningReport
+        {
+            FilePath = Path.Combine(_sandboxRoot, fileName),
+            FileName = fileName,
+            FileSizeBytes = 512,
+            Document = new JsonCleaningReportDocument
+            {
+                Report = report,
+                AppVersion = "1.0.0",
+                BackupRunId = backupRunId
+            }
+        };
+    }
 
     private static ResolvedLoadOrderEntry CreateLoadOrderEntry(
         string dataDirectory,

@@ -49,6 +49,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IReducedMotionService? _reducedMotionService;
     private readonly ICleaningEngine? _cleaningEngine;
     private readonly IReportHistoryService? _reportHistoryService;
+    private readonly CleaningEngineOptions? _cleaningEngineOptions;
     private readonly IUiDispatcher _uiDispatcher;
     private readonly TimeProvider _timeProvider;
     private readonly PageViewModelBase[] _allPages;
@@ -58,8 +59,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private IDisposable? _atomicCommitGuardHandle;
     private CancellationTokenSource? _activeRunCts;
     private CancellationTokenSource? _queueLoadCts;
+    private CancellationTokenSource? _reportHistoryLoadCts;
     private (TargetGame? Game, string? DataDirectory, string? PluginsTxtPath) _loadedQueueContext;
     private (PluginKey Plugin, CleaningPhase Phase, int? PassNumber, bool IsNonCancellable)? _lastAnnouncedPhaseState;
+    private string? _lastBackupRootOverride;
     private string _lastAssertiveBannerText = string.Empty;
     private bool _disposed;
 
@@ -86,7 +89,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ILoadOrderResolver? loadOrderResolver = null,
         ICleaningQueueSorter? cleaningQueueSorter = null,
         IReportHistoryService? reportHistoryService = null,
-        IUiDispatcher? uiDispatcher = null)
+        IUiDispatcher? uiDispatcher = null,
+        ReportViewModel? reportPage = null,
+        LiveLogDrawerViewModel? liveLogDrawer = null,
+        IBackupService? backupService = null,
+        IDiagnosticBundleService? diagnosticBundleService = null,
+        CleaningEngineOptions? cleaningEngineOptions = null)
         : this(
             gameRegistry,
             settingsService,
@@ -110,7 +118,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             loadOrderResolver: loadOrderResolver,
             cleaningQueueSorter: cleaningQueueSorter,
             reportHistoryService: reportHistoryService,
-            uiDispatcher: uiDispatcher)
+            uiDispatcher: uiDispatcher,
+            reportPage: reportPage,
+            liveLogDrawer: liveLogDrawer,
+            backupService: backupService,
+            diagnosticBundleService: diagnosticBundleService,
+            cleaningEngineOptions: cleaningEngineOptions)
     {
     }
 
@@ -147,7 +160,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             loadOrderResolver: null,
             cleaningQueueSorter: null,
             reportHistoryService: null,
-            uiDispatcher: null)
+            uiDispatcher: null,
+            reportPage: null,
+            liveLogDrawer: null,
+            backupService: null,
+            diagnosticBundleService: null,
+            cleaningEngineOptions: null)
     {
     }
 
@@ -174,7 +192,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ILoadOrderResolver? loadOrderResolver = null,
         ICleaningQueueSorter? cleaningQueueSorter = null,
         IReportHistoryService? reportHistoryService = null,
-        IUiDispatcher? uiDispatcher = null)
+        IUiDispatcher? uiDispatcher = null,
+        ReportViewModel? reportPage = null,
+        LiveLogDrawerViewModel? liveLogDrawer = null,
+        IBackupService? backupService = null,
+        IDiagnosticBundleService? diagnosticBundleService = null,
+        CleaningEngineOptions? cleaningEngineOptions = null)
     {
         ArgumentNullException.ThrowIfNull(gameRegistry);
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
@@ -190,8 +213,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _reducedMotionService = reducedMotionService;
         _cleaningEngine = cleaningEngine;
         _reportHistoryService = reportHistoryService;
+        _cleaningEngineOptions = cleaningEngineOptions;
         _uiDispatcher = uiDispatcher ?? AvaloniaUiDispatcher.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _lastBackupRootOverride = _settingsService.Current.BackupRootOverride;
 
         CleanPage = cleanPage ?? new CleanViewModel(
             loadOrderResolver,
@@ -200,7 +225,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             lootMetadataService,
             _settingsService,
             _uiaAnnouncements);
-        ReportPage = new ReportViewModel();
+        ReportPage = reportPage ?? new ReportViewModel(
+            reportHistoryService: _reportHistoryService,
+            backupService: backupService,
+            platformShellService: platformShellService,
+            settingsService: _settingsService,
+            uiaAnnouncementService: _uiaAnnouncements);
         BackupsPage = new BackupsViewModel();
         SkipListPage = new SkipListViewModel();
         SettingsPage = new SettingsViewModel(_settingsService, themeService);
@@ -226,13 +256,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             platformShellService,
             timeProvider);
 
-        if (logRingBuffer is not null && logSinkHealthMonitor is not null && appPaths is not null)
+        if (liveLogDrawer is not null)
+        {
+            LiveLogDrawer = liveLogDrawer;
+            LiveLogDrawer.PropertyChanged += OnLiveLogDrawerPropertyChanged;
+        }
+        else if (logRingBuffer is not null && logSinkHealthMonitor is not null && appPaths is not null)
         {
             LiveLogDrawer = new LiveLogDrawerViewModel(
                 logRingBuffer,
                 logSinkHealthMonitor,
                 appPaths,
-                platformShellService);
+                platformShellService,
+                diagnosticBundleService,
+                _settingsService,
+                _uiaAnnouncements,
+                _uiDispatcher);
             LiveLogDrawer.PropertyChanged += OnLiveLogDrawerPropertyChanged;
         }
 
@@ -240,10 +279,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var uiPrefs = _settingsService.Current.Ui.Normalize();
         CleanPage.ApplyUiPreferences(uiPrefs);
         LogDrawerHeight = uiPrefs.LogDrawerHeight;
-        if (LiveLogDrawer is not null)
-        {
-            LiveLogDrawer.DrawerHeight = uiPrefs.LogDrawerHeight;
-        }
+        LiveLogDrawer?.ApplyUiPreferences(uiPrefs);
         IsLogDrawerExpanded = false;
         IsReducedMotionEnabled = _reducedMotionService?.IsReducedMotionEnabled ?? false;
         CleanPage.ApplyReducedMotion(IsReducedMotionEnabled);
@@ -263,6 +299,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CleanPage.RefreshRequested += OnCleanPageRefreshRequested;
         CleanPage.SinglePluginRunRequested += OnCleanPageSinglePluginRunRequested;
         CleanPage.CancelRunRequested += OnCleanPageCancelRunRequested;
+        ReportPage.RunLiveCleanWithSameQueueRequested += OnReportRunLiveCleanWithSameQueueRequested;
+        ReportPage.BackupRestored += OnReportBackupRestored;
         _skipListService.SkipListChanged += OnSkipListChanged;
         _settingsService.SettingsChanged += OnSettingsChanged;
 
@@ -442,7 +480,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         await _skipListService.LoadAsync(cancellationToken);
         SyncSafetyAndSkipListState();
         await QuietFooter.LoadMetadataAsync(cancellationToken);
+        SyncLiveLogDrawerDiagnosticContext();
         await ReloadCleanQueueAsync(preserveQueuedSelection: true, cancellationToken);
+        await ReloadReportHistoryAsync(cancellationToken);
     }
 
     public Task RefreshCleanQueueAsync(bool preserveQueuedSelection = true, CancellationToken cancellationToken = default)
@@ -782,6 +822,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CleanPage.RefreshRequested -= OnCleanPageRefreshRequested;
         CleanPage.SinglePluginRunRequested -= OnCleanPageSinglePluginRunRequested;
         CleanPage.CancelRunRequested -= OnCleanPageCancelRunRequested;
+        ReportPage.RunLiveCleanWithSameQueueRequested -= OnReportRunLiveCleanWithSameQueueRequested;
+        ReportPage.BackupRestored -= OnReportBackupRestored;
         _skipListService.SkipListChanged -= OnSkipListChanged;
         _settingsService.SettingsChanged -= OnSettingsChanged;
 
@@ -815,6 +857,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _queueLoadCts?.Dispose();
         _queueLoadCts = null;
 
+        _reportHistoryLoadCts?.Cancel();
+        _reportHistoryLoadCts?.Dispose();
+        _reportHistoryLoadCts = null;
+
         SetAtomicCommitWindow(false);
         _activeRunGuardHandle?.Dispose();
         _activeRunGuardHandle = null;
@@ -822,9 +868,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void OnLiveLogDrawerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(LiveLogDrawerViewModel.IsExpanded) && LiveLogDrawer is not null)
+        if (LiveLogDrawer is null)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(LiveLogDrawerViewModel.IsExpanded))
         {
             IsLogDrawerExpanded = LiveLogDrawer.IsExpanded;
+        }
+        else if (e.PropertyName == nameof(LiveLogDrawerViewModel.DrawerHeight))
+        {
+            LogDrawerHeight = LiveLogDrawer.DrawerHeight;
         }
     }
 
@@ -846,11 +901,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(TitleBarDisplayText));
 
         SyncAllForActiveGame(triggerLootLoad: true);
+
+        if (!_disposed && !IsRunActive)
+        {
+            ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadReportHistoryAsync());
+        }
     }
 
     private void OnRibbonEnvironmentChanged(object? sender, ResolvedGameEnvironment? environment)
     {
         SyncPageContexts();
+        SyncLiveLogDrawerDiagnosticContext();
         SafetyBanners.EvaluateEnvironmentSafety(environment);
         SyncSafetyAndSkipListState();
 
@@ -892,6 +953,50 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         RequestCancelRun();
     }
 
+    private void OnReportRunLiveCleanWithSameQueueRequested(object? sender, DryRunLiveCleanRequestedEventArgs e)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        NavigateToSection(NavigationSection.Clean);
+        CleanPage.SelectPluginsByKeys(e.AvailablePlugins, e.Notice);
+    }
+
+    private void OnReportBackupRestored(object? sender, ReportBackupRestoredEventArgs e)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        if (BackupsPage.RefreshCommand.CanExecute(null))
+        {
+            BackupsPage.RefreshCommand.Execute(null);
+        }
+
+        ViewModelTaskHelpers.FireAndForgetSafe(() => HandleReportBackupRestoredAsync(e.TargetGame));
+    }
+
+    private async Task HandleReportBackupRestoredAsync(TargetGame targetGame)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        if (SelectedGame?.Game == targetGame)
+        {
+            await ReloadCleanQueueAsync(preserveQueuedSelection: true);
+        }
+
+        if (!_disposed)
+        {
+            await ReportPage.RefreshActionAvailabilityAsync();
+        }
+    }
+
     private void OnCleanPageSinglePluginRunRequested(object? sender, SinglePluginRunRequestedEventArgs e)
     {
         LaunchRunFireAndForget(() => ExecuteSinglePluginRunAsync(e.Plugin, e.Mode));
@@ -922,7 +1027,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void OnQuietFooterSnapshotChanged(object? sender, LootMetadataSnapshot? snapshot)
     {
-        if (_disposed || IsRunActive || snapshot is null || SelectedGame?.Game != snapshot.TargetGame)
+        if (_disposed || snapshot is null || SelectedGame?.Game != snapshot.TargetGame)
+        {
+            return;
+        }
+
+        SyncLiveLogDrawerDiagnosticContext();
+
+        if (IsRunActive)
         {
             return;
         }
@@ -984,13 +1096,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 CleanPage.ApplyUiPreferences(uiPrefs);
             }
-            LogDrawerHeight = uiPrefs.LogDrawerHeight;
+
+            if (LiveLogDrawer is null || !LiveLogDrawer.IsPersistingOwnSettings)
+            {
+                LogDrawerHeight = uiPrefs.LogDrawerHeight;
+                LiveLogDrawer?.ApplyUiPreferences(uiPrefs);
+            }
 
             if (!IsRunActive && !EnvironmentRibbon.IsPersistingOwnSettings)
             {
                 EnvironmentRibbon.RefreshForActiveGame(updated);
             }
 
+            var backupRootChanged = !string.Equals(_lastBackupRootOverride, updated.BackupRootOverride, StringComparison.OrdinalIgnoreCase);
+            _lastBackupRootOverride = updated.BackupRootOverride;
+            if (backupRootChanged && !IsRunActive && ReportPage.HasContent)
+            {
+                ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadReportHistoryAsync());
+            }
+
+            SyncLiveLogDrawerDiagnosticContext();
             SyncSafetyAndSkipListState();
             EvaluateQueuedLowDiskSpace();
         });
@@ -1021,11 +1146,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var installPath = EnvironmentRibbon.ResolvedEnvironment?.SelectedInstallation?.GameDirectory;
         QuietFooter.SetActiveGame(SelectedGame, installPath);
+        SyncLiveLogDrawerDiagnosticContext();
 
         if (triggerLootLoad && SelectedGame is not null)
         {
             ViewModelTaskHelpers.FireAndForgetSafe(() => QuietFooter.LoadMetadataAsync());
         }
+    }
+
+    private void SyncLiveLogDrawerDiagnosticContext()
+    {
+        if (LiveLogDrawer is null)
+        {
+            return;
+        }
+
+        var targetGame = SelectedGame?.Game ?? _settingsService.Current.LastSelectedGame;
+        var lootSnapshot = QuietFooter.CurrentSnapshot is { } snap && snap.TargetGame == targetGame
+            ? snap
+            : null;
+
+        LiveLogDrawer.UpdateDiagnosticContext(
+            targetGame,
+            EnvironmentRibbon.ResolvedEnvironment,
+            lootSnapshot,
+            _cleaningEngineOptions);
     }
 
     private void SyncPageContexts()
@@ -1158,7 +1303,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             var (persistedReport, recentCount) = await TryFetchPersistedReportAsync(report);
             CleanPage.CompleteRun(report);
-            ReportPage.SetCompletedRun(report, persistedReport, recentCount);
+            await TryUpdateReportPageForCompletedRunAsync(report, persistedReport, recentCount);
             CompleteRun(report, autoSwitchToReport: true, isModalOpen: IsModalDialogOpen);
             return report;
         }
@@ -1175,7 +1320,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             var (persistedReport, recentCount) = await TryFetchPersistedReportAsync(cancelledReport);
             CleanPage.CompleteRun(cancelledReport);
-            ReportPage.SetCompletedRun(cancelledReport, persistedReport, recentCount);
+            await TryUpdateReportPageForCompletedRunAsync(cancelledReport, persistedReport, recentCount);
             CompleteRun(cancelledReport, autoSwitchToReport: true, isModalOpen: IsModalDialogOpen);
             return cancelledReport;
         }
@@ -1275,6 +1420,97 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             $"{plugin.FileName}: {phaseLabel}.",
             category: "run-phase",
             bypassThrottle: false);
+    }
+
+    private async Task TryUpdateReportPageForCompletedRunAsync(
+        CleaningRunReport report,
+        PersistedCleaningReport? persistedReport,
+        int? recentCount)
+    {
+        try
+        {
+            await ReportPage.SetCompletedRunAsync(report, persistedReport, recentCount);
+        }
+        catch
+        {
+            // Action availability verification is fail-open; never mask a completed CleaningRunReport.
+            ReportPage.SetCompletedRun(report, persistedReport, recentCount);
+        }
+    }
+
+    private async Task ReloadReportHistoryAsync(CancellationToken cancellationToken = default)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        var previousCts = _reportHistoryLoadCts;
+        var loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _reportHistoryLoadCts = loadCts;
+
+        if (previousCts is not null)
+        {
+            try
+            {
+                previousCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            previousCts.Dispose();
+        }
+
+        if (SelectedGame is not { } selectedGame)
+        {
+            loadCts.Dispose();
+            if (ReferenceEquals(_reportHistoryLoadCts, loadCts))
+            {
+                _reportHistoryLoadCts = null;
+            }
+
+            return;
+        }
+
+        if (_reportHistoryService is null
+            && ReportPage.HasContent
+            && ReportPage.ActiveGame == selectedGame.Game)
+        {
+            loadCts.Dispose();
+            if (ReferenceEquals(_reportHistoryLoadCts, loadCts))
+            {
+                _reportHistoryLoadCts = null;
+            }
+
+            return;
+        }
+
+        try
+        {
+            await ReportPage.LoadHistoryAsync(
+                selectedGame.Game,
+                EnvironmentRibbon.ActiveDataDirectory,
+                _settingsService.Current.BackupRootOverride,
+                loadCts.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Superseded by a newer Target Game switch or shutdown.
+        }
+        catch
+        {
+            // Report history preload is fail-open and must never block startup or game switching.
+        }
+        finally
+        {
+            if (ReferenceEquals(_reportHistoryLoadCts, loadCts))
+            {
+                _reportHistoryLoadCts = null;
+            }
+
+            loadCts.Dispose();
+        }
     }
 
     private async Task<(PersistedCleaningReport? Persisted, int? RecentCount)> TryFetchPersistedReportAsync(

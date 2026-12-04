@@ -1,6 +1,7 @@
 using AutoQACNative.App.Composition;
 using AutoQACNative.App.Logging;
 using AutoQACNative.App.ViewModels;
+using AutoQACNative.App.ViewModels.Pages;
 using AutoQACNative.App.Views;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Domain;
@@ -113,6 +114,31 @@ public sealed class CompositionRootTests : IDisposable
         mainViewModel.SupportedGames.Select(static d => d.Game)
             .ShouldBe([TargetGame.SkyrimSE, TargetGame.Fallout4], ignoreOrder: true);
         mainViewModel.SelectedGame.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void BuildServiceProvider_ResolvesFullReportViewModelAndLiveLogDrawerViewModelAndWiresMainWindowViewModel()
+    {
+        using var provider = ServiceCompositionRoot.BuildServiceProvider(_appPaths);
+
+        var reportVm1 = provider.GetRequiredService<ReportViewModel>();
+        var reportVm2 = provider.GetRequiredService<ReportViewModel>();
+        reportVm1.ShouldNotBeSameAs(reportVm2);
+
+        using var drawerVm1 = provider.GetRequiredService<LiveLogDrawerViewModel>();
+        using var drawerVm2 = provider.GetRequiredService<LiveLogDrawerViewModel>();
+        drawerVm1.ShouldNotBeSameAs(drawerVm2);
+        drawerVm1.CanExportDiagnosticBundle.ShouldBeTrue();
+
+        using var mainVm = provider.GetRequiredService<MainWindowViewModel>();
+        mainVm.ReportPage.ShouldNotBeNull();
+        mainVm.LiveLogDrawer.ShouldNotBeNull();
+        mainVm.LiveLogDrawer!.CanExportDiagnosticBundle.ShouldBeTrue();
+
+        var diagRequest = mainVm.LiveLogDrawer.BuildDiagnosticBundleRequest();
+        diagRequest.TargetGame.ShouldBe(mainVm.SelectedGame!.Game);
+        diagRequest.GameEnvironment.ShouldBeSameAs(mainVm.EnvironmentRibbon.ResolvedEnvironment);
+        diagRequest.EngineOptions.ShouldBeSameAs(provider.GetRequiredService<CleaningEngineOptions>());
     }
 
     [AvaloniaFact]

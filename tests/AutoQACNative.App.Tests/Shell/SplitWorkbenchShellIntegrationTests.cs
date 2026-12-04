@@ -367,6 +367,199 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task MainWindow_LiveLogDrawer_CtrlLAcrossAllViews_ContextualCtrlFAndEsc_ModalGuard_AndHeightPersistence()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var initialSettings = new InMemorySettingsService(new AppSettings
+        {
+            Ui = UiPreferences.Default with { LogDrawerHeight = 310 }
+        });
+        var diagService = Substitute.For<IDiagnosticBundleService>();
+        diagService.PreviewBundleAsync(Arg.Any<DiagnosticBundleRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var req = call.ArgAt<DiagnosticBundleRequest>(0);
+                return Task.FromResult(new DiagnosticBundlePreview(
+                    TargetGame: req.TargetGame,
+                    SuggestedArchiveFileName: "AutoQACNative_Diagnostics_2026-12-03_10-00-00.zip",
+                    RedactPaths: req.RedactPaths,
+                    Entries:
+                    [
+                        new DiagnosticBundleEntryPreview("diagnostics.json", DiagnosticBundleEntryKind.Metadata, "Diagnostic metadata", 512, req.RedactPaths)
+                    ],
+                    PrivacyNotes: ["Plugin filenames remain unredacted for diagnosis."],
+                    ExcludedCategories: ["Plugin binaries", "Backups"],
+                    ExcludesPluginBinariesAndBackups: true,
+                    LatestReportIncluded: false,
+                    LatestReportTruncated: false));
+            });
+        var harness = CreateMockedWindow(
+            settingsService: initialSettings,
+            diagnosticBundleService: diagService);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        // Seed a completed report so ReportPage has content and starts on Summary tab.
+        vm.ReportPage.SetCompletedRun(new CleaningRunReport
+        {
+            RunId = Guid.NewGuid(),
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = CleaningMode.DryRun,
+            DataDirectory = @"C:\Games\SkyrimSE\Data",
+            StartedAtUtc = DateTimeOffset.UtcNow,
+            CompletedAtUtc = DateTimeOffset.UtcNow,
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = PluginKey.Parse("ModA.esp"),
+                    Status = CleaningStatus.WouldClean,
+                    ItmCount = 1,
+                    PassesExecuted = 1
+                }
+            ]
+        });
+
+        var reportSearchFocusRequested = 0;
+        vm.ReportPage.FocusRecordsSearchRequested += (_, _) => reportSearchFocusRequested++;
+
+        var drawerSearchFocusRequested = 0;
+        vm.LiveLogDrawer!.FocusSearchRequested += (_, _) => drawerSearchFocusRequested++;
+
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            // Restored persisted height on startup while starting collapsed.
+            vm.IsLogDrawerExpanded.ShouldBeFalse();
+            vm.LogDrawerHeight.ShouldBe(310);
+            vm.LiveLogDrawer.DrawerHeight.ShouldBe(310);
+
+            var drawerView = window.FindControl<Views.Shell.LiveLogDrawerView>("LiveLogDrawer")!;
+            var expandedBody = drawerView.FindControl<Grid>("ExpandedDrawerBody")!;
+            var drawerSearchBox = drawerView.FindControl<TextBox>("LogSearchBox")!;
+            expandedBody.Height.ShouldBe(310);
+
+            // Ctrl+L toggles Live Log Drawer from every one of the 5 workbench views.
+            foreach (var section in Enum.GetValues<NavigationSection>())
+            {
+                vm.NavigateToSection(section);
+                Dispatcher.UIThread.RunJobs();
+
+                var before = vm.IsLogDrawerExpanded;
+                RaiseTunnelKey(window, Key.L, KeyModifiers.Control);
+                vm.IsLogDrawerExpanded.ShouldBe(!before);
+
+                RaiseTunnelKey(window, Key.L, KeyModifiers.Control);
+                vm.IsLogDrawerExpanded.ShouldBe(before);
+            }
+
+            // Contextual Ctrl+F on Clean focuses Clean's QueueSearchBox (not drawer).
+            vm.NavigateToSection(NavigationSection.Clean);
+            vm.IsLogDrawerExpanded = true;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var cleanView = window.FindControl<Views.Pages.CleanView>("CleanPageView")!;
+            var cleanSearchBox = cleanView.FindControl<TextBox>("QueueSearchBox")!;
+            RaiseTunnelKey(window, Key.F, KeyModifiers.Control);
+            cleanSearchBox.IsFocused.ShouldBeTrue();
+            drawerSearchFocusRequested.ShouldBe(0);
+
+            // Contextual Ctrl+F on Report (while focus is outside drawer) invokes ReportViewModel.RequestFocusRecordsSearch()
+            // switching detail tab to Records and raising FocusRecordsSearchRequested.
+            vm.NavigateToSection(NavigationSection.Report);
+            vm.ReportPage.SelectedDetailTab = ReportDetailTab.Summary;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var reportView = window.FindControl<Views.Pages.ReportView>("ReportPageView")!;
+            reportView.FocusSummaryHeading();
+            RaiseTunnelKey(window, Key.F, KeyModifiers.Control);
+            vm.ReportPage.SelectedDetailTab.ShouldBe(ReportDetailTab.Records);
+            reportSearchFocusRequested.ShouldBe(1);
+            drawerSearchFocusRequested.ShouldBe(0);
+
+            // Contextual Ctrl+F when expanded LiveLogDrawer has focus routes to drawer search.
+            var levelFilter = drawerView.FindControl<ComboBox>("LevelFilterComboBox")!;
+            levelFilter.Focus();
+            Dispatcher.UIThread.RunJobs();
+            RaiseTunnelKey(window, Key.F, KeyModifiers.Control, source: levelFilter);
+            drawerSearchFocusRequested.ShouldBe(1);
+            drawerSearchBox.IsFocused.ShouldBeTrue();
+
+            // Esc while focused in drawer search box with non-empty text clears drawer search FIRST (leaving drawer expanded),
+            // and 2nd Esc collapses the drawer (without cancelling any active run).
+            vm.LiveLogDrawer.SearchQuery = "navmesh";
+            vm.BeginRun(CleaningMode.DryRun, totalPlugins: 1);
+
+            var esc1 = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None, source: drawerSearchBox);
+            esc1.Handled.ShouldBeTrue();
+            vm.LiveLogDrawer.SearchQuery.ShouldBeEmpty();
+            vm.IsLogDrawerExpanded.ShouldBeTrue();
+            vm.IsRunActive.ShouldBeTrue();
+            vm.IsCancelRequested.ShouldBeFalse();
+
+            var esc2 = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None, source: drawerSearchBox);
+            esc2.Handled.ShouldBeTrue();
+            vm.IsLogDrawerExpanded.ShouldBeFalse();
+            vm.IsRunActive.ShouldBeTrue();
+            vm.IsCancelRequested.ShouldBeFalse();
+
+            vm.CompleteRun(autoSwitchToReport: false);
+
+            // Committing drawer height persists to settings, updates MainWindowViewModel.LogDrawerHeight, and obeys echo guard.
+            vm.IsLogDrawerExpanded = true;
+            await vm.LiveLogDrawer.CommitDrawerHeightAsync(375, ct);
+            Dispatcher.UIThread.RunJobs();
+
+            initialSettings.Current.Ui.LogDrawerHeight.ShouldBe(375);
+            vm.LogDrawerHeight.ShouldBe(375);
+            vm.LiveLogDrawer.DrawerHeight.ShouldBe(375);
+            expandedBody.Height.ShouldBe(375);
+
+            // LiveLogDrawerView.ModalDialogStateChanged wires into MainWindow.SyncModalDialogState() and traps global shortcuts.
+            var modalOpenedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var modalDecisionTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            drawerView.DiagnosticBundleDialogPresenter = _ =>
+            {
+                modalOpenedTcs.TrySetResult();
+                return modalDecisionTcs.Task;
+            };
+
+            vm.NavigateToSection(NavigationSection.Clean);
+            var exportTask = vm.LiveLogDrawer.ExportDiagnosticBundleCommand.ExecuteAsync(null);
+            await modalOpenedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.IsModalDialogOpen.ShouldBeTrue();
+
+            // Global shortcuts must be suppressed while the Diagnostic Bundle modal is open.
+            RaiseTunnelKey(window, Key.D2, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Clean);
+            RaiseTunnelKey(window, Key.L, KeyModifiers.Control);
+            vm.IsLogDrawerExpanded.ShouldBeTrue();
+            var modalEsc = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            modalEsc.Handled.ShouldBeFalse();
+
+            modalDecisionTcs.TrySetResult(false);
+            await exportTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.IsModalDialogOpen.ShouldBeFalse();
+            RaiseTunnelKey(window, Key.D2, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Report);
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task MainWindow_ActiveRunCloseGuard_InterceptsCloseAndWaitsForAtomicCommitWindow()
     {
         var harness = CreateMockedWindow();
@@ -1117,7 +1310,8 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         ICleaningEngine? cleaningEngine = null,
         ILoadOrderResolver? loadOrderResolver = null,
         ICleaningQueueSorter? cleaningQueueSorter = null,
-        ISkipListService? skipListService = null)
+        ISkipListService? skipListService = null,
+        IDiagnosticBundleService? diagnosticBundleService = null)
     {
         var registry = ViewModelTestHarness.CreateGameRegistry(out _, out _);
         var settings = settingsService ?? new InMemorySettingsService();
@@ -1170,7 +1364,8 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
             cleanPage: null,
             cleaningEngine: cleaningEngine,
             loadOrderResolver: loadOrderResolver,
-            cleaningQueueSorter: cleaningQueueSorter);
+            cleaningQueueSorter: cleaningQueueSorter,
+            diagnosticBundleService: diagnosticBundleService);
 
         var window = new MainWindow(
             vm,
@@ -1279,17 +1474,18 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         return resolver;
     }
 
-    private static KeyEventArgs RaiseTunnelKey(Window window, Key key, KeyModifiers modifiers)
+    private static KeyEventArgs RaiseTunnelKey(Window window, Key key, KeyModifiers modifiers, Avalonia.Interactivity.Interactive? source = null)
     {
+        var receiver = source ?? window;
         var args = new KeyEventArgs
         {
             RoutedEvent = InputElement.KeyDownEvent,
             Key = key,
             KeyModifiers = modifiers,
-            Source = window
+            Source = receiver
         };
 
-        window.RaiseEvent(args);
+        receiver.RaiseEvent(args);
         Dispatcher.UIThread.RunJobs();
         return args;
     }
