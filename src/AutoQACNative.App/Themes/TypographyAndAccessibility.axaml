@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fa="using:FluentAvalonia.UI.Controls">
   <Styles.Resources>
     <FontFamily x:Key="UiFontFamily">Segoe UI Variable, Segoe UI, Inter, sans-serif</FontFamily>
     <FontFamily x:Key="MonospaceFontFamily">Cascadia Mono, Consolas, ui-monospace, monospace</FontFamily>
@@ -87,5 +88,14 @@
   <!-- Visible 2px :focus-visible focus rings across interactive controls -->
   <Style Selector=":is(Control):focus-visible">
     <Setter Property="FocusAdorner" Value="{StaticResource WorkbenchFocusAdorner}" />
+  </Style>
+
+  <!-- Exclude FluentAvalonia built-in decorative template glyphs from the Windows UIA Control tree -->
+  <Style Selector="ComboBox /template/ fa|FAFontIcon#DropDownGlyph,
+                   CheckBox /template/ fa|FAFontIcon#CheckGlyph,
+                   DataGridColumnHeader /template/ fa|FAFontIcon#SortIcon,
+                   ScrollBar RepeatButton /template/ fa|FAFontIcon#ArrowGlyph,
+                   MenuItem /template/ fa|FASymbolIcon#PART_ChevronPath">
+    <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
   </Style>
 </Styles>

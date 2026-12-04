@@ -301,7 +301,8 @@
               <TextBlock Text="·"
                          Classes="caption"
                          IsVisible="{Binding ExecutionStatus.ActivePluginName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                         VerticalAlignment="Center" />
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
               <TextBlock x:Name="ExecutionActivePluginText"
                          Text="{Binding ExecutionStatus.ActivePluginName}"
                          IsVisible="{Binding ExecutionStatus.ActivePluginName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -311,7 +312,8 @@
               <TextBlock Text="·"
                          Classes="caption"
                          IsVisible="{Binding ExecutionStatus.HasPassNumber}"
-                         VerticalAlignment="Center" />
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
               <TextBlock x:Name="ExecutionPassText"
                          Text="{Binding ExecutionStatus.PassDisplayText}"
                          IsVisible="{Binding ExecutionStatus.HasPassNumber}"
@@ -319,7 +321,8 @@
                          VerticalAlignment="Center" />
               <TextBlock Text="·"
                          Classes="caption"
-                         VerticalAlignment="Center" />
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
               <TextBlock x:Name="ExecutionPhaseText"
                          Text="{Binding ExecutionStatus.PhaseLabel}"
                          Classes="caption"

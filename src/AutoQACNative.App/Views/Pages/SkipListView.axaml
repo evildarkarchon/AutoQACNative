@@ -235,11 +235,11 @@
         <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
           <TextBlock Text="Protection Precedence:" FontWeight="SemiBold" VerticalAlignment="Center" />
           <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.HardBlockedMaster}" />
-          <TextBlock Text="&gt;" FontWeight="Bold" Classes="caption" VerticalAlignment="Center" />
+          <TextBlock Text="&gt;" FontWeight="Bold" Classes="caption" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
           <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.AllowedByUserOverride}" />
-          <TextBlock Text="&gt;" FontWeight="Bold" Classes="caption" VerticalAlignment="Center" />
+          <TextBlock Text="&gt;" FontWeight="Bold" Classes="caption" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
           <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.SkippedByUserRule}" />
-          <TextBlock Text="&gt;" FontWeight="Bold" Classes="caption" VerticalAlignment="Center" />
+          <TextBlock Text="&gt;" FontWeight="Bold" Classes="caption" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
           <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.SkippedByBundledRule}" />
         </WrapPanel>
 

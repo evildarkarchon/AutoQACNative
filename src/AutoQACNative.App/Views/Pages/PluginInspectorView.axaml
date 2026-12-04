@@ -38,7 +38,8 @@
                        VerticalAlignment="Center" />
             <TextBlock Text="·"
                        Classes="caption"
-                       VerticalAlignment="Center" />
+                       VerticalAlignment="Center"
+                       AutomationProperties.AccessibilityView="Raw" />
             <TextBlock Text="{Binding LoadOrderStatusLabel}"
                        Classes="caption"
                        VerticalAlignment="Center" />

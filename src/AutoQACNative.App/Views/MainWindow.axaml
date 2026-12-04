@@ -122,7 +122,10 @@
           <Panel>
             <Panel IsVisible="{Binding !IsNavigationRailCompact}">
               <shell:QuietFooterView x:Name="QuietFooter"
-                                     DataContext="{Binding QuietFooter}" />
+                                     DataContext="{Binding QuietFooter}"
+                                     AutomationProperties.LandmarkType="ContentInfo"
+                                     AutomationProperties.AccessibilityView="Control"
+                                     AutomationProperties.Name="LOOT Metadata and Update Footer" />
             </Panel>
             <Button x:Name="CompactLootRefreshButton"
                     IsVisible="{Binding IsNavigationRailCompact}"
