@@ -1,0 +1,123 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
+             x:Class="AutoQACNative.App.Views.Pages.SettingsLicenseViewerDialogView"
+             x:DataType="pages:SettingsLicenseViewerDialogViewModel"
+             MinWidth="520"
+             MaxWidth="700">
+  <StackPanel Spacing="10">
+    <!-- Fallback notice when local file is not packaged alongside dev binary -->
+    <Border x:Name="FallbackNoticeBanner"
+            IsVisible="{Binding IsFallbackContent}"
+            Background="{DynamicResource StatusDryRunBackgroundBrush}"
+            BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="4"
+            Padding="10,8">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+        <fi:SymbolIcon Grid.Column="0"
+                       Symbol="Info"
+                       IconVariant="Filled"
+                       FontSize="16"
+                       Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                       VerticalAlignment="Top"
+                       Margin="0,1,0,0"
+                       AutomationProperties.AccessibilityView="Raw" />
+        <TextBlock Grid.Column="1"
+                   Text="Local file not found alongside AutoQACNative.exe. Showing embedded compliance fallback notice."
+                   Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                   FontSize="12"
+                   TextWrapping="Wrap" />
+      </Grid>
+    </Border>
+
+    <!-- File path + action bar -->
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+        <TextBlock Text="Location" Classes="caption" />
+        <SelectableTextBlock x:Name="ExpectedFilePathText"
+                             Text="{Binding ExpectedFilePath}"
+                             Classes="tabular-mono"
+                             FontSize="12"
+                             TextWrapping="Wrap" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1"
+                  Orientation="Horizontal"
+                  Spacing="6"
+                  VerticalAlignment="Center">
+        <Button x:Name="CopyDocumentButton"
+                Classes="hit-target"
+                Command="{Binding CopyContentCommand}"
+                IsVisible="{Binding CanCopyContent}"
+                ToolTip.Tip="Copy full document text to clipboard"
+                AutomationProperties.Name="Copy document text">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <fi:SymbolIcon Symbol="Copy"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Copy" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Button x:Name="OpenExternallyButton"
+                Classes="hit-target"
+                Command="{Binding OpenExternallyCommand}"
+                IsVisible="{Binding CanOpenExternally}"
+                ToolTip.Tip="Open file with your default text editor"
+                AutomationProperties.Name="Open file externally">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <fi:SymbolIcon Symbol="Open"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Open File" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Button x:Name="OpenFallbackUrlButton"
+                Classes="hit-target"
+                Command="{Binding OpenFallbackUrlCommand}"
+                IsVisible="{Binding CanOpenFallbackUrl}"
+                ToolTip.Tip="Open corresponding source release tag on GitHub"
+                AutomationProperties.Name="Open release tag on GitHub">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <fi:SymbolIcon Symbol="Globe"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="{Binding FallbackLinkLabel}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- Scrollable monospace document content -->
+    <Border Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="4"
+            Height="340">
+      <ScrollViewer VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Auto"
+                    Padding="10">
+        <SelectableTextBlock x:Name="DocumentContentText"
+                             Text="{Binding Content}"
+                             Classes="mono"
+                             FontSize="12"
+                             TextWrapping="Wrap" />
+      </ScrollViewer>
+    </Border>
+
+    <TextBlock x:Name="ActionStatusText"
+               IsVisible="{Binding HasActionStatus}"
+               Text="{Binding ActionStatusMessage}"
+               Classes="caption"
+               TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>

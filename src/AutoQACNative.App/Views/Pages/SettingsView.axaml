@@ -1,22 +1,129 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
              xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
              x:Class="AutoQACNative.App.Views.Pages.SettingsView"
              x:DataType="pages:SettingsViewModel">
-  <ScrollViewer Padding="14,12">
-    <StackPanel Spacing="14" MaxWidth="760" HorizontalAlignment="Left">
+  <ScrollViewer x:Name="SettingsScrollViewer" Padding="14,12">
+    <StackPanel x:Name="SettingsSectionsStack" Spacing="14" MaxWidth="820" HorizontalAlignment="Left">
       <TextBlock Text="Settings"
                  Classes="heading-1"
                  AutomationProperties.HeadingLevel="1" />
 
-      <!-- Appearance (placed first per #17) -->
-      <Border Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+      <!-- Active-run lock advisory -->
+      <Border x:Name="RunActiveLockBanner"
+              IsVisible="{Binding IsRunActive}"
+              Background="{DynamicResource StatusDryRunBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="12,8">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+          <fi:SymbolIcon Grid.Column="0"
+                         Symbol="LockClosed"
+                         IconVariant="Filled"
+                         FontSize="16"
+                         Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock Grid.Column="1"
+                     Text="A cleaning run is in progress. Paths &amp; Output, Backups, and Execution &amp; LOOT settings are locked until the run finishes. Appearance, Diagnostics &amp; Logging, and About actions remain available."
+                     Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                     FontSize="12"
+                     TextWrapping="Wrap" />
+        </Grid>
+      </Border>
+
+      <!-- Inline action status feedback banner (neutral info) -->
+      <Border x:Name="StatusFeedbackBanner"
+              IsVisible="{Binding HasInfoStatusFeedback}"
+              Background="{DynamicResource StatusNeutralBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusNeutralBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="12,8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+          <fi:SymbolIcon Grid.Column="0"
+                         Symbol="Info"
+                         IconVariant="Filled"
+                         FontSize="16"
+                         Foreground="{DynamicResource StatusNeutralForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock x:Name="StatusFeedbackText"
+                     Grid.Column="1"
+                     Text="{Binding StatusFeedbackMessage}"
+                     Foreground="{DynamicResource StatusNeutralForegroundBrush}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+          <Button x:Name="DismissStatusFeedbackButton"
+                  Grid.Column="2"
+                  Classes="hit-target"
+                  Command="{Binding DismissStatusFeedbackCommand}"
+                  ToolTip.Tip="Dismiss status notice"
+                  AutomationProperties.Name="Dismiss settings status notice">
+            <fi:SymbolIcon Symbol="Dismiss"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           AutomationProperties.AccessibilityView="Raw" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <!-- Inline action status feedback banner (error) -->
+      <Border x:Name="StatusErrorFeedbackBanner"
+              IsVisible="{Binding HasErrorStatusFeedback}"
+              Background="{DynamicResource StatusErrorBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusErrorBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="12,8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+          <fi:SymbolIcon Grid.Column="0"
+                         Symbol="ErrorCircle"
+                         IconVariant="Filled"
+                         FontSize="16"
+                         Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock x:Name="StatusErrorFeedbackText"
+                     Grid.Column="1"
+                     Text="{Binding StatusFeedbackMessage}"
+                     Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+          <Button x:Name="DismissStatusErrorFeedbackButton"
+                  Grid.Column="2"
+                  Classes="hit-target"
+                  Command="{Binding DismissStatusFeedbackCommand}"
+                  ToolTip.Tip="Dismiss error notice"
+                  AutomationProperties.Name="Dismiss settings error notice">
+            <fi:SymbolIcon Symbol="Dismiss"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           AutomationProperties.AccessibilityView="Raw" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <!-- =================================================================== -->
+      <!-- 1. Appearance (placed first per #17)                                -->
+      <!-- =================================================================== -->
+      <Border x:Name="AppearanceSection"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
               BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
               BorderThickness="1"
               CornerRadius="8"
-              Padding="16">
+              Padding="16"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Appearance settings">
         <StackPanel Spacing="12">
-          <TextBlock Text="Appearance"
+          <TextBlock x:Name="AppearanceSectionHeading"
+                     Text="Appearance"
                      Classes="heading-2"
                      AutomationProperties.HeadingLevel="2" />
 
@@ -35,44 +142,840 @@
                       AutomationProperties.Name="Theme mode" />
           </Grid>
 
-          <CheckBox Content="Follow Windows accent color"
+          <CheckBox x:Name="FollowAccentCheckBox"
+                    Content="Follow Windows accent color"
                     Classes="hit-target"
                     IsChecked="{Binding FollowSystemAccentColor, Mode=TwoWay}" />
 
           <StackPanel Spacing="4">
-            <CheckBox Content="Use Mica backdrop"
+            <CheckBox x:Name="UseMicaCheckBox"
+                      Content="Use Mica backdrop"
                       Classes="hit-target"
                       IsChecked="{Binding UseMicaBackdrop, Mode=TwoWay}"
                       IsEnabled="{Binding CanToggleMicaBackdrop}" />
-            <TextBlock Text="{Binding MicaBackdropStatusNote}"
+            <TextBlock x:Name="MicaBackdropStatusNoteText"
+                       Text="{Binding MicaBackdropStatusNote}"
                        Classes="caption"
                        IsVisible="{Binding !CanToggleMicaBackdrop}"
                        TextWrapping="Wrap" />
           </StackPanel>
 
-          <Button Content="Reset window layout"
+          <Button x:Name="ResetWindowLayoutButton"
+                  Content="Reset window layout"
                   Classes="hit-target"
+                  HorizontalAlignment="Left"
                   Command="{Binding ResetWindowLayoutCommand}"
                   ToolTip.Tip="Reset window size, position, Inspector width, and log drawer height to defaults" />
         </StackPanel>
       </Border>
 
-      <!-- Diagnostics & Updates -->
-      <Border Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+      <!-- =================================================================== -->
+      <!-- 2. Paths & Output                                                   -->
+      <!-- =================================================================== -->
+      <Border x:Name="PathsAndOutputSection"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
               BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
               BorderThickness="1"
               CornerRadius="8"
-              Padding="16">
-        <StackPanel Spacing="10">
-          <TextBlock Text="Diagnostics &amp; Updates"
+              Padding="16"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Paths and Output settings">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="PathsAndOutputSectionHeading"
+                     Text="Paths &amp; Output"
                      Classes="heading-2"
                      AutomationProperties.HeadingLevel="2" />
-          <CheckBox Content="Enable verbose diagnostic logging (Debug)"
+
+          <Grid ColumnDefinitions="200,*" ColumnSpacing="12">
+            <TextBlock x:Name="TargetGameSelectorLabel"
+                       Grid.Column="0"
+                       Text="Target Game"
+                       VerticalAlignment="Center" />
+            <ComboBox x:Name="TargetGameSelectorComboBox"
+                      Grid.Column="1"
+                      Classes="hit-target"
+                      MinWidth="220"
+                      ItemsSource="{Binding AvailableTargetGames}"
+                      SelectedItem="{Binding SelectedTargetGame, Mode=TwoWay}"
+                      AutomationProperties.LabeledBy="{Binding #TargetGameSelectorLabel}"
+                      AutomationProperties.Name="Target Game for path overrides" />
+          </Grid>
+
+          <!-- Data/ Path Override -->
+          <StackPanel Spacing="4">
+            <TextBlock x:Name="CustomDataPathLabel"
+                       Text="Data/ Path Override"
+                       FontWeight="SemiBold" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBox x:Name="CustomDataPathTextBox"
+                       Grid.Column="0"
+                       Classes="hit-target mono"
+                       PlaceholderText="Auto-detected Steam / GOG Data/ folder"
+                       Text="{Binding CustomDataPath, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                       IsEnabled="{Binding CanEditRunConfiguration}"
+                       AutomationProperties.LabeledBy="{Binding #CustomDataPathLabel}"
+                       AutomationProperties.Name="Custom Data directory override" />
+              <Button x:Name="BrowseCustomDataPathButton"
+                      Grid.Column="1"
+                      Content="Browse…"
+                      Classes="hit-target"
+                      Command="{Binding BrowseCustomDataPathCommand}"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Choose a custom Target Game Data/ folder" />
+              <Button x:Name="ClearCustomDataPathButton"
+                      Grid.Column="2"
+                      Content="Clear"
+                      Classes="hit-target"
+                      Command="{Binding ClearCustomDataPathCommand}"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Clear custom Data/ override and return to auto-detected installation" />
+            </Grid>
+          </StackPanel>
+
+          <!-- Plugins.txt Override -->
+          <StackPanel Spacing="4">
+            <TextBlock x:Name="CustomPluginsTxtPathLabel"
+                       Text="Plugins.txt Override"
+                       FontWeight="SemiBold" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBox x:Name="CustomPluginsTxtPathTextBox"
+                       Grid.Column="0"
+                       Classes="hit-target mono"
+                       PlaceholderText="Default store Plugins.txt (or Load Order directory precedence)"
+                       Text="{Binding CustomPluginsTxtPath, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                       IsEnabled="{Binding CanEditRunConfiguration}"
+                       AutomationProperties.LabeledBy="{Binding #CustomPluginsTxtPathLabel}"
+                       AutomationProperties.Name="Custom Plugins.txt override" />
+              <Button x:Name="BrowseCustomPluginsTxtPathButton"
+                      Grid.Column="1"
+                      Content="Browse…"
+                      Classes="hit-target"
+                      Command="{Binding BrowseCustomPluginsTxtPathCommand}"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Choose a custom Plugins.txt file" />
+              <Button x:Name="ClearCustomPluginsTxtPathButton"
+                      Grid.Column="2"
+                      Content="Clear"
+                      Classes="hit-target"
+                      Command="{Binding ClearCustomPluginsTxtPathCommand}"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Clear custom Plugins.txt override" />
+            </Grid>
+          </StackPanel>
+
+          <!-- Alternate Output Directory -->
+          <Border Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+                  BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12">
+            <StackPanel Spacing="8">
+              <CheckBox x:Name="AlternateOutputEnabledCheckBox"
+                        Content="Use Alternate Output Directory (keep Data/ strictly read-only)"
+                        Classes="hit-target"
+                        IsChecked="{Binding AlternateOutputEnabled, Mode=TwoWay}"
+                        IsEnabled="{Binding CanEditRunConfiguration}" />
+
+              <TextBlock x:Name="AlternateOutputDirLabel"
+                         Text="Alternate Output Directory Path"
+                         Classes="caption" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBox x:Name="AlternateOutputDirTextBox"
+                         Grid.Column="0"
+                         Classes="hit-target mono"
+                         PlaceholderText="Folder outside Data/ for cleaned Plugins or .zip archive"
+                         Text="{Binding AlternateOutputDir, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                         IsEnabled="{Binding CanEditAlternateOutputOptions}"
+                         AutomationProperties.LabeledBy="{Binding #AlternateOutputDirLabel}"
+                         AutomationProperties.Name="Alternate Output Directory path" />
+                <Button x:Name="BrowseAlternateOutputDirButton"
+                        Grid.Column="1"
+                        Content="Browse…"
+                        Classes="hit-target"
+                        Command="{Binding BrowseAlternateOutputDirCommand}"
+                        ToolTip.ShowOnDisabled="True"
+                        ToolTip.Tip="Choose an Alternate Output Directory outside Data/" />
+                <Button x:Name="ClearAlternateOutputDirButton"
+                        Grid.Column="2"
+                        Content="Clear"
+                        Classes="hit-target"
+                        Command="{Binding ClearAlternateOutputDirCommand}"
+                        ToolTip.ShowOnDisabled="True"
+                        ToolTip.Tip="Clear Alternate Output Directory path" />
+              </Grid>
+
+              <CheckBox x:Name="AlternateOutputZipCheckBox"
+                        Content="Package cleaned Plugins as a mod-manager .zip archive (flat archive root)"
+                        Classes="hit-target"
+                        IsChecked="{Binding AlternateOutputZip, Mode=TwoWay}"
+                        IsEnabled="{Binding CanEditAlternateOutputOptions}" />
+
+              <Border x:Name="AlternateOutputValidationErrorBanner"
+                      IsVisible="{Binding HasAlternateOutputValidationError}"
+                      Background="{DynamicResource StatusErrorBackgroundBrush}"
+                      BorderBrush="{DynamicResource StatusErrorBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="4"
+                      Padding="10,6">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                  <fi:SymbolIcon Grid.Column="0"
+                                 Symbol="ErrorCircle"
+                                 IconVariant="Filled"
+                                 FontSize="15"
+                                 Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                                 VerticalAlignment="Center"
+                                 AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock x:Name="AlternateOutputValidationErrorText"
+                             Grid.Column="1"
+                             Text="{Binding AlternateOutputValidationError}"
+                             Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                             FontSize="12"
+                             TextWrapping="Wrap" />
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- Custom LOOT userlist.yaml Override -->
+          <StackPanel Spacing="4">
+            <TextBlock x:Name="CustomLootUserlistPathLabel"
+                       Text="Custom LOOT userlist.yaml Override"
+                       FontWeight="SemiBold" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBox x:Name="CustomLootUserlistPathTextBox"
+                       Grid.Column="0"
+                       Classes="hit-target mono"
+                       PlaceholderText="Optional explicit userlist.yaml path (otherwise auto-discovers LOOT/MO2 or Vortex)"
+                       Text="{Binding CustomLootUserlistPath, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                       IsEnabled="{Binding CanEditRunConfiguration}"
+                       AutomationProperties.LabeledBy="{Binding #CustomLootUserlistPathLabel}"
+                       AutomationProperties.Name="Custom LOOT userlist.yaml override" />
+              <Button x:Name="BrowseCustomLootUserlistPathButton"
+                      Grid.Column="1"
+                      Content="Browse…"
+                      Classes="hit-target"
+                      Command="{Binding BrowseCustomLootUserlistPathCommand}"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Choose a custom LOOT userlist.yaml file" />
+              <Button x:Name="ClearCustomLootUserlistPathButton"
+                      Grid.Column="2"
+                      Content="Clear"
+                      Classes="hit-target"
+                      Command="{Binding ClearCustomLootUserlistPathCommand}"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Clear custom LOOT userlist.yaml override" />
+            </Grid>
+          </StackPanel>
+
+          <!-- Compact MO2 & Vortex Setup Guidance -->
+          <Border x:Name="ModManagerGuidanceCard"
+                  Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+                  BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12">
+            <StackPanel Spacing="6">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <fi:SymbolIcon Symbol="Info"
+                               IconVariant="Regular"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock Text="Mod Manager Setup Guidance (MO2 &amp; Vortex)"
+                           Classes="heading-3"
+                           AutomationProperties.HeadingLevel="3" />
+              </StackPanel>
+
+              <TextBlock x:Name="Mo2SetupGuidanceText"
+                         Text="{Binding Mo2SetupGuidanceSummary}"
+                         Classes="caption"
+                         TextWrapping="Wrap" />
+              <TextBlock x:Name="VortexSetupGuidanceText"
+                         Text="{Binding VortexSetupGuidanceSummary}"
+                         Classes="caption"
+                         TextWrapping="Wrap" />
+
+              <Button x:Name="OpenModManagerSetupGuideButton"
+                      Classes="hit-target"
+                      HorizontalAlignment="Left"
+                      Command="{Binding OpenModManagerSetupGuideCommand}"
+                      ToolTip.Tip="Open MO2 and Vortex registration guidance on GitHub">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <fi:SymbolIcon Symbol="Globe"
+                                 IconVariant="Regular"
+                                 FontSize="14"
+                                 VerticalAlignment="Center"
+                                 AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock Text="Open MO2 &amp; Vortex Setup Guide" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- =================================================================== -->
+      <!-- 3. Backups                                                          -->
+      <!-- =================================================================== -->
+      <Border x:Name="BackupsSection"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="16"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Backups settings">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="BackupsSectionHeading"
+                     Text="Backups"
+                     Classes="heading-2"
+                     AutomationProperties.HeadingLevel="2" />
+
+          <CheckBox x:Name="BackupEnabledCheckBox"
+                    Content="Create copy-first Backups before in-place Plugin modifications (recommended)"
                     Classes="hit-target"
-                    IsChecked="{Binding VerboseDiagnosticLogging, Mode=TwoWay}" />
-          <CheckBox Content="Check for application updates on launch"
+                    IsChecked="{Binding BackupEnabled, Mode=TwoWay}"
+                    IsEnabled="{Binding CanEditRunConfiguration}" />
+
+          <!-- Prominent inline safety warning when Backups are disabled -->
+          <Border x:Name="BackupDisabledWarningBanner"
+                  IsVisible="{Binding IsBackupDisabledWarning}"
+                  Background="{DynamicResource StatusWarningBackgroundBrush}"
+                  BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="10,8">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <fi:SymbolIcon Grid.Column="0"
+                             Symbol="Warning"
+                             IconVariant="Filled"
+                             FontSize="16"
+                             Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                             VerticalAlignment="Top"
+                             Margin="0,1,0,0"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock x:Name="BackupDisabledWarningText"
+                         Grid.Column="1"
+                         Text="{Binding BackupDisabledWarningMessage}"
+                         Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                         FontSize="12"
+                         FontWeight="SemiBold"
+                         TextWrapping="Wrap" />
+            </Grid>
+          </Border>
+
+          <!-- Backup Root Override -->
+          <StackPanel Spacing="4">
+            <TextBlock x:Name="BackupRootOverrideLabel"
+                       Text="Backup Root Override"
+                       FontWeight="SemiBold" />
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBox x:Name="BackupRootOverrideTextBox"
+                       Grid.Column="0"
+                       Classes="hit-target mono"
+                       PlaceholderText="Default: &lt;AppConfigRoot&gt;\backups"
+                       Text="{Binding BackupRootOverride, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                       IsEnabled="{Binding CanEditRunConfiguration}"
+                       AutomationProperties.LabeledBy="{Binding #BackupRootOverrideLabel}"
+                       AutomationProperties.Name="Backup root directory override" />
+              <Button x:Name="BrowseBackupRootOverrideButton"
+                      Grid.Column="1"
+                      Content="Browse…"
+                      Classes="hit-target"
+                      Command="{Binding BrowseBackupRootOverrideCommand}"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Choose a custom Backup root directory outside Data/" />
+              <Button x:Name="ClearBackupRootOverrideButton"
+                      Grid.Column="2"
+                      Content="Clear"
+                      Classes="hit-target"
+                      Command="{Binding ClearBackupRootOverrideCommand}"
+                      ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Reset Backup root to &lt;AppConfigRoot&gt;\backups" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="Resolved root:" Classes="caption" />
+              <SelectableTextBlock x:Name="EffectiveBackupRootText"
+                                   Text="{Binding EffectiveBackupRootDisplay}"
+                                   Classes="tabular-mono"
+                                   FontSize="12" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Warning when Backup root lies inside Data/ -->
+          <Border x:Name="BackupRootInsideDataWarningBanner"
+                  IsVisible="{Binding IsBackupRootInsideDataWarning}"
+                  Background="{DynamicResource StatusWarningBackgroundBrush}"
+                  BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="10,8">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <fi:SymbolIcon Grid.Column="0"
+                             Symbol="Warning"
+                             IconVariant="Filled"
+                             FontSize="16"
+                             Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                             VerticalAlignment="Top"
+                             Margin="0,1,0,0"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock x:Name="BackupRootInsideDataWarningText"
+                         Grid.Column="1"
+                         Text="{Binding BackupRootInsideDataWarningMessage}"
+                         Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                         FontSize="12"
+                         TextWrapping="Wrap" />
+            </Grid>
+          </Border>
+
+          <!-- Retention count (1..N or Unlimited) -->
+          <StackPanel Spacing="6">
+            <TextBlock x:Name="BackupRetentionLabel"
+                       Text="Per-Plugin Retention Policy"
+                       FontWeight="SemiBold" />
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <CheckBox x:Name="BackupRetentionUnlimitedCheckBox"
+                        Content="Unlimited Backups"
+                        Classes="hit-target"
+                        IsChecked="{Binding IsBackupRetentionUnlimited, Mode=TwoWay}"
+                        IsEnabled="{Binding CanEditRunConfiguration}" />
+
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button x:Name="DecrementBackupRetentionButton"
+                        Content="−"
+                        Classes="hit-target"
+                        Command="{Binding DecrementBackupRetentionCommand}"
+                        ToolTip.Tip="Decrease retention count"
+                        AutomationProperties.Name="Decrease Backup retention count" />
+                <TextBox x:Name="BackupRetentionCountTextBox"
+                         Classes="hit-target tabular-mono"
+                         Width="76"
+                         HorizontalContentAlignment="Center"
+                         Text="{Binding BackupRetentionCountText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                         IsEnabled="{Binding CanEditBackupRetentionCount}"
+                         AutomationProperties.LabeledBy="{Binding #BackupRetentionLabel}"
+                         AutomationProperties.Name="Backup retention count per Plugin" />
+                <Button x:Name="IncrementBackupRetentionButton"
+                        Content="+"
+                        Classes="hit-target"
+                        Command="{Binding IncrementBackupRetentionCommand}"
+                        ToolTip.Tip="Increase retention count"
+                        AutomationProperties.Name="Increase Backup retention count" />
+              </StackPanel>
+            </StackPanel>
+
+            <TextBlock x:Name="BackupRetentionSummaryText"
+                       Text="{Binding BackupRetentionSummary}"
+                       Classes="caption"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- =================================================================== -->
+      <!-- 4. Execution & LOOT                                                 -->
+      <!-- =================================================================== -->
+      <Border x:Name="ExecutionAndLootSection"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="16"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Execution and LOOT settings">
+        <StackPanel Spacing="10">
+          <TextBlock x:Name="ExecutionAndLootSectionHeading"
+                     Text="Execution &amp; LOOT"
+                     Classes="heading-2"
+                     AutomationProperties.HeadingLevel="2" />
+
+          <StackPanel Spacing="2">
+            <CheckBox x:Name="SkipLootVerifiedCleanCheckBox"
+                      Content="Skip LOOT-verified clean Plugins"
+                      Classes="hit-target"
+                      IsChecked="{Binding SkipLootVerifiedClean, Mode=TwoWay}"
+                      IsEnabled="{Binding CanEditRunConfiguration}" />
+            <TextBlock Text="Marks queued Plugins whose pre-clean CRC-32 matches a LOOT clean entry as Skipped in pre-flight while letting downstream dependents proceed."
+                       Classes="caption"
+                       Margin="28,0,0,0"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <StackPanel Spacing="2">
+            <CheckBox x:Name="StopOnFirstErrorCheckBox"
+                      Content="Stop on first error"
+                      Classes="hit-target"
+                      IsChecked="{Binding StopOnFirstError, Mode=TwoWay}"
+                      IsEnabled="{Binding CanEditRunConfiguration}" />
+            <TextBlock Text="Halts remaining Plugins in the Cleaning Queue if any Plugin fails instead of continuing to subsequent items."
+                       Classes="caption"
+                       Margin="28,0,0,0"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <StackPanel Spacing="2">
+            <CheckBox x:Name="LootAutoCheckOnLaunchCheckBox"
+                      Content="Check LOOT masterlist updates on launch"
+                      Classes="hit-target"
+                      IsChecked="{Binding LootAutoCheckOnLaunch, Mode=TwoWay}"
+                      IsEnabled="{Binding CanEditRunConfiguration}" />
+            <TextBlock Text="Non-blocking background check against LOOT v0.29 masterlists (turn off for strictly offline operation)."
+                       Classes="caption"
+                       Margin="28,0,0,0"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <StackPanel Spacing="2">
+            <CheckBox x:Name="EnableLootUserlistCheckBox"
+                      Content="Enable LOOT userlist.yaml"
+                      Classes="hit-target"
+                      IsChecked="{Binding EnableLootUserlist, Mode=TwoWay}"
+                      IsEnabled="{Binding CanEditRunConfiguration}" />
+            <TextBlock Text="Layers read-only userlist.yaml metadata over the masterlist (priority: custom override -&gt; LOOT/MO2 -&gt; Vortex)."
+                       Classes="caption"
+                       Margin="28,0,0,0"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- =================================================================== -->
+      <!-- 5. Diagnostics & Logging                                            -->
+      <!-- =================================================================== -->
+      <Border x:Name="DiagnosticsAndLoggingSection"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="16"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Diagnostics and Logging settings">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="DiagnosticsAndLoggingSectionHeading"
+                     Text="Diagnostics &amp; Logging"
+                     Classes="heading-2"
+                     AutomationProperties.HeadingLevel="2" />
+
+          <StackPanel Spacing="2">
+            <CheckBox x:Name="VerboseDiagnosticLoggingCheckBox"
+                      Content="Enable verbose diagnostic logging (Debug)"
+                      Classes="hit-target"
+                      IsChecked="{Binding VerboseDiagnosticLogging, Mode=TwoWay}" />
+            <TextBlock x:Name="LoggingLevelStatusTextBlock"
+                       Text="{Binding LoggingLevelStatusText}"
+                       Classes="caption"
+                       Margin="28,0,0,0"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="OpenLogsFolderButton"
                     Classes="hit-target"
-                    IsChecked="{Binding CheckForAppUpdatesOnLaunch, Mode=TwoWay}" />
+                    Command="{Binding OpenLogsFolderCommand}"
+                    ToolTip.ShowOnDisabled="True"
+                    ToolTip.Tip="Open the application logs folder in File Explorer">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <fi:SymbolIcon Symbol="FolderOpen"
+                               IconVariant="Regular"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock Text="Open Logs Folder" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button x:Name="ExportDiagnosticBundleButton"
+                    Classes="hit-target"
+                    Command="{Binding ExportDiagnosticBundleCommand}"
+                    ToolTip.ShowOnDisabled="True"
+                    ToolTip.Tip="Preview and export a redacted Diagnostic Bundle (.zip) containing logs, configuration, and latest Cleaning Report">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <fi:SymbolIcon Symbol="FolderZip"
+                               IconVariant="Regular"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock Text="Export Diagnostic Bundle (.zip)" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button x:Name="RevealLastExportedBundleButton"
+                    Classes="hit-target"
+                    IsVisible="{Binding HasLastExportedBundle}"
+                    Command="{Binding RevealLastExportedBundleCommand}"
+                    ToolTip.Tip="Reveal the last exported Diagnostic Bundle in File Explorer">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <fi:SymbolIcon Symbol="Open"
+                               IconVariant="Regular"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock Text="Reveal Bundle" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+
+          <!-- Read-only log & report paths and retention summary -->
+          <Border Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+                  BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Storage Paths &amp; Retention (Read-Only)"
+                         Classes="heading-3"
+                         AutomationProperties.HeadingLevel="3" />
+
+              <StackPanel Spacing="2">
+                <TextBlock Text="Logs Folder" Classes="caption" />
+                <SelectableTextBlock x:Name="LogsDirectoryPathText"
+                                     Text="{Binding LogsDirectoryPath}"
+                                     Classes="tabular-mono"
+                                     FontSize="12"
+                                     TextWrapping="Wrap" />
+                <TextBlock x:Name="LogRetentionSummaryText"
+                           Text="{Binding LogRetentionSummary}"
+                           Classes="caption"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+
+              <StackPanel Spacing="2">
+                <TextBlock Text="Cleaning Reports Folder" Classes="caption" />
+                <SelectableTextBlock x:Name="ReportsDirectoryPathText"
+                                     Text="{Binding ReportsDirectoryPath}"
+                                     Classes="tabular-mono"
+                                     FontSize="12"
+                                     TextWrapping="Wrap" />
+                <TextBlock x:Name="ReportRetentionSummaryText"
+                           Text="{Binding ReportRetentionSummary}"
+                           Classes="caption"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+
+              <StackPanel Spacing="2">
+                <TextBlock Text="Configuration Root" Classes="caption" />
+                <SelectableTextBlock x:Name="ConfigRootSummaryText"
+                                     Text="{Binding ConfigRootSummary}"
+                                     Classes="tabular-mono"
+                                     FontSize="12"
+                                     TextWrapping="Wrap" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- =================================================================== -->
+      <!-- 6. About & Licenses / Updates (bottom of Settings per #15)          -->
+      <!-- =================================================================== -->
+      <Border x:Name="AboutAndLicensesSection"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="16"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="About, Licenses, and Updates">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="AboutAndLicensesSectionHeading"
+                     Text="About &amp; Licenses"
+                     Classes="heading-2"
+                     AutomationProperties.HeadingLevel="2" />
+
+          <!-- Version & License Header -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="AutoQACNative" FontWeight="SemiBold" FontSize="15" />
+                <TextBlock x:Name="AppVersionDisplayText"
+                           Text="{Binding AppVersionDisplay}"
+                           Classes="tabular-mono"
+                           FontWeight="SemiBold"
+                           FontSize="15" />
+              </StackPanel>
+              <TextBlock x:Name="AppBuildMetadataText"
+                         Text="{Binding AppBuildMetadata}"
+                         Classes="caption tabular-mono" />
+            </StackPanel>
+
+            <Border Grid.Column="1"
+                    Background="{DynamicResource StatusNeutralBackgroundBrush}"
+                    BorderBrush="{DynamicResource StatusNeutralBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="8,3"
+                    VerticalAlignment="Center">
+              <TextBlock x:Name="LicenseBadgeText"
+                         Text="{Binding LicenseName}"
+                         Foreground="{DynamicResource StatusNeutralForegroundBrush}"
+                         FontSize="12"
+                         FontWeight="SemiBold" />
+            </Border>
+          </Grid>
+
+          <TextBlock Text="{Binding LicenseAttributionNote}"
+                     Classes="caption"
+                     TextWrapping="Wrap" />
+
+          <!-- GPLv3 §6(d) Corresponding Source Link & Legal Document Viewers -->
+          <StackPanel Spacing="6">
+            <SelectableTextBlock x:Name="CorrespondingSourceUrlText"
+                                 Text="{Binding CorrespondingSourceUrlDisplay}"
+                                 Classes="tabular-mono"
+                                 FontSize="12"
+                                 TextWrapping="Wrap" />
+
+            <WrapPanel Orientation="Horizontal">
+              <Button x:Name="OpenCorrespondingSourceButton"
+                      Classes="hit-target"
+                      Margin="0,0,8,6"
+                      Command="{Binding OpenCorrespondingSourceCommand}"
+                      ToolTip.Tip="Open exact GitHub Release tag corresponding source (GPLv3 §6(d))">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <fi:SymbolIcon Symbol="Globe"
+                                 IconVariant="Regular"
+                                 FontSize="14"
+                                 VerticalAlignment="Center"
+                                 AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock Text="Corresponding Source (GitHub)" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button x:Name="ViewLicenseButton"
+                      Classes="hit-target"
+                      Margin="0,0,8,6"
+                      Command="{Binding ViewLicenseCommand}"
+                      ToolTip.Tip="View shipped GPL-3.0-only LICENSE text">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <fi:SymbolIcon Symbol="Document"
+                                 IconVariant="Regular"
+                                 FontSize="14"
+                                 VerticalAlignment="Center"
+                                 AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock Text="View LICENSE" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button x:Name="ViewThirdPartyNoticesButton"
+                      Classes="hit-target"
+                      Margin="0,0,0,6"
+                      Command="{Binding ViewThirdPartyNoticesCommand}"
+                      ToolTip.Tip="View third-party dependency and LOOT masterlist license notices">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <fi:SymbolIcon Symbol="Document"
+                                 IconVariant="Regular"
+                                 FontSize="14"
+                                 VerticalAlignment="Center"
+                                 AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock Text="View THIRD-PARTY-NOTICES.txt" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </WrapPanel>
+          </StackPanel>
+
+          <!-- Application Updates (notify-only) -->
+          <Border Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+                  BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12">
+            <StackPanel Spacing="10">
+              <TextBlock Text="Application Updates (Notify-Only)"
+                         Classes="heading-3"
+                         AutomationProperties.HeadingLevel="3" />
+
+              <CheckBox x:Name="CheckForAppUpdatesOnLaunchCheckBox"
+                        Content="Check for updates on launch (24-hour throttled background check)"
+                        Classes="hit-target"
+                        IsChecked="{Binding CheckForAppUpdatesOnLaunch, Mode=TwoWay}" />
+
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button x:Name="CheckForUpdatesButton"
+                        Classes="hit-target"
+                        Command="{Binding CheckForUpdatesCommand}"
+                        ToolTip.ShowOnDisabled="True"
+                        ToolTip.Tip="Query GitHub Releases for a newer version (notify-only; never auto-downloads)">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <fi:SymbolIcon Symbol="ArrowSync"
+                                   IconVariant="Regular"
+                                   FontSize="14"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock Text="Check for Updates" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+
+                <StackPanel Orientation="Horizontal"
+                            Spacing="6"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding HasUpdateCheckStatusMessage}">
+                  <fi:SymbolIcon Symbol="ErrorCircle"
+                                 IconVariant="Filled"
+                                 FontSize="14"
+                                 Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                                 VerticalAlignment="Center"
+                                 IsVisible="{Binding IsUpdateCheckError}"
+                                 AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock x:Name="UpdateCheckStatusText"
+                             Text="{Binding UpdateCheckStatusMessage}"
+                             VerticalAlignment="Center"
+                             TextWrapping="Wrap"
+                             FontSize="12" />
+                </StackPanel>
+              </StackPanel>
+
+              <!-- Available Update Callout (Open Release Page / Dismiss this version) -->
+              <Border x:Name="AvailableUpdateCard"
+                      IsVisible="{Binding HasAvailableUpdate}"
+                      Background="{DynamicResource StatusDryRunBackgroundBrush}"
+                      BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="4"
+                      Padding="10,8">
+                <StackPanel Spacing="8">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <fi:SymbolIcon Symbol="Info"
+                                   IconVariant="Filled"
+                                   FontSize="15"
+                                   Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock x:Name="AvailableUpdateVersionText"
+                               Text="{Binding AvailableUpdateVersionLabel}"
+                               Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                               FontWeight="SemiBold"
+                               FontSize="13" />
+                  </StackPanel>
+
+                  <TextBlock x:Name="AvailableUpdateSummaryText"
+                             IsVisible="{Binding AvailableUpdateSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                             Text="{Binding AvailableUpdateSummary}"
+                             Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                             FontSize="12"
+                             TextWrapping="Wrap" />
+
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="OpenAvailableUpdateReleaseButton"
+                            Content="Open Release Page"
+                            Classes="hit-target"
+                            Command="{Binding OpenAvailableUpdateReleaseCommand}"
+                            ToolTip.Tip="Open the GitHub Release page in your browser" />
+                    <Button x:Name="DismissAvailableUpdateButton"
+                            Content="Dismiss this version"
+                            Classes="hit-target"
+                            Command="{Binding DismissAvailableUpdateCommand}"
+                            ToolTip.ShowOnDisabled="True"
+                            ToolTip.Tip="Hide notifications for this version until a newer release is published" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
         </StackPanel>
       </Border>
     </StackPanel>
