@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-audit:
+    name: Build, Test & License Audit (win-x64 / net10.0)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify .NET SDK info
+        run: dotnet --info
+
+      - name: Restore solution
+        run: dotnet restore AutoQACNative.slnx
+
+      - name: Build solution (Release)
+        run: dotnet build AutoQACNative.slnx -c Release
+
+      - name: Test AutoQACNative.Core.Tests
+        run: dotnet test -c Release --project tests/AutoQACNative.Core.Tests/AutoQACNative.Core.Tests.csproj
+
+      - name: Test AutoQACNative.Games.Skyrim.Tests
+        run: dotnet test -c Release --project tests/AutoQACNative.Games.Skyrim.Tests/AutoQACNative.Games.Skyrim.Tests.csproj
+
+      - name: Test AutoQACNative.Games.Fallout4.Tests
+        run: dotnet test -c Release --project tests/AutoQACNative.Games.Fallout4.Tests/AutoQACNative.Games.Fallout4.Tests.csproj
+
+      - name: Test AutoQACNative.App.Tests
+        run: dotnet test -c Release --project tests/AutoQACNative.App.Tests/AutoQACNative.App.Tests.csproj
+
+      - name: Test AutoQACNative.Parity.Tests (Category=Golden)
+        run: dotnet test -c Release --project tests/AutoQACNative.Parity.Tests/AutoQACNative.Parity.Tests.csproj --filter-trait "Category=Golden"
+
+      - name: Audit GPL-3.0-only licenses & verify deterministic THIRD-PARTY-NOTICES.txt
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $noticesPath = 'artifacts/ci/THIRD-PARTY-NOTICES.txt'
+          pwsh -NoProfile -File scripts/audit-licenses.ps1 -OutputPath $noticesPath
+          pwsh -NoProfile -File scripts/audit-licenses.ps1 -CheckPath $noticesPath -SkipRestore
+
+      - name: Run license audit negative & unit tests
+        run: pwsh -NoProfile -File scripts/test-audit-licenses.ps1
+
+      - name: Upload generated THIRD-PARTY-NOTICES.txt
+        if: always() && hashFiles('artifacts/ci/THIRD-PARTY-NOTICES.txt') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: third-party-notices
+          path: artifacts/ci/THIRD-PARTY-NOTICES.txt
+          retention-days: 7

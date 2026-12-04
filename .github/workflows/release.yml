@@ -1,0 +1,359 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Semantic version to package for dry-run (without leading 'v', e.g. 1.0.0 or 1.0.0-rc.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-package:
+    name: Build, Test, Audit & Package (win-x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      zip_name: ${{ steps.meta.outputs.zip_name }}
+      commit_sha: ${{ steps.meta.outputs.commit_sha }}
+      unsigned_artifact_id: ${{ steps.upload_unsigned.outputs.artifact-id }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve and validate release version
+        id: meta
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ('${{ github.event_name }}' -eq 'push') {
+            $raw = '${{ github.ref_name }}'
+          }
+          else {
+            $raw = '${{ inputs.version }}'
+          }
+
+          $normalized = $raw.Trim()
+          if ($normalized.StartsWith('v', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $normalized = $normalized.Substring(1)
+          }
+
+          if ($normalized -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?$') {
+            throw "Invalid SemVer release version '$raw'."
+          }
+
+          $isPrerelease = if ($normalized.Contains('-')) { 'true' } else { 'false' }
+          $tagName = "v$normalized"
+          $zipName = "AutoQACNative-$tagName-win-x64.zip"
+
+          "version=$normalized" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag_name=$tagName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "is_prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "commit_sha=${{ github.sha }}" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Restore solution
+        run: dotnet restore AutoQACNative.slnx
+
+      - name: Build solution (Release)
+        run: dotnet build AutoQACNative.slnx -c Release
+
+      - name: Test AutoQACNative.Core.Tests
+        run: dotnet test -c Release --project tests/AutoQACNative.Core.Tests/AutoQACNative.Core.Tests.csproj
+
+      - name: Test AutoQACNative.Games.Skyrim.Tests
+        run: dotnet test -c Release --project tests/AutoQACNative.Games.Skyrim.Tests/AutoQACNative.Games.Skyrim.Tests.csproj
+
+      - name: Test AutoQACNative.Games.Fallout4.Tests
+        run: dotnet test -c Release --project tests/AutoQACNative.Games.Fallout4.Tests/AutoQACNative.Games.Fallout4.Tests.csproj
+
+      - name: Test AutoQACNative.App.Tests
+        run: dotnet test -c Release --project tests/AutoQACNative.App.Tests/AutoQACNative.App.Tests.csproj
+
+      - name: Test AutoQACNative.Parity.Tests (Category=Golden)
+        run: dotnet test -c Release --project tests/AutoQACNative.Parity.Tests/AutoQACNative.Parity.Tests.csproj --filter-trait "Category=Golden"
+
+      - name: Audit GPL-3.0-only licenses & verify deterministic THIRD-PARTY-NOTICES.txt
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $noticesPath = 'artifacts/release-notices/THIRD-PARTY-NOTICES.txt'
+          pwsh -NoProfile -File scripts/audit-licenses.ps1 -OutputPath $noticesPath
+          pwsh -NoProfile -File scripts/audit-licenses.ps1 -CheckPath $noticesPath -SkipRestore
+          pwsh -NoProfile -File scripts/test-audit-licenses.ps1
+
+      - name: Publish and package win-x64 release zip
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          pwsh -NoProfile -File scripts/package-release.ps1 `
+            -Version '${{ steps.meta.outputs.version }}' `
+            -OutputDir 'artifacts/release' `
+            -CommitSha '${{ github.sha }}' `
+            -SkipLicenseAudit `
+            -ThirdPartyNoticesPath 'artifacts/release-notices/THIRD-PARTY-NOTICES.txt'
+
+      - name: Upload unsigned release bundle
+        id: upload_unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-unsigned
+          path: |
+            artifacts/release/${{ steps.meta.outputs.zip_name }}
+            artifacts/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-signpath:
+    name: Code Sign via SignPath Foundation (Opt-In)
+    needs:
+      - build-and-package
+    if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Validate SignPath configuration
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $required = @(
+            'SIGNPATH_API_TOKEN',
+            'SIGNPATH_ORGANIZATION_ID',
+            'SIGNPATH_PROJECT_SLUG',
+            'SIGNPATH_SIGNING_POLICY_SLUG'
+          )
+          $missing = @($required | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) })
+          if ($missing.Count -gt 0) {
+            throw "SIGNPATH_ENABLED is 'true' but required SignPath settings are missing: $($missing -join ', ')"
+          }
+
+      - name: Submit signing request to SignPath Foundation
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'zip-archive' }}
+          github-artifact-id: ${{ needs.build-and-package.outputs.unsigned_artifact_id }}
+          wait-for-completion: true
+          output-artifact-download-path: artifacts/signed-download/${{ needs.build-and-package.outputs.zip_name }}
+
+      - name: Verify Authenticode signature & re-package signed release with SHA256SUMS.txt
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zipName = '${{ needs.build-and-package.outputs.zip_name }}'
+          $signedZip = "artifacts/signed-download/$zipName"
+          $extractDir = 'artifacts/signed-extract'
+          Expand-Archive -LiteralPath $signedZip -DestinationPath $extractDir -Force
+
+          # Handle both direct single-root zips and GitHub Actions outer-artifact wrapped zips
+          $payloadRoot = Join-Path $extractDir 'AutoQACNative'
+          if (-not (Test-Path -LiteralPath (Join-Path $payloadRoot 'AutoQACNative.exe') -PathType Leaf)) {
+            $nestedZip = Join-Path $extractDir $zipName
+            if (Test-Path -LiteralPath $nestedZip -PathType Leaf) {
+              $innerDir = Join-Path $extractDir 'inner'
+              Expand-Archive -LiteralPath $nestedZip -DestinationPath $innerDir -Force
+              $payloadRoot = Join-Path $innerDir 'AutoQACNative'
+            }
+          }
+
+          $signedExe = Join-Path $payloadRoot 'AutoQACNative.exe'
+          $sig = Get-AuthenticodeSignature -LiteralPath $signedExe
+          if ($sig.Status -ne 'Valid') {
+            throw "Authenticode signature check failed for '$signedExe': Status=$($sig.Status), Message=$($sig.StatusMessage)"
+          }
+          Write-Host "Verified Authenticode signature on AutoQACNative.exe: Subject=$($sig.SignerCertificate.Subject)"
+
+          pwsh -NoProfile -File scripts/package-release.ps1 `
+            -Version '${{ needs.build-and-package.outputs.version }}' `
+            -OutputDir 'artifacts/release-signed' `
+            -CommitSha '${{ needs.build-and-package.outputs.commit_sha }}' `
+            -SkipPublish `
+            -PublishDir $payloadRoot `
+            -SkipLicenseAudit `
+            -ThirdPartyNoticesPath (Join-Path $payloadRoot 'THIRD-PARTY-NOTICES.txt')
+
+      - name: Upload signed release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-signed
+          path: |
+            artifacts/release-signed/${{ needs.build-and-package.outputs.zip_name }}
+            artifacts/release-signed/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Publish GitHub Release
+    needs:
+      - build-and-package
+      - sign-signpath
+    if: ${{ always() && needs.build-and-package.result == 'success' && (needs.sign-signpath.result == 'success' || needs.sign-signpath.result == 'skipped') }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download signed release bundle
+        if: ${{ needs.sign-signpath.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: release-signed
+          path: artifacts/final
+
+      - name: Download unsigned release bundle
+        if: ${{ needs.sign-signpath.result == 'skipped' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: release-unsigned
+          path: artifacts/final
+
+      - name: Verify SHA256SUMS.txt and generate release notes
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '${{ needs.build-and-package.outputs.version }}'
+          $tagName = '${{ needs.build-and-package.outputs.tag_name }}'
+          $zipName = '${{ needs.build-and-package.outputs.zip_name }}'
+          $commitSha = '${{ needs.build-and-package.outputs.commit_sha }}'
+          $repo = '${{ github.repository }}'
+          $isSigned = ('${{ needs.sign-signpath.result }}' -eq 'success')
+
+          $zipPath = Join-Path 'artifacts/final' $zipName
+          $sumsPath = Join-Path 'artifacts/final' 'SHA256SUMS.txt'
+
+          $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expectedLine = "$actualHash  $zipName"
+          $sumsContent = (Get-Content -LiteralPath $sumsPath -Raw).Trim()
+          if ($sumsContent -ne $expectedLine) {
+            throw "SHA256SUMS.txt mismatch! Expected '$expectedLine', got '$sumsContent'."
+          }
+
+          $signingSection = if ($isSigned) {
+            @"
+          ### Code Signing & Checksum Verification
+          This release is code-signed via [SignPath Foundation](https://signpath.org/). Verify the download checksum before extracting:
+          "@
+          }
+          else {
+            @"
+          ### Windows SmartScreen & Checksum Verification (Unsigned Build)
+          This release is **unsigned** (pending code-signing enrollment). Windows SmartScreen may display a *"Windows protected your PC"* warning on first launch.
+
+          Before running ``AutoQACNative.exe``, verify that the SHA-256 checksum of your download matches ``SHA256SUMS.txt`` on this official GitHub Release:
+          "@
+          }
+
+          $smartScreenFollowup = if ($isSigned) {
+            ''
+          }
+          else {
+            @"
+
+
+          Once the hash matches ``$actualHash``, click **More info** -> **Run anyway** in the SmartScreen prompt.
+          "@
+          }
+
+          $notes = @"
+          ## AutoQACNative $tagName (win-x64)
+
+          Self-contained multi-file Windows x64 desktop build (no separate .NET 10 runtime installation required).
+          Extract the single-root ``AutoQACNative\`` folder to an independent tools directory (for example ``C:\Tools\AutoQACNative\``) — do not extract inside ``Program Files``, a game's ``Data\`` directory, or Mod Organizer 2's ``mods\`` directory.
+
+          $signingSection
+
+          ``````powershell
+          (Get-FileHash -Algorithm SHA256 .\$zipName).Hash.ToLowerInvariant()
+          ``````
+
+          Expected SHA-256 (``SHA256SUMS.txt``):
+
+          ``````text
+          $actualHash  $zipName
+          ``````$smartScreenFollowup
+
+          ### License & Corresponding Source (GPLv3 §6(d))
+          AutoQACNative is licensed under **GPL-3.0-only** (full license text in ``LICENSE`` and dependency attributions in ``THIRD-PARTY-NOTICES.txt`` inside the archive).
+          - Corresponding source tree: https://github.com/$repo/tree/$tagName (commit ``$commitSha``)
+          - Corresponding source archive: https://github.com/$repo/archive/refs/tags/$tagName.zip
+
+          ### Nexus Mods Mirror Verification
+          If you downloaded AutoQACNative from Nexus Mods, confirm that the archive filename (``$zipName``) and SHA-256 hash match this canonical GitHub Release tag (https://github.com/$repo/releases/tag/$tagName). Official Nexus Mods uploads mirror the exact CI-built GitHub Release archive without rebuilding.
+          "@
+
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) 'artifacts/release-notes.md'), $notes + "`n", $utf8NoBom)
+
+      - name: Upload dry-run release bundle (workflow_dispatch)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run-${{ needs.build-and-package.outputs.tag_name }}
+          path: |
+            artifacts/final/${{ needs.build-and-package.outputs.zip_name }}
+            artifacts/final/SHA256SUMS.txt
+            artifacts/release-notes.md
+          retention-days: 14
+
+      - name: Create or update GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tagName = '${{ needs.build-and-package.outputs.tag_name }}'
+          $zipPath = 'artifacts/final/${{ needs.build-and-package.outputs.zip_name }}'
+          $sumsPath = 'artifacts/final/SHA256SUMS.txt'
+          $notesPath = 'artifacts/release-notes.md'
+
+          $ghArgs = @(
+            'release', 'create', $tagName,
+            $zipPath,
+            $sumsPath,
+            '--title', "AutoQACNative $tagName",
+            '--notes-file', $notesPath,
+            '--verify-tag'
+          )
+          if ('${{ needs.build-and-package.outputs.is_prerelease }}' -eq 'true') {
+            $ghArgs += '--prerelease'
+          }
+
+          & gh @ghArgs
