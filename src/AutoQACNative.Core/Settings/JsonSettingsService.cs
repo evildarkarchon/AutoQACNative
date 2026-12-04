@@ -28,9 +28,13 @@ public sealed class JsonSettingsService : ISettingsService, IDisposable
     private readonly ILogger<JsonSettingsService> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _lifecycleLock = new();
 
     private AppSettings _current = AppSettings.Default;
     private SettingsLoadWarning? _lastLoadWarning;
+    private int _activeOperations;
+    private bool _disposed;
+    private ManualResetEventSlim? _drainedEvent;
 
     public JsonSettingsService(
         IAppPaths paths,
@@ -49,47 +53,59 @@ public sealed class JsonSettingsService : ISettingsService, IDisposable
 
     public async Task<SettingsLoadResult> LoadAsync(CancellationToken cancellationToken = default)
     {
+        EnterOperation();
         AppSettings loadedSettings;
         SettingsLoadWarning? warning = null;
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var settingsPath = _paths.SettingsFilePath;
-            if (!File.Exists(settingsPath))
-            {
-                loadedSettings = AppSettings.Default;
-                Volatile.Write(ref _current, loadedSettings);
-                Volatile.Write(ref _lastLoadWarning, null);
-                return new SettingsLoadResult(loadedSettings);
-            }
-
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                var json = await File.ReadAllTextAsync(settingsPath, Utf8NoBom, cancellationToken)
-                    .ConfigureAwait(false);
-                loadedSettings = ParseAndValidate(json);
-            }
-            catch (Exception ex) when (ex is JsonException or InvalidDataException or NotSupportedException)
-            {
-                warning = QuarantineCorruptSettingsFile(settingsPath, ex.Message);
-                loadedSettings = AppSettings.Default;
-                _logger.LogWarning(
-                    ex,
-                    "Quarantined corrupt settings.json from '{OriginalPath}' to '{QuarantinedPath}'; falling back to safe defaults.",
-                    warning.OriginalPath,
-                    warning.QuarantinedPath);
-            }
+                var settingsPath = _paths.SettingsFilePath;
+                if (!File.Exists(settingsPath))
+                {
+                    loadedSettings = AppSettings.Default;
+                    Volatile.Write(ref _current, loadedSettings);
+                    Volatile.Write(ref _lastLoadWarning, null);
+                    return new SettingsLoadResult(loadedSettings);
+                }
 
-            Volatile.Write(ref _current, loadedSettings);
-            Volatile.Write(ref _lastLoadWarning, warning);
+                try
+                {
+                    var json = await File.ReadAllTextAsync(settingsPath, Utf8NoBom, cancellationToken)
+                        .ConfigureAwait(false);
+                    loadedSettings = ParseAndValidate(json);
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidDataException or NotSupportedException)
+                {
+                    warning = QuarantineCorruptSettingsFile(settingsPath, ex.Message);
+                    loadedSettings = AppSettings.Default;
+                    _logger.LogWarning(
+                        ex,
+                        "Quarantined corrupt settings.json from '{OriginalPath}' to '{QuarantinedPath}'; falling back to safe defaults.",
+                        warning.OriginalPath,
+                        warning.QuarantinedPath);
+                }
+
+                Volatile.Write(ref _current, loadedSettings);
+                Volatile.Write(ref _lastLoadWarning, warning);
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
         finally
         {
-            _gate.Release();
+            ExitOperation();
         }
 
-        SettingsChanged?.Invoke(this, loadedSettings);
+        if (!IsDisposed)
+        {
+            SettingsChanged?.Invoke(this, loadedSettings);
+        }
+
         return new SettingsLoadResult(loadedSettings, warning);
     }
 
@@ -99,18 +115,29 @@ public sealed class JsonSettingsService : ISettingsService, IDisposable
 
         var normalized = settings.Normalize();
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        EnterOperation();
         try
         {
-            await WriteAtomicAsync(normalized, cancellationToken).ConfigureAwait(false);
-            Volatile.Write(ref _current, normalized);
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await WriteAtomicAsync(normalized, cancellationToken).ConfigureAwait(false);
+                Volatile.Write(ref _current, normalized);
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
         finally
         {
-            _gate.Release();
+            ExitOperation();
         }
 
-        SettingsChanged?.Invoke(this, normalized);
+        if (!IsDisposed)
+        {
+            SettingsChanged?.Invoke(this, normalized);
+        }
     }
 
     public async Task<AppSettings> UpdateAsync(
@@ -119,28 +146,96 @@ public sealed class JsonSettingsService : ISettingsService, IDisposable
     {
         ArgumentNullException.ThrowIfNull(updater);
 
+        EnterOperation();
         AppSettings updated;
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var candidate = updater(_current)
-                ?? throw new InvalidOperationException("Settings updater returned null.");
-            updated = candidate.Normalize();
-            await WriteAtomicAsync(updated, cancellationToken).ConfigureAwait(false);
-            Volatile.Write(ref _current, updated);
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var candidate = updater(_current)
+                    ?? throw new InvalidOperationException("Settings updater returned null.");
+                updated = candidate.Normalize();
+                await WriteAtomicAsync(updated, cancellationToken).ConfigureAwait(false);
+                Volatile.Write(ref _current, updated);
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
         finally
         {
-            _gate.Release();
+            ExitOperation();
         }
 
-        SettingsChanged?.Invoke(this, updated);
+        if (!IsDisposed)
+        {
+            SettingsChanged?.Invoke(this, updated);
+        }
+
         return updated;
     }
 
     public void Dispose()
     {
+        ManualResetEventSlim? waitEvent = null;
+        lock (_lifecycleLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            if (_activeOperations > 0)
+            {
+                waitEvent = new ManualResetEventSlim(initialState: false);
+                _drainedEvent = waitEvent;
+            }
+        }
+
+        if (waitEvent is not null)
+        {
+            try
+            {
+                waitEvent.Wait();
+            }
+            finally
+            {
+                lock (_lifecycleLock)
+                {
+                    _drainedEvent = null;
+                }
+
+                waitEvent.Dispose();
+            }
+        }
+
         _gate.Dispose();
+    }
+
+    private bool IsDisposed => Volatile.Read(ref _disposed);
+
+    private void EnterOperation()
+    {
+        lock (_lifecycleLock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _activeOperations++;
+        }
+    }
+
+    private void ExitOperation()
+    {
+        lock (_lifecycleLock)
+        {
+            _activeOperations--;
+            if (_disposed && _activeOperations == 0)
+            {
+                _drainedEvent?.Set();
+            }
+        }
     }
 
     private static AppSettings ParseAndValidate(string json)

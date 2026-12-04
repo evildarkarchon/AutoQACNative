@@ -42,13 +42,18 @@ jobs:
 
       - name: Resolve and validate release version
         id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ('${{ github.event_name }}' -eq 'push') {
-            $raw = '${{ github.ref_name }}'
+          if ($env:EVENT_NAME -eq 'push') {
+            $raw = $env:REF_NAME
           }
           else {
-            $raw = '${{ inputs.version }}'
+            $raw = $env:INPUT_VERSION
           }
 
           $normalized = $raw.Trim()
@@ -68,7 +73,7 @@ jobs:
           "tag_name=$tagName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "is_prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "commit_sha=${{ github.sha }}" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "commit_sha=$env:COMMIT_SHA" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Restore solution
         run: dotnet restore AutoQACNative.slnx
@@ -101,13 +106,16 @@ jobs:
           pwsh -NoProfile -File scripts/test-audit-licenses.ps1
 
       - name: Publish and package win-x64 release zip
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           pwsh -NoProfile -File scripts/package-release.ps1 `
-            -Version '${{ steps.meta.outputs.version }}' `
+            -Version $env:RELEASE_VERSION `
             -OutputDir 'artifacts/release' `
-            -CommitSha '${{ github.sha }}' `
+            -CommitSha $env:COMMIT_SHA `
             -SkipLicenseAudit `
             -ThirdPartyNoticesPath 'artifacts/release-notices/THIRD-PARTY-NOTICES.txt'
 
@@ -172,10 +180,14 @@ jobs:
           output-artifact-download-path: artifacts/signed-download/${{ needs.build-and-package.outputs.zip_name }}
 
       - name: Verify Authenticode signature & re-package signed release with SHA256SUMS.txt
+        env:
+          RELEASE_VERSION: ${{ needs.build-and-package.outputs.version }}
+          ZIP_NAME: ${{ needs.build-and-package.outputs.zip_name }}
+          COMMIT_SHA: ${{ needs.build-and-package.outputs.commit_sha }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $zipName = '${{ needs.build-and-package.outputs.zip_name }}'
+          $zipName = $env:ZIP_NAME
           $signedZip = "artifacts/signed-download/$zipName"
           $extractDir = 'artifacts/signed-extract'
           Expand-Archive -LiteralPath $signedZip -DestinationPath $extractDir -Force
@@ -199,9 +211,9 @@ jobs:
           Write-Host "Verified Authenticode signature on AutoQACNative.exe: Subject=$($sig.SignerCertificate.Subject)"
 
           pwsh -NoProfile -File scripts/package-release.ps1 `
-            -Version '${{ needs.build-and-package.outputs.version }}' `
+            -Version $env:RELEASE_VERSION `
             -OutputDir 'artifacts/release-signed' `
-            -CommitSha '${{ needs.build-and-package.outputs.commit_sha }}' `
+            -CommitSha $env:COMMIT_SHA `
             -SkipPublish `
             -PublishDir $payloadRoot `
             -SkipLicenseAudit `
@@ -246,14 +258,21 @@ jobs:
           path: artifacts/final
 
       - name: Verify SHA256SUMS.txt and generate release notes
+        env:
+          RELEASE_VERSION: ${{ needs.build-and-package.outputs.version }}
+          TAG_NAME: ${{ needs.build-and-package.outputs.tag_name }}
+          ZIP_NAME: ${{ needs.build-and-package.outputs.zip_name }}
+          COMMIT_SHA: ${{ needs.build-and-package.outputs.commit_sha }}
+          GITHUB_REPO: ${{ github.repository }}
+          SIGNPATH_RESULT: ${{ needs.sign-signpath.result }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = '${{ needs.build-and-package.outputs.version }}'
-          $tagName = '${{ needs.build-and-package.outputs.tag_name }}'
-          $zipName = '${{ needs.build-and-package.outputs.zip_name }}'
-          $commitSha = '${{ needs.build-and-package.outputs.commit_sha }}'
-          $repo = '${{ github.repository }}'
-          $isSigned = ('${{ needs.sign-signpath.result }}' -eq 'success')
+          $version = $env:RELEASE_VERSION
+          $tagName = $env:TAG_NAME
+          $zipName = $env:ZIP_NAME
+          $commitSha = $env:COMMIT_SHA
+          $repo = $env:GITHUB_REPO
+          $isSigned = ($env:SIGNPATH_RESULT -eq 'success')
 
           $zipPath = Join-Path 'artifacts/final' $zipName
           $sumsPath = Join-Path 'artifacts/final' 'SHA256SUMS.txt'
@@ -332,15 +351,18 @@ jobs:
             artifacts/release-notes.md
           retention-days: 14
 
-      - name: Create or update GitHub Release
+      - name: Create GitHub Release
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.build-and-package.outputs.tag_name }}
+          ZIP_NAME: ${{ needs.build-and-package.outputs.zip_name }}
+          IS_PRERELEASE: ${{ needs.build-and-package.outputs.is_prerelease }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $tagName = '${{ needs.build-and-package.outputs.tag_name }}'
-          $zipPath = 'artifacts/final/${{ needs.build-and-package.outputs.zip_name }}'
+          $tagName = $env:TAG_NAME
+          $zipPath = Join-Path 'artifacts/final' $env:ZIP_NAME
           $sumsPath = 'artifacts/final/SHA256SUMS.txt'
           $notesPath = 'artifacts/release-notes.md'
 
@@ -352,7 +374,7 @@ jobs:
             '--notes-file', $notesPath,
             '--verify-tag'
           )
-          if ('${{ needs.build-and-package.outputs.is_prerelease }}' -eq 'true') {
+          if ($env:IS_PRERELEASE -eq 'true') {
             $ghArgs += '--prerelease'
           }
 

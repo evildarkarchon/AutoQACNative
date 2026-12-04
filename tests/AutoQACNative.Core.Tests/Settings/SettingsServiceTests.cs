@@ -245,4 +245,33 @@ public sealed class SettingsServiceTests : IDisposable
         reloaded.Settings.VerboseDiagnosticLogging.ShouldBeTrue();
         reloaded.Settings.StopOnFirstError.ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task Dispose_DrainsInFlightUpdatesBeforeClosingFilesAndRejectsSubsequentCalls()
+    {
+        var service = new JsonSettingsService(_paths);
+
+        // Queue consecutive fire-and-forget updates without awaiting before Dispose()
+        var firstTask = service.UpdateAsync(
+            s => s with { VerboseDiagnosticLogging = true },
+            TestContext.Current.CancellationToken);
+        var secondTask = service.UpdateAsync(
+            s => s with { VerboseDiagnosticLogging = false, StopOnFirstError = true },
+            TestContext.Current.CancellationToken);
+
+        service.Dispose();
+
+        // Both queued updates must have flushed and closed all temp files before Dispose() returned
+        Directory.GetFiles(_paths.AppConfigRoot, "settings.json.tmp.*").ShouldBeEmpty();
+        await firstTask;
+        await secondTask;
+
+        var fresh = new JsonSettingsService(_paths);
+        var reloaded = await fresh.LoadAsync(TestContext.Current.CancellationToken);
+        reloaded.Settings.VerboseDiagnosticLogging.ShouldBeFalse();
+        reloaded.Settings.StopOnFirstError.ShouldBeTrue();
+
+        await Should.ThrowAsync<ObjectDisposedException>(() =>
+            service.UpdateAsync(s => s, TestContext.Current.CancellationToken));
+    }
 }
