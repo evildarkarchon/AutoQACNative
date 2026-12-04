@@ -1892,10 +1892,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private async Task RunLaunchUpdateCheckAsync(CancellationTokenSource checkCts)
     {
+        var token = checkCts.Token;
         try
         {
-            var result = await _appUpdateChecker!.CheckOnLaunchAsync(checkCts.Token).ConfigureAwait(false);
-            if (_disposed || checkCts.IsCancellationRequested)
+            var result = await _appUpdateChecker!.CheckOnLaunchAsync(token).ConfigureAwait(false);
+            if (_disposed || token.IsCancellationRequested)
             {
                 return;
             }
@@ -1911,7 +1912,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
                 DispatchToUi(() =>
                 {
-                    if (_disposed || checkCts.IsCancellationRequested)
+                    if (_disposed || token.IsCancellationRequested)
                     {
                         return;
                     }

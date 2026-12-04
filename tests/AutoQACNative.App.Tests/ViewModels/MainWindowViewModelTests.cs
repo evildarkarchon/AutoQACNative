@@ -2093,6 +2093,55 @@ public sealed class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task LaunchUpdateCheck_DeferredUiCallbackAfterCtsDisposed_DoesNotThrowAndPropagatesUpdate()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var deferredDispatcher = new DeferredUiDispatcher();
+        var release = new AppUpdateReleaseInfo(
+            Version: "3.0.0",
+            TagName: "v3.0.0",
+            ReleaseUrl: new Uri("https://github.com/evildarkarchon/AutoQACNative/releases/tag/v3.0.0"),
+            Title: "AutoQACNative v3.0.0",
+            Summary: "Major release");
+
+        var checker = Substitute.For<IAppUpdateChecker>();
+        checker.CurrentVersion.Returns("1.0.0");
+        checker.CheckOnLaunchAsync(Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await Task.Yield();
+                return new AppUpdateCheckResult(
+                    AppUpdateCheckStatus.UpdateAvailable,
+                    AppUpdateCheckMode.Launch,
+                    "1.0.0",
+                    CurrentBuildIsPrerelease: false,
+                    AvailableUpdate: release,
+                    IsDismissed: false,
+                    StatusMessage: "Update v3.0.0 available.");
+            });
+
+        using var sut = CreateWiredSut(
+            uiDispatcher: deferredDispatcher,
+            appUpdateChecker: checker);
+
+        await sut.InitializeAsync(ct);
+        var launchTask = sut.LaunchUpdateCheckTask.ShouldNotBeNull();
+        await launchTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        // LaunchUpdateCheckTask has finished and disposed its CancellationTokenSource,
+        // while the posted UI callback is still queued on the UI dispatcher.
+        deferredDispatcher.PendingCount.ShouldBeGreaterThan(0);
+
+        Should.NotThrow(() => deferredDispatcher.Flush());
+
+        sut.QuietFooter.IsAppUpdatePillVisible.ShouldBeTrue();
+        sut.QuietFooter.AppUpdatePillLabel.ShouldBe("Update v3.0.0 available");
+        sut.SettingsPage.HasAvailableUpdate.ShouldBeTrue();
+        sut.SettingsPage.AvailableUpdateVersionLabel.ShouldBe("Update v3.0.0 available");
+        sut.SettingsPage.IsAvailableUpdateDismissed.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task SkipListPage_ResetCorruptSkipListAndAddRule_ClearsSafetyBannerUnblocksRibbonAndUpdatesCleanQueue()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -2597,6 +2646,51 @@ public sealed class MainWindowViewModelTests : IDisposable
         public void Post(Action action, DispatcherPriority priority) => _queue.Enqueue(action);
 
         public void Clear() => _queue.Clear();
+    }
+
+    private sealed class DeferredUiDispatcher : IUiDispatcher
+    {
+        private readonly Queue<Action> _queue = new();
+
+        public int PendingCount
+        {
+            get
+            {
+                lock (_queue)
+                {
+                    return _queue.Count;
+                }
+            }
+        }
+
+        public bool CheckAccess() => false;
+
+        public void Post(Action action, DispatcherPriority priority)
+        {
+            lock (_queue)
+            {
+                _queue.Enqueue(action);
+            }
+        }
+
+        public void Flush()
+        {
+            while (true)
+            {
+                Action next;
+                lock (_queue)
+                {
+                    if (_queue.Count == 0)
+                    {
+                        return;
+                    }
+
+                    next = _queue.Dequeue();
+                }
+
+                next();
+            }
+        }
     }
 
     private sealed class RecordingSynchronizationContext : SynchronizationContext
