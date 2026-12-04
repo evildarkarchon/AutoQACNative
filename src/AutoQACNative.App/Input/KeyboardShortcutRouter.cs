@@ -51,6 +51,11 @@ public sealed class KeyboardShortcutRouter : IKeyboardShortcutRouter
                 return ShortcutAction.DismissDialog;
             }
 
+            if (context.IsTextInputFocused && context.HasClearableSearchOrSelection)
+            {
+                return ShortcutAction.ClearSearchOrSelection;
+            }
+
             if (context.IsDrawerOrInspectorDismissible)
             {
                 return ShortcutAction.DismissDrawerOrInspector;

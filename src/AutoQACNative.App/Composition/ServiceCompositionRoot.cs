@@ -78,6 +78,26 @@ public static class ServiceCompositionRoot
             sp.GetRequiredService<ILootMetadataService>(),
             sp.GetRequiredService<ISettingsService>(),
             sp.GetRequiredService<IUiaAnnouncementService>()));
+        services.TryAddTransient<ReportViewModel>(static sp => new ReportViewModel(
+            sp.GetRequiredService<IReportHistoryService>(),
+            sp.GetRequiredService<IBackupService>(),
+            sp.GetRequiredService<IPlatformShellService>(),
+            sp.GetRequiredService<IJsonReportFormatter>(),
+            sp.GetRequiredService<IPlainTextReportFormatter>(),
+            sp.GetRequiredService<ICsvReportFormatter>(),
+            sp.GetRequiredService<ILootYamlReportFormatter>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<IUiaAnnouncementService>(),
+            sp.GetService<IReportInteractionService>()));
+        services.TryAddTransient<LiveLogDrawerViewModel>(static sp => new LiveLogDrawerViewModel(
+            sp.GetRequiredService<ILogRingBuffer>(),
+            sp.GetRequiredService<ILogSinkHealthMonitor>(),
+            sp.GetRequiredService<IAppPaths>(),
+            sp.GetRequiredService<IPlatformShellService>(),
+            sp.GetRequiredService<IDiagnosticBundleService>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<IUiaAnnouncementService>(),
+            sp.GetRequiredService<IUiDispatcher>()));
         services.TryAddTransient<MainWindowViewModel>();
 
         return services;

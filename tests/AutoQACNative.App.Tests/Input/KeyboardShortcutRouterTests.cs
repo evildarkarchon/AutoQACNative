@@ -256,6 +256,42 @@ public sealed class KeyboardShortcutRouterTests
     }
 
     [Fact]
+    public void Escape_WhenSearchTextInputIsFocusedWithClearableQuery_ClearsSearchBeforeDismissingDrawer_WhileRespectingPopoverAndModal()
+    {
+        var focusedSearchInExpandedDrawer = new KeyboardShortcutContext
+        {
+            IsTextInputFocused = true,
+            HasClearableSearchOrSelection = true,
+            IsDrawerOrInspectorDismissible = true,
+            IsRunActive = true
+        };
+
+        // Focused search box with non-empty text clears search before collapsing drawer.
+        _router.ResolveAction(Key.Escape, KeyModifiers.None, focusedSearchInExpandedDrawer)
+            .ShouldBe(ShortcutAction.ClearSearchOrSelection);
+
+        // Once search is empty, Esc collapses the expanded drawer.
+        _router.ResolveAction(
+                Key.Escape,
+                KeyModifiers.None,
+                focusedSearchInExpandedDrawer with { HasClearableSearchOrSelection = false })
+            .ShouldBe(ShortcutAction.DismissDrawerOrInspector);
+
+        // Popover and modal dialog still win over focused search.
+        _router.ResolveAction(
+                Key.Escape,
+                KeyModifiers.None,
+                focusedSearchInExpandedDrawer with { IsPopoverOpen = true })
+            .ShouldBe(ShortcutAction.DismissPopover);
+
+        _router.ResolveAction(
+                Key.Escape,
+                KeyModifiers.None,
+                focusedSearchInExpandedDrawer with { IsModalDialogOpen = true })
+            .ShouldBe(ShortcutAction.DismissDialog);
+    }
+
+    [Fact]
     public void ModalDialogOpen_BlocksBackgroundNavigationAndExecutionShortcutsButAllowsEscape()
     {
         var modalContext = KeyboardShortcutContext.Default with
