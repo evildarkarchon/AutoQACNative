@@ -679,6 +679,14 @@ public partial class CleanView : UserControl
         }
     }
 
+    private void OnDismissStatusMessageClick(object? sender, RoutedEventArgs e)
+    {
+        if (_attachedViewModel is not null)
+        {
+            _attachedViewModel.StatusMessage = null;
+        }
+    }
+
     private static bool IsSourceInsideInteractiveButtonOrTextInput(object? source)
     {
         if (source is not Visual visual)

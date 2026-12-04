@@ -41,6 +41,11 @@ public partial class ReportView : UserControl
     }
 
     /// <summary>
+    /// Exposes the complementary Plugin detail pane for workbench <c>F6</c> / <c>Shift+F6</c> landmark cycling.
+    /// </summary>
+    public Control? DetailPaneContainer => PluginDetailPane;
+
+    /// <summary>
     /// Exposes the default <see cref="AvaloniaReportInteractionService"/> attached to this view
     /// so host windows or headless tests can inspect or customize its dialog/picker hooks.
     /// </summary>

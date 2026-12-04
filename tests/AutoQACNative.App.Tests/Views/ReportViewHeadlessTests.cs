@@ -755,7 +755,7 @@ public sealed class ReportViewHeadlessTests : IDisposable
             vm.RecordsSearchText.ShouldBeEmpty();
             vm.VisibleRecords.Count.ShouldBe(5);
 
-            // Switch to Warnings tab -> shows Plugin warnings AND Run warnings
+            // Switch to Warnings tab -> shows Plugin warnings AND Run warnings, and header badge reflects combined count
             vm.SelectedDetailTab = ReportDetailTab.Warnings;
             FlushLayout(window);
 
@@ -763,9 +763,29 @@ public sealed class ReportViewHeadlessTests : IDisposable
             view.FindControl<StackPanel>("RunWarningsSection")!.IsVisible.ShouldBeTrue();
             vm.SelectedPluginWarnings.Count.ShouldBe(3);
             vm.RunWarnings.Count.ShouldBe(1);
+            vm.SelectedOrRunWarningsCount.ShouldBe(4);
+            view.FindControl<TextBlock>("WarningsTabCountText")!.Text.ShouldBe("4");
 
             await vm.CopyWarningFormIdCommand.ExecuteAsync(vm.SelectedPluginWarnings[0]);
             copiedFormIds.ShouldContain("00034567");
+
+            // Run with a 0-warning selected plugin + run-level warning still shows non-zero count on Warnings tab header
+            var runOnlyWarningReport = CreateSampleReport(
+                mode: CleaningMode.LiveClean,
+                results:
+                [
+                    CreatePluginResult("CleanPlugin.esp", CleaningStatus.AlreadyClean, preCrc: 0x11111111)
+                ],
+                runWarnings:
+                [
+                    new CleaningWarning(CleaningWarningCategory.General, "Backup retention pruned 1 old backup.")
+                ]);
+            await vm.SetCompletedRunAsync(runOnlyWarningReport, cancellationToken: ct);
+            FlushLayout(window);
+
+            vm.SelectedPlugin!.WarningCount.ShouldBe(0);
+            vm.SelectedOrRunWarningsCount.ShouldBe(1);
+            view.FindControl<TextBlock>("WarningsTabCountText")!.Text.ShouldBe("1");
         }
         finally
         {

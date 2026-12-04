@@ -295,7 +295,48 @@ public sealed class ReportViewModelTests
         sut.RunWarnings.Count.ShouldBe(1);
         sut.HasRunWarnings.ShouldBeTrue();
         sut.HasSelectedPluginWarnings.ShouldBeTrue();
+        sut.SelectedOrRunWarningsCount.ShouldBe(3);
         sut.TotalWarningCount.ShouldBe(3);
+    }
+
+    [Fact]
+    public void SelectedOrRunWarningsCount_IncludesRunWarningsWhenSelectedPluginHasZeroWarnings()
+    {
+        var sut = new ReportViewModel();
+        var report = CreateSampleReport(
+            mode: CleaningMode.LiveClean,
+            results:
+            [
+                CreatePluginResult("CleanPlugin.esp", CleaningStatus.AlreadyClean, preCrc: 0x11111111),
+                CreatePluginResult("WarnPlugin.esp", CleaningStatus.Cleaned, itm: 1, preCrc: 0x22222222, postCrc: 0x33333333, warnings:
+                [
+                    new CleaningWarning(CleaningWarningCategory.DeletedNavmesh, "Deleted NAVM")
+                ])
+            ],
+            runWarnings:
+            [
+                new CleaningWarning(CleaningWarningCategory.General, "Backup retention pruned 1 old backup."),
+                new CleaningWarning(CleaningWarningCategory.General, "Disk space approaching threshold.")
+            ]);
+
+        var changedProperties = new List<string?>();
+        sut.PropertyChanged += (_, e) => changedProperties.Add(e.PropertyName);
+
+        sut.SetCompletedRun(report);
+
+        sut.SelectedPlugin!.FileName.ShouldBe("CleanPlugin.esp");
+        sut.SelectedPlugin.WarningCount.ShouldBe(0);
+        sut.SelectedPluginWarnings.Count.ShouldBe(0);
+        sut.RunWarnings.Count.ShouldBe(2);
+        sut.HasAnySelectedOrRunWarnings.ShouldBeTrue();
+        sut.SelectedOrRunWarningsCount.ShouldBe(2);
+        changedProperties.ShouldContain(nameof(ReportViewModel.SelectedOrRunWarningsCount));
+
+        // Switching to a plugin with 1 warning updates SelectedOrRunWarningsCount to 1 + 2 = 3.
+        changedProperties.Clear();
+        sut.SelectedPlugin = sut.AllPlugins[1];
+        sut.SelectedOrRunWarningsCount.ShouldBe(3);
+        changedProperties.ShouldContain(nameof(ReportViewModel.SelectedOrRunWarningsCount));
     }
 
     [Fact]
@@ -874,6 +915,241 @@ public sealed class ReportViewModelTests
         sut.InteractionService = null;
         await sut.ClearHistoryCommand.ExecuteAsync(null);
         (await historyService.ListReportsAsync(TargetGame.SkyrimSE, ct)).Reports.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task UndoWholeRunAsync_WhenCancelledOrFinallyRefreshFails_DoesNotFaultAndResetsRestoringFlag()
+    {
+        using var sandbox = new TempSandbox();
+        var dataDir = Path.Combine(sandbox.Root, "Data");
+        var backupDir = Path.Combine(sandbox.Root, "Backups", "Run1");
+        Directory.CreateDirectory(dataDir);
+        Directory.CreateDirectory(backupDir);
+
+        var historyService = Substitute.For<IReportHistoryService>();
+        var backupService = Substitute.For<IBackupService>();
+        var interaction = Substitute.For<IReportInteractionService>();
+
+        var available = new HistoricalReportActionAvailability
+        {
+            HasBackup = true,
+            CanUndoWholeRun = true,
+            CanOpenBackupFolder = true,
+            ResolvedBackupDirectory = backupDir,
+            BackupRunId = Guid.NewGuid()
+        };
+
+        var verifyTokens = new List<CancellationToken>();
+        var throwOnVerify = false;
+        historyService.VerifyHistoricalActionsAsync(
+                Arg.Any<PersistedCleaningReport>(),
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var token = call.ArgAt<CancellationToken>(3);
+                verifyTokens.Add(token);
+                token.ThrowIfCancellationRequested();
+                if (throwOnVerify)
+                {
+                    throw new IOException("Transient backup manifest read error.");
+                }
+
+                return Task.FromResult(available);
+            });
+
+        var emptyPlan = new BackupRestorePlan(
+            RunDirectoryPath: backupDir,
+            Manifest: new BackupManifest
+            {
+                RunId = Guid.NewGuid(),
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                TargetGame = TargetGame.SkyrimSE,
+                DataPath = dataDir,
+                Plugins = []
+            },
+            ActiveDataDirectory: dataDir,
+            IsDataPathMismatch: false,
+            Items: [],
+            Warnings: [],
+            MasterDependentAdvisories: []);
+
+        var planStartedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var capturedCommandToken = CancellationToken.None;
+        backupService.PlanRunRestoreAsync(backupDir, dataDir, null, Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                capturedCommandToken = call.ArgAt<CancellationToken>(3);
+                planStartedTcs.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, capturedCommandToken);
+                return emptyPlan;
+            });
+
+        var sut = new ReportViewModel(
+            reportHistoryService: historyService,
+            backupService: backupService,
+            interactionService: interaction);
+        sut.UpdateContext(TargetGame.SkyrimSE, "Skyrim SE", dataDir);
+
+        var report = CreateSampleReport(
+            mode: CleaningMode.LiveClean,
+            dataDirectory: dataDir,
+            backupDirectory: backupDir,
+            results: [CreatePluginResult("ModA.esp", CleaningStatus.Cleaned, itm: 1, preCrc: 0x1, postCrc: 0x2)]);
+        await sut.SetCompletedRunAsync(report, cancellationToken: TestContext.Current.CancellationToken);
+
+        verifyTokens.Clear();
+
+        // 1. Cancellation during restore must NOT throw out of finally; finally must pass CancellationToken.None.
+        var undoTask = sut.UndoWholeRunCommand.ExecuteAsync(null);
+        await planStartedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        sut.UndoWholeRunCommand.Cancel();
+        await undoTask;
+
+        capturedCommandToken.IsCancellationRequested.ShouldBeTrue();
+        sut.IsRestoringBackup.ShouldBeFalse();
+        verifyTokens.Count.ShouldBe(1);
+        verifyTokens[0].CanBeCanceled.ShouldBeFalse();
+
+        // 2. Transient exception in finally refresh must be caught non-fatally and leave IsRestoringBackup false.
+        backupService.PlanRunRestoreAsync(backupDir, dataDir, null, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(emptyPlan));
+        interaction.ConfirmBackupRestoreAsync(emptyPlan, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<BackupRestoreConfirmationOptions?>(null));
+        throwOnVerify = true;
+        sut.StatusMessage = null;
+
+        await sut.UndoWholeRunCommand.ExecuteAsync(TestContext.Current.CancellationToken);
+        sut.IsRestoringBackup.ShouldBeFalse();
+        sut.StatusMessage.ShouldNotBeNull();
+        sut.StatusMessage!.ShouldContain("Transient backup manifest read error");
+    }
+
+    [Fact]
+    public async Task ShellLaunchCommandsAndClearHistory_OnFailureOrCancellation_SetStatusMessageAndAnnounceWithoutFaulting()
+    {
+        using var sandbox = new TempSandbox();
+        var dataDir = Path.Combine(sandbox.Root, "Data");
+        var backupDir = Path.Combine(sandbox.Root, "Backups", "Run1");
+        var altOutDir = Path.Combine(sandbox.Root, "AltOutput");
+        var archivePath = Path.Combine(altOutDir, "Cleaned.zip");
+        Directory.CreateDirectory(dataDir);
+        Directory.CreateDirectory(backupDir);
+        Directory.CreateDirectory(altOutDir);
+        await File.WriteAllTextAsync(archivePath, "zip", TestContext.Current.CancellationToken);
+
+        var shell = Substitute.For<IPlatformShellService>();
+        shell.When(s => s.OpenFolder(Arg.Any<string>()))
+            .Do(_ => throw new InvalidOperationException("Explorer launch blocked."));
+        shell.When(s => s.RevealFileInExplorer(Arg.Any<string>()))
+            .Do(_ => throw new InvalidOperationException("Shell reveal blocked."));
+
+        var historyService = Substitute.For<IReportHistoryService>();
+        var interaction = Substitute.For<IReportInteractionService>();
+        var uia = new UiaAnnouncementService();
+
+        var sut = new ReportViewModel(
+            reportHistoryService: historyService,
+            platformShellService: shell,
+            uiaAnnouncementService: uia,
+            interactionService: interaction);
+        sut.UpdateContext(TargetGame.SkyrimSE, "Skyrim SE", dataDir);
+
+        // 1. OpenBackupFolder failure -> updates StatusMessage + announces politely without throwing.
+        historyService.VerifyHistoricalActionsAsync(
+                Arg.Any<PersistedCleaningReport>(),
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new HistoricalReportActionAvailability
+            {
+                HasBackup = true,
+                CanOpenBackupFolder = true,
+                ResolvedBackupDirectory = backupDir
+            }));
+
+        await sut.SetCompletedRunAsync(
+            CreateSampleReport(dataDirectory: dataDir, backupDirectory: backupDir, results: [CreatePluginResult("ModA.esp", CleaningStatus.Cleaned, itm: 1)]),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        sut.OpenBackupFolderCommand.Execute(null);
+        sut.StatusMessage.ShouldNotBeNull();
+        sut.StatusMessage!.ShouldContain("Explorer launch blocked");
+        uia.CurrentPoliteText.ShouldBe(sut.StatusMessage);
+
+        // 2. OpenOutputFolder & RevealOutputArchive failures -> update StatusMessage + announce politely without throwing.
+        historyService.VerifyHistoricalActionsAsync(
+                Arg.Any<PersistedCleaningReport>(),
+                Arg.Any<string?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new HistoricalReportActionAvailability
+            {
+                HasAlternateOutput = true,
+                CanOpenOutputFolder = true,
+                CanRevealOutputArchive = true,
+                ResolvedOutputDirectory = altOutDir,
+                ResolvedOutputArchivePath = archivePath
+            }));
+
+        await sut.SetCompletedRunAsync(
+            CreateSampleReport(dataDirectory: dataDir, alternateOutputPath: archivePath, results: [CreatePluginResult("ModA.esp", CleaningStatus.Cleaned, itm: 1)]),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        sut.OpenOutputFolderCommand.Execute(null);
+        sut.StatusMessage!.ShouldContain("Alternate Output Directory");
+        sut.StatusMessage.ShouldContain("Explorer launch blocked");
+        uia.CurrentPoliteText.ShouldBe(sut.StatusMessage);
+
+        sut.RevealOutputArchiveCommand.Execute(null);
+        sut.StatusMessage!.ShouldContain("output archive");
+        sut.StatusMessage.ShouldContain("Shell reveal blocked");
+        uia.CurrentPoliteText.ShouldBe(sut.StatusMessage);
+
+        // 3. ClearHistoryAsync failure & cancellation -> non-fatal, sets StatusMessage + announces on failure.
+        var persistedReport = new PersistedCleaningReport
+        {
+            FilePath = Path.Combine(sandbox.Root, "r1.json"),
+            FileName = "r1.json",
+            FileSizeBytes = 128,
+            Document = new JsonCleaningReportDocument
+            {
+                Report = CreateSampleReport(dataDirectory: dataDir, results: [CreatePluginResult("ModA.esp", CleaningStatus.Cleaned, itm: 1)])
+            }
+        };
+        historyService.ListReportsAsync(TargetGame.SkyrimSE, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReportHistoryListResult(TargetGame.SkyrimSE, sandbox.Root, [persistedReport], [])));
+        await sut.LoadHistoryAsync(TargetGame.SkyrimSE, dataDir, cancellationToken: TestContext.Current.CancellationToken);
+
+        // Cancellation during confirmation does not fault or overwrite StatusMessage.
+        sut.StatusMessage = null;
+        var confirmStartedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        interaction.ConfirmAsync(Arg.Any<ReportConfirmationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var token = call.ArgAt<CancellationToken>(1);
+                confirmStartedTcs.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return true;
+            });
+        var cancelClearTask = sut.ClearHistoryCommand.ExecuteAsync(null);
+        await confirmStartedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        sut.ClearHistoryCommand.Cancel();
+        await cancelClearTask;
+        sut.StatusMessage.ShouldBeNull();
+
+        // Storage exception sets StatusMessage and announces politely without faulting.
+        interaction.ConfirmAsync(Arg.Any<ReportConfirmationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(true));
+        historyService.ClearHistoryAsync(TargetGame.SkyrimSE, Arg.Any<CancellationToken>())
+            .Returns<Task<ReportHistoryClearResult>>(_ => throw new IOException("Disk permission denied."));
+
+        await sut.ClearHistoryCommand.ExecuteAsync(TestContext.Current.CancellationToken);
+        sut.StatusMessage.ShouldNotBeNull();
+        sut.StatusMessage!.ShouldContain("Failed to clear Report history");
+        sut.StatusMessage.ShouldContain("Disk permission denied");
+        uia.CurrentPoliteText.ShouldBe(sut.StatusMessage);
     }
 
     private static IAppPaths CreateAppPaths(string sandboxRoot)

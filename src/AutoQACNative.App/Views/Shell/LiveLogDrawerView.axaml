@@ -228,6 +228,7 @@
                       Command="{Binding CopyVisibleCommand}"
                       IsEnabled="{Binding CanCopyVisible}"
                       ToolTip.Tip="Copy currently visible log entries to clipboard"
+                      ToolTip.ShowOnDisabled="True"
                       AutomationProperties.Name="Copy visible logs" />
               <Button x:Name="OpenLogsFolderButton"
                       Content="Open Logs Folder"
@@ -241,6 +242,7 @@
                       Command="{Binding ExportDiagnosticBundleCommand}"
                       IsEnabled="{Binding CanExportDiagnosticBundle}"
                       ToolTip.Tip="Preview and export a shareable Diagnostic Bundle (.zip)"
+                      ToolTip.ShowOnDisabled="True"
                       AutomationProperties.Name="Export Diagnostic Bundle" />
             </StackPanel>
           </Grid>

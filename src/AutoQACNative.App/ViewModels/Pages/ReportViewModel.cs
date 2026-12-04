@@ -408,6 +408,8 @@ public sealed partial class ReportViewModel : PageViewModelBase
 
     public bool HasAnySelectedOrRunWarnings => HasSelectedPluginWarnings || HasRunWarnings;
 
+    public int SelectedOrRunWarningsCount => SelectedPluginWarnings.Count + RunWarnings.Count;
+
     public bool IsAllPluginsFilterSelected => SelectedPluginFilterKind == ReportPluginFilterKind.All;
 
     public bool IsChangedPluginsFilterSelected => SelectedPluginFilterKind == ReportPluginFilterKind.Changed;
@@ -699,7 +701,7 @@ public sealed partial class ReportViewModel : PageViewModelBase
                     backupDir,
                     result));
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
         }
         catch (Exception ex)
@@ -711,7 +713,17 @@ public sealed partial class ReportViewModel : PageViewModelBase
         finally
         {
             IsRestoringBackup = false;
-            await RefreshActionAvailabilityAsync(cancellationToken);
+            try
+            {
+                await RefreshActionAvailabilityAsync(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                if (string.IsNullOrWhiteSpace(StatusMessage))
+                {
+                    StatusMessage = $"Could not verify report actions: {ex.Message}";
+                }
+            }
         }
     }
 
@@ -733,7 +745,16 @@ public sealed partial class ReportViewModel : PageViewModelBase
             return;
         }
 
-        _platformShellService.OpenFolder(backupDir);
+        try
+        {
+            _platformShellService.OpenFolder(backupDir);
+        }
+        catch (Exception ex)
+        {
+            var errorMessage = $"Could not open Backup folder: {ex.Message}";
+            StatusMessage = errorMessage;
+            _uiaAnnouncementService?.AnnouncePolite(errorMessage, category: "report-backup", bypassThrottle: true);
+        }
     }
 
     private bool CanExecuteOpenBackupFolder()
@@ -750,7 +771,16 @@ public sealed partial class ReportViewModel : PageViewModelBase
             return;
         }
 
-        _platformShellService.OpenFolder(outputDir);
+        try
+        {
+            _platformShellService.OpenFolder(outputDir);
+        }
+        catch (Exception ex)
+        {
+            var errorMessage = $"Could not open Alternate Output Directory: {ex.Message}";
+            StatusMessage = errorMessage;
+            _uiaAnnouncementService?.AnnouncePolite(errorMessage, category: "report-output", bypassThrottle: true);
+        }
     }
 
     private bool CanExecuteOpenOutputFolder()
@@ -767,7 +797,16 @@ public sealed partial class ReportViewModel : PageViewModelBase
             return;
         }
 
-        _platformShellService.RevealFileInExplorer(archivePath);
+        try
+        {
+            _platformShellService.RevealFileInExplorer(archivePath);
+        }
+        catch (Exception ex)
+        {
+            var errorMessage = $"Could not reveal output archive: {ex.Message}";
+            StatusMessage = errorMessage;
+            _uiaAnnouncementService?.AnnouncePolite(errorMessage, category: "report-output", bypassThrottle: true);
+        }
     }
 
     private bool CanExecuteRevealOutputArchive()
@@ -1085,29 +1124,41 @@ public sealed partial class ReportViewModel : PageViewModelBase
             ? game.ToString()
             : ActiveGameDisplayName;
 
-        var confirmed = await InteractionService.ConfirmAsync(
-            new ReportConfirmationRequest(
-                Title: "Clear Report History?",
-                Message: $"Delete all persisted Cleaning Report history files for {gameLabel}? This only removes saved report JSON files and never deletes Backups.",
-                ConfirmButtonText: "Clear History",
-                CancelButtonText: "Cancel",
-                IsDestructive: true),
-            cancellationToken);
-
-        if (!confirmed)
+        try
         {
-            return;
+            var confirmed = await InteractionService.ConfirmAsync(
+                new ReportConfirmationRequest(
+                    Title: "Clear Report History?",
+                    Message: $"Delete all persisted Cleaning Report history files for {gameLabel}? This only removes saved report JSON files and never deletes Backups.",
+                    ConfirmButtonText: "Clear History",
+                    CancelButtonText: "Cancel",
+                    IsDestructive: true),
+                cancellationToken);
+
+            if (!confirmed)
+            {
+                return;
+            }
+
+            var result = await _reportHistoryService.ClearHistoryAsync(game, cancellationToken);
+            ClearRecentRunsAndActiveReport();
+
+            var noun = result.DeletedReportCount == 1 ? "report" : "reports";
+            var message = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Cleared {result.DeletedReportCount} persisted {noun} for {gameLabel}. Backups were not modified.");
+            StatusMessage = message;
+            _uiaAnnouncementService?.AnnouncePolite(message, category: "report-history", bypassThrottle: true);
         }
-
-        var result = await _reportHistoryService.ClearHistoryAsync(game, cancellationToken);
-        ClearRecentRunsAndActiveReport();
-
-        var noun = result.DeletedReportCount == 1 ? "report" : "reports";
-        var message = string.Create(
-            CultureInfo.InvariantCulture,
-            $"Cleared {result.DeletedReportCount} persisted {noun} for {gameLabel}. Backups were not modified.");
-        StatusMessage = message;
-        _uiaAnnouncementService?.AnnouncePolite(message, category: "report-history", bypassThrottle: true);
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            var errorMessage = $"Failed to clear Report history: {ex.Message}";
+            StatusMessage = errorMessage;
+            _uiaAnnouncementService?.AnnouncePolite(errorMessage, category: "report-history", bypassThrottle: true);
+        }
     }
 
     private bool CanClearHistory()
@@ -1745,6 +1796,7 @@ public sealed partial class ReportViewModel : PageViewModelBase
             OnPropertyChanged(nameof(HasSelectedPluginWarnings));
             OnPropertyChanged(nameof(HasRunWarnings));
             OnPropertyChanged(nameof(HasAnySelectedOrRunWarnings));
+            OnPropertyChanged(nameof(SelectedOrRunWarningsCount));
             NotifyExportCommandsCanExecuteChanged();
             return;
         }
@@ -1794,6 +1846,7 @@ public sealed partial class ReportViewModel : PageViewModelBase
 
         OnPropertyChanged(nameof(HasRunWarnings));
         OnPropertyChanged(nameof(HasAnySelectedOrRunWarnings));
+        OnPropertyChanged(nameof(SelectedOrRunWarningsCount));
 
         AllPluginsCount = AllPlugins.Count;
         ChangedPluginsCount = AllPlugins.Count(static p => p.HasChanges);
@@ -1863,6 +1916,7 @@ public sealed partial class ReportViewModel : PageViewModelBase
 
         OnPropertyChanged(nameof(HasSelectedPluginWarnings));
         OnPropertyChanged(nameof(HasAnySelectedOrRunWarnings));
+        OnPropertyChanged(nameof(SelectedOrRunWarningsCount));
         OnPropertyChanged(nameof(CanCopySelectedPluginLootYaml));
         OnPropertyChanged(nameof(SelectedPluginLootYamlTooltip));
         CopyPluginLootMasterlistYamlCommand.NotifyCanExecuteChanged();

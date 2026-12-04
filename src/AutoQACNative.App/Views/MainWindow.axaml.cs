@@ -37,6 +37,7 @@ public partial class MainWindow : FAAppWindow
     private bool _isSyncingNavigationSelection;
     private bool _isCloseGuardModalOpen;
     private bool _isCleanPageModalOpen;
+    private bool _isReportPageModalOpen;
     private bool _isLiveLogDrawerModalOpen;
     private bool _isModalDialogOpen;
     private bool _initializedOnOpen;
@@ -83,6 +84,11 @@ public partial class MainWindow : FAAppWindow
         if (CleanPageView is not null)
         {
             CleanPageView.ModalDialogStateChanged += OnCleanPageModalDialogStateChanged;
+        }
+
+        if (ReportPageView is not null)
+        {
+            ReportPageView.ModalDialogStateChanged += OnReportPageModalDialogStateChanged;
         }
 
         if (LiveLogDrawer is not null)
@@ -245,6 +251,11 @@ public partial class MainWindow : FAAppWindow
             CleanPageView.ModalDialogStateChanged -= OnCleanPageModalDialogStateChanged;
         }
 
+        if (ReportPageView is not null)
+        {
+            ReportPageView.ModalDialogStateChanged -= OnReportPageModalDialogStateChanged;
+        }
+
         if (LiveLogDrawer is not null)
         {
             LiveLogDrawer.ModalDialogStateChanged -= OnLiveLogDrawerModalDialogStateChanged;
@@ -252,6 +263,7 @@ public partial class MainWindow : FAAppWindow
 
         _isCloseGuardModalOpen = false;
         _isCleanPageModalOpen = false;
+        _isReportPageModalOpen = false;
         _isLiveLogDrawerModalOpen = false;
         _isModalDialogOpen = false;
 
@@ -358,6 +370,12 @@ public partial class MainWindow : FAAppWindow
         SyncModalDialogState();
     }
 
+    private void OnReportPageModalDialogStateChanged(object? sender, bool isOpen)
+    {
+        _isReportPageModalOpen = isOpen;
+        SyncModalDialogState();
+    }
+
     private void OnLiveLogDrawerModalDialogStateChanged(object? sender, bool isOpen)
     {
         _isLiveLogDrawerModalOpen = isOpen;
@@ -374,6 +392,7 @@ public partial class MainWindow : FAAppWindow
     {
         _isModalDialogOpen = _isCloseGuardModalOpen
             || _isCleanPageModalOpen
+            || _isReportPageModalOpen
             || _isLiveLogDrawerModalOpen;
         if (_attachedViewModel is not null)
         {
@@ -398,14 +417,29 @@ public partial class MainWindow : FAAppWindow
             _landmarkCycler.RegisterLandmark(WorkbenchLandmarkId.MainContent, MainContentHost);
         }
 
-        if (CleanPageView?.InspectorContainer is { } inspector)
-        {
-            _landmarkCycler.RegisterLandmark(WorkbenchLandmarkId.Inspector, inspector);
-        }
+        SyncInspectorLandmark();
 
         if (LiveLogDrawer is not null)
         {
             _landmarkCycler.RegisterLandmark(WorkbenchLandmarkId.LiveLogDrawer, LiveLogDrawer);
+        }
+    }
+
+    private void SyncInspectorLandmark()
+    {
+        var inspectorContainer = _attachedViewModel?.SelectedSection switch
+        {
+            NavigationSection.Report => ReportPageView?.DetailPaneContainer,
+            _ => CleanPageView?.InspectorContainer
+        };
+
+        if (inspectorContainer is not null)
+        {
+            _landmarkCycler.RegisterLandmark(WorkbenchLandmarkId.Inspector, inspectorContainer);
+        }
+        else
+        {
+            _landmarkCycler.UnregisterLandmark(WorkbenchLandmarkId.Inspector);
         }
     }
 
@@ -506,6 +540,8 @@ public partial class MainWindow : FAAppWindow
             if (BackupsPageView is not null) BackupsPageView.IsVisible = _attachedViewModel.SelectedSection == NavigationSection.Backups;
             if (SkipListPageView is not null) SkipListPageView.IsVisible = _attachedViewModel.SelectedSection == NavigationSection.SkipList;
             if (SettingsPageView is not null) SettingsPageView.IsVisible = _attachedViewModel.SelectedSection == NavigationSection.Settings;
+
+            SyncInspectorLandmark();
         }
         finally
         {
@@ -535,7 +571,10 @@ public partial class MainWindow : FAAppWindow
                 || (vm.LiveLogDrawer is not null && !string.IsNullOrWhiteSpace(vm.LiveLogDrawer.SearchQuery)));
 
         var isCleanRowContextMenuOpen = CleanPageView?.ActiveRowContextMenu?.IsOpen == true;
-        var isPopoverOpen = vm.EnvironmentRibbon.IsOutputPopoverOpen || isCleanRowContextMenuOpen;
+        var isReportRecordContextMenuOpen = ReportPageView?.ActiveRecordContextMenu?.IsOpen == true;
+        var isPopoverOpen = vm.EnvironmentRibbon.IsOutputPopoverOpen
+            || isCleanRowContextMenuOpen
+            || isReportRecordContextMenuOpen;
 
         var context = new KeyboardShortcutContext
         {
@@ -592,6 +631,12 @@ public partial class MainWindow : FAAppWindow
                     return true;
                 }
 
+                if (ReportPageView?.ActiveRecordContextMenu is { IsOpen: true } recordContextMenu)
+                {
+                    recordContextMenu.Close();
+                    return true;
+                }
+
                 return vm.TryDismissOpenPopover();
             },
             CloseDrawerOrInspector = () =>
@@ -642,8 +687,18 @@ public partial class MainWindow : FAAppWindow
 
         if (_attachedViewModel.IsLogDrawerExpanded && IsFocusWithinLiveLogDrawer(eventSource))
         {
-            _attachedViewModel.LiveLogDrawer?.RequestFocusSearch();
-            return LiveLogDrawer?.FocusSearchBox() == true || _attachedViewModel.LiveLogDrawer is not null;
+            if (_attachedViewModel.LiveLogDrawer is { } drawerVm)
+            {
+                drawerVm.RequestFocusSearch();
+                if (!ReferenceEquals(LiveLogDrawer?.DataContext, drawerVm))
+                {
+                    LiveLogDrawer?.FocusSearchBox();
+                }
+
+                return true;
+            }
+
+            return LiveLogDrawer?.FocusSearchBox() == true;
         }
 
         return _attachedViewModel.SelectedSection switch
@@ -662,8 +717,19 @@ public partial class MainWindow : FAAppWindow
             return false;
         }
 
-        _attachedViewModel.ReportPage.RequestFocusRecordsSearch();
-        return ReportPageView?.FocusSearchBox() == true || _attachedViewModel.ReportPage.HasContent;
+        var reportVm = _attachedViewModel.ReportPage;
+        if (!reportVm.HasContent)
+        {
+            return false;
+        }
+
+        reportVm.RequestFocusRecordsSearch();
+        if (!ReferenceEquals(ReportPageView?.DataContext, reportVm))
+        {
+            ReportPageView?.FocusSearchBox();
+        }
+
+        return true;
     }
 
     private bool IsFocusWithinLiveLogDrawer(object? eventSource)

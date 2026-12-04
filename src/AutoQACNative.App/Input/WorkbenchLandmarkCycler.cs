@@ -99,16 +99,22 @@ public sealed class WorkbenchLandmarkCycler : ILandmarkFocusCycler
 
     private static int FindFocusedLandmarkIndex(List<(LandmarkEntry Entry, IInputElement Target)> landmarks)
     {
+        var bestIndex = -1;
         for (var i = 0; i < landmarks.Count; i++)
         {
             var (entry, target) = landmarks[i];
-            if (entry.Container.IsKeyboardFocusWithin || target.IsFocused)
+            if (!entry.Container.IsKeyboardFocusWithin && !target.IsFocused)
             {
-                return i;
+                continue;
+            }
+
+            if (bestIndex < 0 || landmarks[bestIndex].Entry.Container.IsVisualAncestorOf(entry.Container))
+            {
+                bestIndex = i;
             }
         }
 
-        return -1;
+        return bestIndex;
     }
 
     private static bool IsContainerAvailable(Control container)

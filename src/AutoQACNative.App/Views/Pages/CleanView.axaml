@@ -203,34 +203,72 @@
         </Button>
       </Grid>
 
-      <!-- Row 2: Pre-flight topological-order preview strip -->
-      <Border x:Name="TopologicalOrderPreviewStrip"
-              Grid.Row="2"
-              IsVisible="{Binding ShowTopologicalOrderPreview}"
-              Background="{DynamicResource StatusDryRunBackgroundBrush}"
-              BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
-              BorderThickness="1"
-              CornerRadius="6"
-              Padding="10,6"
-              AutomationProperties.LandmarkType="Region"
-              AutomationProperties.AccessibilityView="Control"
-              AutomationProperties.Name="Pre-flight Execution Order Preview">
-        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <fi:SymbolIcon Symbol="Info"
-                         IconVariant="Regular"
-                         FontSize="14"
-                         Foreground="{DynamicResource StatusDryRunForegroundBrush}"
-                         VerticalAlignment="Center"
-                         AutomationProperties.AccessibilityView="Raw" />
-          <TextBlock x:Name="TopologicalOrderSummaryText"
-                     Text="{Binding TopologicalOrderSummary}"
-                     Foreground="{DynamicResource StatusDryRunForegroundBrush}"
-                     FontSize="12"
-                     FontWeight="SemiBold"
-                     TextWrapping="Wrap"
-                     VerticalAlignment="Center" />
-        </StackPanel>
-      </Border>
+      <!-- Row 2: Contextual status message & pre-flight topological-order preview -->
+      <StackPanel Grid.Row="2" Spacing="6">
+        <Border x:Name="StatusMessageBanner"
+                IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+                BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="10,4"
+                AutomationProperties.LandmarkType="Region"
+                AutomationProperties.AccessibilityView="Control"
+                AutomationProperties.Name="Cleaning Queue Status Notice">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <fi:SymbolIcon Grid.Column="0"
+                           Symbol="Info"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="StatusMessageText"
+                       Grid.Column="1"
+                       Text="{Binding StatusMessage}"
+                       Classes="caption"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+            <Button x:Name="DismissStatusMessageButton"
+                    Grid.Column="2"
+                    Classes="icon-button"
+                    Click="OnDismissStatusMessageClick"
+                    ToolTip.Tip="Dismiss status message"
+                    AutomationProperties.Name="Dismiss status message">
+              <fi:SymbolIcon Symbol="Dismiss"
+                             IconVariant="Regular"
+                             FontSize="12"
+                             AutomationProperties.AccessibilityView="Raw" />
+            </Button>
+          </Grid>
+        </Border>
+
+        <Border x:Name="TopologicalOrderPreviewStrip"
+                IsVisible="{Binding ShowTopologicalOrderPreview}"
+                Background="{DynamicResource StatusDryRunBackgroundBrush}"
+                BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="10,6"
+                AutomationProperties.LandmarkType="Region"
+                AutomationProperties.AccessibilityView="Control"
+                AutomationProperties.Name="Pre-flight Execution Order Preview">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Info"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="TopologicalOrderSummaryText"
+                       Text="{Binding TopologicalOrderSummary}"
+                       Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
 
       <!-- Row 3: Slim live execution batch progress bar (no animated spinners/shimmers/transitions) -->
       <Border x:Name="LiveExecutionProgressBar"
@@ -571,6 +609,7 @@
             Grid.Column="2"
             MinWidth="280"
             MaxWidth="520"
+            Focusable="True"
             IsVisible="{Binding IsInspectorEffectivelyVisible}"
             Background="{DynamicResource WorkbenchSurfaceCardBrush}"
             BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"

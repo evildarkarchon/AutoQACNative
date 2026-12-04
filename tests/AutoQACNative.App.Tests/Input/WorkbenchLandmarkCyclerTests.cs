@@ -65,4 +65,62 @@ public sealed class WorkbenchLandmarkCyclerTests
             window.Close();
         }
     }
+
+    [AvaloniaFact]
+    public void Cycle_NestedLandmarkContainers_ResolvesMostSpecificFocusedLandmark()
+    {
+        var navButton = new Button { Content = "Clean" };
+        var mainButton = new Button { Content = "Queue" };
+        var inspectorButton = new Button { Content = "Inspector" };
+        var logButton = new Button { Content = "Log" };
+
+        var inspectorContainer = new Border { Child = inspectorButton };
+        var mainContainer = new Border
+        {
+            Child = new StackPanel
+            {
+                Children = { mainButton, inspectorContainer }
+            }
+        };
+        var logContainer = new Border { Child = logButton };
+        var railContainer = new Border
+        {
+            Child = new StackPanel
+            {
+                Children = { navButton, mainContainer, logContainer }
+            }
+        };
+
+        var window = new Window { Content = railContainer };
+        var cycler = new WorkbenchLandmarkCycler();
+        cycler.RegisterLandmark(WorkbenchLandmarkId.LeftRail, railContainer, () => navButton);
+        cycler.RegisterLandmark(WorkbenchLandmarkId.MainContent, mainContainer, () => mainButton);
+        cycler.RegisterLandmark(WorkbenchLandmarkId.Inspector, inspectorContainer);
+        cycler.RegisterLandmark(WorkbenchLandmarkId.LiveLogDrawer, logContainer);
+
+        window.Show();
+        try
+        {
+            navButton.Focus().ShouldBeTrue();
+
+            cycler.Cycle(forward: true).ShouldBeTrue();
+            mainButton.IsFocused.ShouldBeTrue();
+
+            cycler.Cycle(forward: true).ShouldBeTrue();
+            inspectorButton.IsFocused.ShouldBeTrue();
+
+            cycler.Cycle(forward: true).ShouldBeTrue();
+            logButton.IsFocused.ShouldBeTrue();
+
+            cycler.Cycle(forward: false).ShouldBeTrue();
+            inspectorButton.IsFocused.ShouldBeTrue();
+
+            cycler.Cycle(forward: false).ShouldBeTrue();
+            mainButton.IsFocused.ShouldBeTrue();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }

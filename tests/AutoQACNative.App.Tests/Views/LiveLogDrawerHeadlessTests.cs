@@ -293,7 +293,11 @@ public sealed class LiveLogDrawerHeadlessTests : IDisposable
             var clearSearchButton = view.FindControl<Button>("ClearSearchButton")!;
             var copyVisibleButton = view.FindControl<Button>("CopyVisibleButton")!;
             var openLogsButton = view.FindControl<Button>("OpenLogsFolderButton")!;
+            var exportBundleButton = view.FindControl<Button>("ExportDiagnosticBundleButton")!;
             var listBox = view.FindControl<ListBox>("LogEntriesListBox")!;
+
+            ToolTip.GetShowOnDisabled(copyVisibleButton).ShouldBeTrue();
+            ToolTip.GetShowOnDisabled(exportBundleButton).ShouldBeTrue();
 
             // Contextual Ctrl+F focus hook focuses LogSearchBox.
             fixture.ViewModel.RequestFocusSearch();

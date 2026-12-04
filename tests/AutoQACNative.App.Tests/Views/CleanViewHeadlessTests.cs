@@ -385,6 +385,30 @@ public sealed class CleanViewHeadlessTests : IDisposable
             previewStrip.IsVisible.ShouldBeTrue();
             summaryText.Text!.ShouldContain("Dawnguard.esm");
             summaryText.Text!.ShouldContain("DependentMod.esp");
+
+            // StatusMessageBanner renders CleanViewModel.StatusMessage when non-empty (e.g., Dry Run handoff notice) and dismisses cleanly.
+            var statusBanner = view.FindControl<Border>("StatusMessageBanner")!;
+            var statusText = view.FindControl<TextBlock>("StatusMessageText")!;
+            var dismissButton = view.FindControl<Button>("DismissStatusMessageButton")!;
+
+            fixture.ViewModel.StatusMessage = null;
+            FlushLayout(window);
+            statusBanner.IsVisible.ShouldBeFalse();
+
+            fixture.ViewModel.SelectPluginsByKeys(
+                [fixture.DawnguardRow.Plugin, fixture.BundledSkipRow.Plugin, PluginKey.Parse("MissingFromData.esp")],
+                notice: "1 Plugin was missing from Data/.");
+            FlushLayout(window);
+
+            statusBanner.IsVisible.ShouldBeTrue();
+            statusText.Text.ShouldNotBeNull();
+            statusText.Text!.ShouldContain("Skipped 1 protected Plugin");
+            statusText.Text!.ShouldContain("1 Plugin was missing from Data/.");
+
+            dismissButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            FlushLayout(window);
+            fixture.ViewModel.StatusMessage.ShouldBeNull();
+            statusBanner.IsVisible.ShouldBeFalse();
         }
         finally
         {

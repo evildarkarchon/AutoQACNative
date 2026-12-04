@@ -1293,6 +1293,292 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task MainWindow_ReportPageModalDialog_TrapsGlobalShortcutsSyncsVmStateAndLetsEscPassThrough()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var historyService = new AutoQACNative.Core.Reporting.ReportHistoryService(
+            _appPaths,
+            new AutoQACNative.Core.Reporting.JsonReportFormatter(),
+            Substitute.For<IBackupService>());
+
+        var report = new CleaningRunReport
+        {
+            RunId = Guid.NewGuid(),
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = CleaningMode.LiveClean,
+            DataDirectory = @"C:\Games\SkyrimSE\Data",
+            StartedAtUtc = DateTimeOffset.UtcNow.AddSeconds(-3),
+            CompletedAtUtc = DateTimeOffset.UtcNow,
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = PluginKey.Parse("ModalMod.esp"),
+                    Status = CleaningStatus.Cleaned,
+                    ItmCount = 2,
+                    PassesExecuted = 1,
+                    PreCleanCrc32 = 0x11111111,
+                    PostCleanCrc32 = 0x22222222
+                }
+            ]
+        };
+        await historyService.PersistReportAsync(report, cancellationToken: ct);
+
+        var harness = CreateMockedWindow(reportHistoryService: historyService);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        var modalOpenedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var modalDecisionTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reportView = window.FindControl<Views.Pages.ReportView>("ReportPageView")!;
+        reportView.DefaultInteractionService.ConfirmationDialogPresenter = (_, _) =>
+        {
+            modalOpenedTcs.TrySetResult();
+            return modalDecisionTcs.Task;
+        };
+
+        var dryRunCount = 0;
+        var refreshCount = 0;
+        vm.EnvironmentRibbon.DryRunRequested += (_, _) => dryRunCount++;
+        vm.ReportPage.RefreshRequested += (_, _) => refreshCount++;
+        vm.EnvironmentRibbon.QueuedPluginCount = 1;
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(ct);
+            vm.NavigateToSection(NavigationSection.Report);
+            vm.IsLogDrawerExpanded = true;
+            vm.ReportPage.RecordsSearchText = "Modal";
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            vm.ReportPage.ClearHistoryCommand.CanExecute(null).ShouldBeTrue();
+
+            // Open Clear History confirmation modal from ReportView.
+            var clearTask = vm.ReportPage.ClearHistoryCommand.ExecuteAsync(null);
+            await modalOpenedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.IsModalDialogOpen.ShouldBeTrue();
+
+            // Global shortcuts must ALL be blocked while ReportView's modal dialog is open.
+            RaiseTunnelKey(window, Key.D1, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Report);
+
+            RaiseTunnelKey(window, Key.L, KeyModifiers.Control);
+            vm.IsLogDrawerExpanded.ShouldBeTrue();
+
+            RaiseTunnelKey(window, Key.F5, KeyModifiers.None);
+            refreshCount.ShouldBe(0);
+
+            RaiseTunnelKey(window, Key.D, KeyModifiers.Control | KeyModifiers.Shift);
+            dryRunCount.ShouldBe(0);
+
+            // Esc must NOT collapse the Live Log Drawer or clear search; it must remain unhandled so FAContentDialog receives it.
+            var escArgs = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            escArgs.Handled.ShouldBeFalse();
+            vm.IsLogDrawerExpanded.ShouldBeTrue();
+            vm.ReportPage.RecordsSearchText.ShouldBe("Modal");
+
+            // Dismiss modal -> vm.IsModalDialogOpen resets and global shortcuts resume.
+            modalDecisionTcs.TrySetResult(false);
+            await clearTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.IsModalDialogOpen.ShouldBeFalse();
+            RaiseTunnelKey(window, Key.D1, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Clean);
+        }
+        finally
+        {
+            modalDecisionTcs.TrySetResult(false);
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public void MainWindow_OpenReportRecordContextMenu_EscDismissesMenuBeforeDrawerOrSearch()
+    {
+        var harness = CreateMockedWindow();
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        var skyrim = PluginKey.Parse("Skyrim.esm");
+        var report = new CleaningRunReport
+        {
+            RunId = Guid.NewGuid(),
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = CleaningMode.LiveClean,
+            DataDirectory = @"C:\Games\SkyrimSE\Data",
+            StartedAtUtc = DateTimeOffset.UtcNow.AddSeconds(-2),
+            CompletedAtUtc = DateTimeOffset.UtcNow,
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = PluginKey.Parse("ModA.esp"),
+                    Status = CleaningStatus.Cleaned,
+                    ItmCount = 1,
+                    PassesExecuted = 1,
+                    Findings =
+                    [
+                        new CleaningFinding(
+                            CleaningFindingCategory.Itm,
+                            1,
+                            new RecordIdentity(skyrim, 0x00012345, "REFR", "WhiterunTree01"),
+                            CleaningFindingAction.Removed,
+                            "Identical to Skyrim.esm")
+                    ]
+                }
+            ]
+        };
+
+        vm.ReportPage.SetCompletedRun(report);
+
+        window.Show();
+        try
+        {
+            vm.NavigateToSection(NavigationSection.Report);
+            vm.ReportPage.SelectedDetailTab = ReportDetailTab.Records;
+            vm.IsLogDrawerExpanded = true;
+            vm.ReportPage.RecordsSearchText = "Whiterun";
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var reportView = window.FindControl<Views.Pages.ReportView>("ReportPageView")!;
+            var grid = reportView.FindControl<DataGrid>("RecordsDataGrid")!;
+            grid.SelectedItem = vm.ReportPage.VisibleRecords[0];
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            // Open Records row context menu via Shift+F10 on the DataGrid.
+            var shiftF10 = new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.F10,
+                KeyModifiers = KeyModifiers.Shift,
+                Source = grid
+            };
+            grid.RaiseEvent(shiftF10);
+            Dispatcher.UIThread.RunJobs();
+
+            reportView.ActiveRecordContextMenu.ShouldNotBeNull();
+            reportView.ActiveRecordContextMenu!.IsOpen.ShouldBeTrue();
+
+            // 1st Esc: dismisses the open Records ContextMenu FIRST; drawer and search remain intact.
+            var esc1 = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            esc1.Handled.ShouldBeTrue();
+            reportView.ActiveRecordContextMenu.IsOpen.ShouldBeFalse();
+            vm.IsLogDrawerExpanded.ShouldBeTrue();
+            vm.ReportPage.RecordsSearchText.ShouldBe("Whiterun");
+
+            // 2nd Esc: collapses the Live Log Drawer; search still intact.
+            var esc2 = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            esc2.Handled.ShouldBeTrue();
+            vm.IsLogDrawerExpanded.ShouldBeFalse();
+            vm.ReportPage.RecordsSearchText.ShouldBe("Whiterun");
+
+            // 3rd Esc: clears Records search.
+            var esc3 = RaiseTunnelKey(window, Key.Escape, KeyModifiers.None);
+            esc3.Handled.ShouldBeTrue();
+            vm.ReportPage.RecordsSearchText.ShouldBeEmpty();
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_F6LandmarkCycling_IncludesCleanInspectorAndReportPluginDetailPane()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var loadOrderResolver = CreateSinglePluginLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", modA);
+        var queueSorter = new CleaningQueueSorter(loadOrderResolver);
+
+        var harness = CreateMockedWindow(
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: queueSorter);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        vm.ReportPage.SetCompletedRun(new CleaningRunReport
+        {
+            RunId = Guid.NewGuid(),
+            TargetGame = TargetGame.SkyrimSE,
+            Mode = CleaningMode.LiveClean,
+            DataDirectory = @"C:\Games\SkyrimSE\Data",
+            StartedAtUtc = DateTimeOffset.UtcNow.AddSeconds(-2),
+            CompletedAtUtc = DateTimeOffset.UtcNow,
+            Results =
+            [
+                new PluginCleaningResult
+                {
+                    Plugin = modA,
+                    Status = CleaningStatus.Cleaned,
+                    ItmCount = 1,
+                    PassesExecuted = 1,
+                    PreCleanCrc32 = 0x11111111,
+                    PostCleanCrc32 = 0x22222222
+                }
+            ]
+        });
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(ct);
+            vm.UpdateViewportWidth(1200);
+            vm.IsLogDrawerExpanded = true;
+            vm.CleanPage.SelectedPlugin = vm.CleanPage.AllPlugins.First();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var cleanView = window.FindControl<Views.Pages.CleanView>("CleanPageView")!;
+            var cleanInspector = cleanView.InspectorContainer!;
+            var reportView = window.FindControl<Views.Pages.ReportView>("ReportPageView")!;
+            var reportDetailPane = reportView.DetailPaneContainer!;
+            var drawerView = window.FindControl<Views.Shell.LiveLogDrawerView>("LiveLogDrawer")!;
+
+            // Clean page: F6 cycles MainContent -> Clean Inspector -> LiveLogDrawer.
+            cleanView.FocusSearchBox().ShouldBeTrue();
+            Dispatcher.UIThread.RunJobs();
+
+            RaiseTunnelKey(window, Key.F6, KeyModifiers.None);
+            cleanInspector.IsKeyboardFocusWithin.ShouldBeTrue();
+
+            RaiseTunnelKey(window, Key.F6, KeyModifiers.None);
+            drawerView.IsKeyboardFocusWithin.ShouldBeTrue();
+
+            // Report page: F6 cycles MainContent -> Report PluginDetailPane -> LiveLogDrawer, and Shift+F6 returns to PluginDetailPane.
+            vm.NavigateToSection(NavigationSection.Report);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            reportView.FocusSummaryHeading().ShouldBeTrue();
+            Dispatcher.UIThread.RunJobs();
+
+            RaiseTunnelKey(window, Key.F6, KeyModifiers.None);
+            reportDetailPane.IsKeyboardFocusWithin.ShouldBeTrue();
+
+            RaiseTunnelKey(window, Key.F6, KeyModifiers.None);
+            drawerView.IsKeyboardFocusWithin.ShouldBeTrue();
+
+            RaiseTunnelKey(window, Key.F6, KeyModifiers.Shift);
+            reportDetailPane.IsKeyboardFocusWithin.ShouldBeTrue();
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
     private static MainWindow CreateDiMainWindow(IServiceProvider provider)
         => new(
             provider.GetRequiredService<MainWindowViewModel>(),
@@ -1311,7 +1597,8 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         ILoadOrderResolver? loadOrderResolver = null,
         ICleaningQueueSorter? cleaningQueueSorter = null,
         ISkipListService? skipListService = null,
-        IDiagnosticBundleService? diagnosticBundleService = null)
+        IDiagnosticBundleService? diagnosticBundleService = null,
+        IReportHistoryService? reportHistoryService = null)
     {
         var registry = ViewModelTestHarness.CreateGameRegistry(out _, out _);
         var settings = settingsService ?? new InMemorySettingsService();
@@ -1365,6 +1652,7 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
             cleaningEngine: cleaningEngine,
             loadOrderResolver: loadOrderResolver,
             cleaningQueueSorter: cleaningQueueSorter,
+            reportHistoryService: reportHistoryService,
             diagnosticBundleService: diagnosticBundleService);
 
         var window = new MainWindow(
