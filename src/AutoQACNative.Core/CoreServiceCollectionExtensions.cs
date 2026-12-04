@@ -16,6 +16,7 @@ using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
 using AutoQACNative.Core.SkipList;
 using AutoQACNative.Core.Storage;
+using AutoQACNative.Core.Updates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -76,6 +77,7 @@ public static class CoreServiceCollectionExtensions
         services.TryAddSingleton<IPrivacyRedactor, PrivacyRedactor>();
         services.TryAddSingleton<IDiagnosticLatestReportProvider, ReportHistoryDiagnosticLatestReportProvider>();
         services.TryAddSingleton<IDiagnosticBundleService, DiagnosticBundleService>();
+        services.TryAddSingleton<IAppUpdateChecker, GitHubReleasesUpdateChecker>();
 
         services.TryAddSingleton<IGameRegistry, GameRegistry>();
         services.TryAddSingleton<IGameAdapterRegistry, GameAdapterRegistry>();

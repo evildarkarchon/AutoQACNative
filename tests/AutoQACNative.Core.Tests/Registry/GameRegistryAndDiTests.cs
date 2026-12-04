@@ -4,6 +4,7 @@ using AutoQACNative.Core.Adapters;
 using AutoQACNative.Core.Adapters.MasterCache;
 using AutoQACNative.Core.Adapters.SemanticComparison;
 using AutoQACNative.Core.Domain;
+using AutoQACNative.Core.Updates;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Shouldly;
@@ -52,6 +53,7 @@ public sealed class GameRegistryAndDiTests
         var unknownSubrecordValidator = provider.GetRequiredService<ICandidateItmUnknownSubrecordValidator>();
         var semanticComparatorFactory = provider.GetRequiredService<ISemanticItmComparatorFactory>();
         var masterRunCacheFactory = provider.GetRequiredService<IMasterRunCacheFactory>();
+        var appUpdateChecker = provider.GetRequiredService<IAppUpdateChecker>();
 
         registry.ShouldBeSameAs(provider.GetRequiredService<IGameRegistry>());
         adapterRegistry.ShouldBeSameAs(provider.GetRequiredService<IGameAdapterRegistry>());
@@ -77,6 +79,8 @@ public sealed class GameRegistryAndDiTests
         semanticComparatorFactory.ShouldBeSameAs(provider.GetRequiredService<ISemanticItmComparatorFactory>());
         masterRunCacheFactory.ShouldBeSameAs(provider.GetRequiredService<IMasterRunCacheFactory>());
         masterRunCacheFactory.ShouldBeOfType<MasterRunCacheFactory>();
+        appUpdateChecker.ShouldBeSameAs(provider.GetRequiredService<IAppUpdateChecker>());
+        appUpdateChecker.ShouldBeOfType<GitHubReleasesUpdateChecker>();
 
         registry.SupportedGames.ShouldBe([TargetGame.SkyrimSE]);
         registry.IsSupported(TargetGame.SkyrimSE).ShouldBeTrue();
