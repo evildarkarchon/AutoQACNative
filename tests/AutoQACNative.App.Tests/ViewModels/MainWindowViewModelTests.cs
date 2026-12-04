@@ -1,8 +1,10 @@
 using AutoQACNative.App.Accessibility;
 using AutoQACNative.App.Controls;
 using AutoQACNative.App.Execution;
+using AutoQACNative.App.Logging;
 using AutoQACNative.App.Services;
 using AutoQACNative.App.ViewModels;
+using AutoQACNative.App.ViewModels.Pages;
 using AutoQACNative.App.Windowing;
 using AutoQACNative.Core.Abstractions;
 using AutoQACNative.Core.Domain;
@@ -10,8 +12,10 @@ using AutoQACNative.Core.LoadOrder;
 using AutoQACNative.Core.Logging;
 using AutoQACNative.Core.Runtime;
 using AutoQACNative.Core.Settings;
+using AutoQACNative.Core.SkipList;
 using Avalonia.Threading;
 using NSubstitute;
+using Serilog.Events;
 using Shouldly;
 using Xunit;
 
@@ -1930,6 +1934,484 @@ public sealed class MainWindowViewModelTests : IDisposable
         drawerHeightChangeCount.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task LaunchAndManualUpdateCheck_SyncQuietFooterAndSettingsBidirectionally_AndForwardDismissal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v200Release = new AppUpdateReleaseInfo(
+            Version: "2.0.0",
+            TagName: "v2.0.0",
+            ReleaseUrl: new Uri("https://github.com/evildarkarchon/AutoQACNative/releases/tag/v2.0.0"),
+            Title: "AutoQACNative v2.0.0",
+            Summary: "Faster cleaning and improved reporting");
+        var v210Release = new AppUpdateReleaseInfo(
+            Version: "2.1.0",
+            TagName: "v2.1.0",
+            ReleaseUrl: new Uri("https://github.com/evildarkarchon/AutoQACNative/releases/tag/v2.1.0"),
+            Title: "AutoQACNative v2.1.0",
+            Summary: "New backup improvements");
+
+        var updateChecker = Substitute.For<IAppUpdateChecker>();
+        updateChecker.CurrentVersion.Returns("1.0.0");
+        updateChecker.CheckOnLaunchAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new AppUpdateCheckResult(
+                Status: AppUpdateCheckStatus.UpdateAvailable,
+                Mode: AppUpdateCheckMode.Launch,
+                CurrentVersion: "1.0.0",
+                CurrentBuildIsPrerelease: false,
+                AvailableUpdate: v200Release,
+                IsDismissed: false,
+                StatusMessage: "Update v2.0.0 available.")));
+        _ = updateChecker.DismissVersionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => _settingsService.UpdateAsync(
+                s => s with { DismissedUpdateVersion = call.ArgAt<string>(0) },
+                call.ArgAt<CancellationToken>(1)));
+
+        using var sut = CreateWiredSut(
+            uiDispatcher: new ImmediateUiDispatcher(),
+            appUpdateChecker: updateChecker);
+
+        await sut.InitializeAsync(ct);
+        var launchTask = sut.LaunchUpdateCheckTask.ShouldNotBeNull();
+        await launchTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        // Launch check surfaces quiet pill + Settings notice, never escalating to SafetyBanners.
+        sut.QuietFooter.IsAppUpdatePillVisible.ShouldBeTrue();
+        sut.QuietFooter.AppUpdatePillLabel.ShouldBe("Update v2.0.0 available");
+        sut.SettingsPage.HasAvailableUpdate.ShouldBeTrue();
+        sut.SettingsPage.IsAvailableUpdateDismissed.ShouldBeFalse();
+        sut.SafetyBanners.HasBanners.ShouldBeFalse();
+
+        // Dismissing in QuietFooter forwards to IAppUpdateChecker and syncs SettingsPage.
+        await sut.QuietFooter.DismissAppUpdateCommand.ExecuteAsync(null);
+        await updateChecker.Received(1).DismissVersionAsync("2.0.0", Arg.Any<CancellationToken>());
+        _settingsService.Current.DismissedUpdateVersion.ShouldBe("2.0.0");
+        sut.QuietFooter.IsAppUpdatePillVisible.ShouldBeFalse();
+        sut.SettingsPage.IsAvailableUpdateDismissed.ShouldBeTrue();
+        sut.SettingsPage.CanDismissAvailableUpdate.ShouldBeFalse();
+
+        // Manual check in Settings finding a newer version (v2.1.0) re-surfaces the quiet footer pill.
+        updateChecker.CheckManuallyAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new AppUpdateCheckResult(
+                Status: AppUpdateCheckStatus.UpdateAvailable,
+                Mode: AppUpdateCheckMode.Manual,
+                CurrentVersion: "1.0.0",
+                CurrentBuildIsPrerelease: false,
+                AvailableUpdate: v210Release,
+                IsDismissed: false,
+                StatusMessage: "Update v2.1.0 is available.")));
+
+        await sut.SettingsPage.CheckForUpdatesCommand.ExecuteAsync(null);
+        sut.QuietFooter.IsAppUpdatePillVisible.ShouldBeTrue();
+        sut.QuietFooter.AppUpdatePillLabel.ShouldBe("Update v2.1.0 available");
+        sut.SettingsPage.HasAvailableUpdate.ShouldBeTrue();
+        sut.SettingsPage.IsAvailableUpdateDismissed.ShouldBeFalse();
+
+        // Dismissing in Settings forwards to IAppUpdateChecker and hides the quiet footer pill.
+        await sut.SettingsPage.DismissAvailableUpdateCommand.ExecuteAsync(null);
+        await updateChecker.Received(1).DismissVersionAsync("2.1.0", Arg.Any<CancellationToken>());
+        _settingsService.Current.DismissedUpdateVersion.ShouldBe("2.1.0");
+        sut.SettingsPage.IsAvailableUpdateDismissed.ShouldBeTrue();
+        sut.QuietFooter.IsAppUpdatePillVisible.ShouldBeFalse();
+
+        // Manual check reporting UpToDate clears the quiet footer pill.
+        updateChecker.CheckManuallyAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new AppUpdateCheckResult(
+                Status: AppUpdateCheckStatus.UpToDate,
+                Mode: AppUpdateCheckMode.Manual,
+                CurrentVersion: "2.1.0",
+                CurrentBuildIsPrerelease: false,
+                StatusMessage: "You are up to date (v2.1.0).")));
+
+        await sut.SettingsPage.CheckForUpdatesCommand.ExecuteAsync(null);
+        sut.QuietFooter.AvailableAppUpdate.ShouldBeNull();
+        sut.QuietFooter.IsAppUpdatePillVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LaunchUpdateCheck_RemainsSilentOnFailuresAndCancelsInFlightCheckOnDispose()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var startedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observedCancelTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var checker = Substitute.For<IAppUpdateChecker>();
+        checker.CheckOnLaunchAsync(Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var token = call.ArgAt<CancellationToken>(0);
+                startedTcs.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    observedCancelTcs.TrySetResult();
+                    throw;
+                }
+
+                return new AppUpdateCheckResult(
+                    AppUpdateCheckStatus.Failed,
+                    AppUpdateCheckMode.Launch,
+                    "1.0.0",
+                    false);
+            });
+
+        var sut = CreateWiredSut(
+            uiDispatcher: new ImmediateUiDispatcher(),
+            appUpdateChecker: checker);
+
+        // InitializeAsync must return without blocking on the in-flight launch check.
+        await sut.InitializeAsync(ct);
+        await startedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        sut.Dispose();
+        await observedCancelTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+        sut.QuietFooter.IsAppUpdatePillVisible.ShouldBeFalse();
+        sut.SafetyBanners.HasBanners.ShouldBeFalse();
+
+        // Silent failure result never surfaces banners or Settings error status.
+        var failingChecker = Substitute.For<IAppUpdateChecker>();
+        failingChecker.CheckOnLaunchAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new AppUpdateCheckResult(
+                AppUpdateCheckStatus.RateLimited,
+                AppUpdateCheckMode.Launch,
+                "1.0.0",
+                false,
+                HttpStatusCode: 429)));
+
+        using var sut2 = CreateWiredSut(
+            uiDispatcher: new ImmediateUiDispatcher(),
+            appUpdateChecker: failingChecker);
+        await sut2.InitializeAsync(ct);
+        await sut2.LaunchUpdateCheckTask!.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        sut2.QuietFooter.IsAppUpdatePillVisible.ShouldBeFalse();
+        sut2.SafetyBanners.HasBanners.ShouldBeFalse();
+        sut2.SettingsPage.UpdateCheckStatus.ShouldBe(SettingsUpdateCheckStatus.Idle);
+    }
+
+    [Fact]
+    public async Task SkipListPage_ResetCorruptSkipListAndAddRule_ClearsSafetyBannerUnblocksRibbonAndUpdatesCleanQueue()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var appDir = Path.Combine(_sandboxRoot, "app");
+        var cfgDir = Path.Combine(_sandboxRoot, "config");
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(cfgDir);
+
+        var appPaths = AppPathsResolver.Resolve(new AppPathResolutionOptions
+        {
+            AppBaseDirectory = appDir,
+            CliConfigDir = cfgDir,
+            LocalAppDataDirectory = Path.Combine(_sandboxRoot, "local"),
+            TempDirectory = Path.Combine(_sandboxRoot, "temp")
+        });
+
+        await File.WriteAllTextAsync(appPaths.SkipListFilePath, "{ invalid json", ct);
+
+        var realSkipList = new SkipListService(appPaths, _gameRegistry);
+        var modA = PluginKey.Parse("ModA.esp");
+        var loadOrderResolver = CreateMockLoadOrderResolver(TargetGame.SkyrimSE, @"C:\Games\SkyrimSE\Data", [modA]);
+
+        var skipListInteraction = Substitute.For<ISkipListInteractionService>();
+        skipListInteraction.ConfirmCorruptResetAsync(Arg.Any<SkipListCorruptResetConfirmationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SkipListCorruptResetConfirmationResult(Confirmed: true, QuarantineCorruptCopy: true)));
+
+        using var sut = new MainWindowViewModel(
+            _gameRegistry,
+            _settingsService,
+            LaunchOptions.Empty,
+            _discoveryService,
+            realSkipList,
+            _lootMetadataService,
+            _alternateOutputService,
+            _diskSpaceProbe,
+            _platformShell,
+            themeService: Substitute.For<IThemeService>(),
+            activeRunCloseGuard: new ActiveRunCloseGuard(),
+            uiaAnnouncementService: new UiaAnnouncementService(),
+            reducedMotionService: Substitute.For<IReducedMotionService>(),
+            logRingBuffer: new LogRingBuffer(),
+            logSinkHealthMonitor: new LogSinkHealthMonitor(),
+            appPaths: appPaths,
+            cleanPage: null,
+            cleaningEngine: null,
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: new CleaningQueueSorter(loadOrderResolver),
+            uiDispatcher: new ImmediateUiDispatcher());
+        sut.SkipListPage.InteractionService = skipListInteraction;
+
+        await sut.InitializeAsync(ct);
+
+        sut.SkipListPage.IsSkipListCorrupt.ShouldBeTrue();
+        sut.SafetyBanners.IsExecutionBlocked.ShouldBeTrue();
+        sut.EnvironmentRibbon.IsExecutionBlocked.ShouldBeTrue();
+        sut.CleanPage.IsSkipListCorrupt.ShouldBeTrue();
+
+        // Reset corrupt skiplist.json via SkipListPage -> clears banner, unblocks ribbon, restores Clean queue eligibility.
+        await sut.SkipListPage.ResetCorruptSkipListCommand.ExecuteAsync(null);
+
+        sut.SkipListPage.IsSkipListCorrupt.ShouldBeFalse();
+        sut.SafetyBanners.IsExecutionBlocked.ShouldBeFalse();
+        sut.SafetyBanners.HasBanners.ShouldBeFalse();
+        sut.EnvironmentRibbon.IsExecutionBlocked.ShouldBeFalse();
+        sut.CleanPage.IsSkipListCorrupt.ShouldBeFalse();
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA).IsSkipListBlocked.ShouldBeFalse();
+
+        // Adding a custom Skip List rule in SkipListPage immediately propagates to CleanPage.
+        sut.SkipListPage.NewRulePattern = "ModA.esp";
+        sut.SkipListPage.NewRuleReason = "Intentional ITMs";
+        await sut.SkipListPage.AddRuleCommand.ExecuteAsync(null);
+
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA).IsSkipListBlocked.ShouldBeTrue();
+        sut.CleanPage.AllPlugins.Single(r => r.Plugin == modA).ProtectionDecision.ShouldBe(SkipListDecision.SkippedByUserRule);
+    }
+
+    [Fact]
+    public async Task SettingsPage_LiveLoggingSwitch_BackupAndPathSettings_AndLootSettings_PropagateAcrossShell()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var levelController = new SerilogLoggingLevelController(initialVerboseDiagnosticLogging: false);
+        var backupService = Substitute.For<IBackupService>();
+        backupService.ResolveBackupRoot(Arg.Any<string?>())
+            .Returns(call => call.ArgAt<string?>(0) ?? Path.Combine(_sandboxRoot, "default-backups"));
+        backupService.ResolveTargetGameBackupDirectory(Arg.Any<TargetGame>(), Arg.Any<string?>())
+            .Returns(call => Path.Combine(call.ArgAt<string?>(1) ?? Path.Combine(_sandboxRoot, "default-backups"), call.ArgAt<TargetGame>(0).ToString()));
+        backupService.ListRunsAsync(Arg.Any<TargetGame>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(new BackupRunListResult(
+                call.ArgAt<TargetGame>(0),
+                Path.Combine(call.ArgAt<string?>(2) ?? Path.Combine(_sandboxRoot, "default-backups"), call.ArgAt<TargetGame>(0).ToString()),
+                Array.Empty<BackupRunInfo>(),
+                TotalDiskUsageBytes: 0,
+                Array.Empty<BackupRunWarning>())));
+
+        var lootLoadCount = 0;
+        var snapshot = await ViewModelTestHarness.CreateRealLootSnapshotAsync(_sandboxRoot, TargetGame.SkyrimSE);
+        _lootMetadataService.LoadAsync(TargetGame.SkyrimSE, Arg.Any<LootLoadOptions>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                lootLoadCount++;
+                return Task.FromResult(snapshot);
+            });
+
+        using var sut = CreateWiredSut(
+            backupService: backupService,
+            uiDispatcher: new ImmediateUiDispatcher(),
+            loggingLevelController: levelController);
+
+        await sut.InitializeAsync(ct);
+
+        // Live Serilog LoggingLevelSwitch toggles without restart.
+        levelController.LevelSwitch.MinimumLevel.ShouldBe(LogEventLevel.Information);
+        sut.SettingsPage.VerboseDiagnosticLogging = true;
+        levelController.LevelSwitch.MinimumLevel.ShouldBe(LogEventLevel.Debug);
+
+        // Disabling backups in Settings propagates to SafetyBanners, EnvironmentRibbon, and BackupsPage.
+        sut.SettingsPage.BackupEnabled = false;
+        sut.SafetyBanners.HasCriticalBanner.ShouldBeTrue();
+        sut.EnvironmentRibbon.BackupEnabled.ShouldBeFalse();
+        sut.BackupsPage.IsBackupEnabled.ShouldBeFalse();
+
+        // Changing Backup root override refreshes BackupsPage with the new root.
+        var customBackupRoot = Path.Combine(_sandboxRoot, "custom-backups");
+        sut.SettingsPage.BackupRootOverride = customBackupRoot;
+        await Task.Delay(30, ct);
+        sut.BackupsPage.BackupDirectoryPath.ShouldBe(Path.Combine(customBackupRoot, nameof(TargetGame.SkyrimSE)));
+
+        // Changing LOOT settings reloads QuietFooter LOOT metadata.
+        var lootLoadsBefore = lootLoadCount;
+        sut.SettingsPage.EnableLootUserlist = false;
+        await Task.Delay(30, ct);
+        lootLoadCount.ShouldBeGreaterThan(lootLoadsBefore);
+    }
+
+    [Fact]
+    public async Task BackupsPage_RestoreAndDelete_RefreshCleanAndReport_AndActiveRunLocksAllFivePages()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var modA = PluginKey.Parse("ModA.esp");
+        var resolveCount = 0;
+        var loadOrderResolver = Substitute.For<ILoadOrderResolver>();
+        loadOrderResolver.Resolve(Arg.Any<LoadOrderResolutionRequest>())
+            .Returns(call =>
+            {
+                resolveCount++;
+                var req = call.ArgAt<LoadOrderResolutionRequest>(0);
+                var entry = CreateLoadOrderEntry(req.DataDirectory, modA, 0);
+                return new ResolvedLoadOrder(req.TargetGame, req.DataDirectory, null, null, [entry], Array.Empty<UnreadablePluginDiagnostic>());
+            });
+        loadOrderResolver.ResolveTransitiveMasters(Arg.Any<ResolvedLoadOrder>(), Arg.Any<PluginKey>())
+            .Returns(call =>
+            {
+                var lo = call.ArgAt<ResolvedLoadOrder>(0);
+                var target = call.ArgAt<PluginKey>(1);
+                return lo.TryGetPlugin(target, out var entry)
+                    ? TransitiveMasterClosure.Success(target, Array.Empty<ResolvedLoadOrderEntry>(), [entry])
+                    : TransitiveMasterClosure.TargetMissing(target, lo.DataDirectory);
+            });
+        _skipListService.Evaluate(TargetGame.SkyrimSE, Arg.Any<PluginKey>())
+            .Returns(call => new SkipListEvaluation
+            {
+                TargetGame = TargetGame.SkyrimSE,
+                Plugin = call.ArgAt<PluginKey>(1),
+                Decision = SkipListDecision.Cleanable
+            });
+
+        var runId = Guid.NewGuid();
+        var runDir = Path.Combine(_sandboxRoot, "backups", "SkyrimSE", "2026-12-03_10-00-00");
+        Directory.CreateDirectory(runDir);
+        var backupFilePath = Path.Combine(runDir, "ModA.esp");
+        await File.WriteAllBytesAsync(backupFilePath, [1, 2, 3, 4], ct);
+
+        var pluginEntry = new BackupPluginEntry
+        {
+            PluginFileName = "ModA.esp",
+            PreCleanCrc32 = 0x11223344,
+            PostCleanCrc32 = 0x55667788,
+            PreCleanFileSize = 4,
+            PostCleanFileSize = 4
+        };
+
+        var manifest = new BackupManifest
+        {
+            RunId = runId,
+            CreatedAtUtc = DateTimeOffset.UtcNow,
+            TargetGame = TargetGame.SkyrimSE,
+            DataPath = @"C:\Games\SkyrimSE\Data",
+            Plugins = [pluginEntry]
+        };
+
+        var runInfo = new BackupRunInfo(
+            RunDirectoryPath: runDir,
+            FolderName: "2026-12-03_10-00-00",
+            Manifest: manifest,
+            TotalSizeBytes: 4,
+            Plugins:
+            [
+                new BackupPluginStatus(
+                    pluginEntry,
+                    backupFilePath,
+                    BackupFileExists: true,
+                    DiskState: BackupDiskState.MatchesPostClean,
+                    CurrentDiskCrc32: 0x55667788)
+            ]);
+
+        var listResult = new BackupRunListResult(
+            TargetGame.SkyrimSE,
+            Path.Combine(_sandboxRoot, "backups", "SkyrimSE"),
+            [runInfo],
+            TotalDiskUsageBytes: 4,
+            Array.Empty<BackupRunWarning>());
+
+        var restorePlan = new BackupRestorePlan(
+            RunDirectoryPath: runDir,
+            Manifest: manifest,
+            ActiveDataDirectory: @"C:\Games\SkyrimSE\Data",
+            IsDataPathMismatch: false,
+            Items:
+            [
+                new BackupRestorePlanItem(
+                    pluginEntry,
+                    backupFilePath,
+                    @"C:\Games\SkyrimSE\Data\ModA.esp",
+                    BackupIntegrityValid: true,
+                    ActualBackupCrc32: 0x11223344,
+                    DiskState: BackupDiskState.MatchesPostClean,
+                    CurrentDiskCrc32: 0x55667788,
+                    Warnings: Array.Empty<BackupRestoreWarning>())
+            ],
+            Warnings: Array.Empty<BackupRestoreWarning>(),
+            MasterDependentAdvisories: Array.Empty<BackupMasterDependentAdvisory>());
+
+        var backupService = Substitute.For<IBackupService>();
+        backupService.ResolveTargetGameBackupDirectory(TargetGame.SkyrimSE, Arg.Any<string?>())
+            .Returns(Path.Combine(_sandboxRoot, "backups", "SkyrimSE"));
+        backupService.ListRunsAsync(TargetGame.SkyrimSE, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(listResult));
+        backupService.PlanRunRestoreAsync(runDir, @"C:\Games\SkyrimSE\Data", null, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(restorePlan));
+        backupService.RestoreRunAsync(runDir, @"C:\Games\SkyrimSE\Data", Arg.Any<BackupRestoreConfirmationOptions?>(), null, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new BackupRestoreResult(
+                runDir,
+                @"C:\Games\SkyrimSE\Data",
+                [new BackupPluginRestoreOutcome(modA, BackupRestoreItemStatus.Restored, @"C:\Games\SkyrimSE\Data\ModA.esp", DateTimeOffset.UtcNow)],
+                Array.Empty<BackupMasterDependentAdvisory>())));
+        backupService.DeleteRunAsync(TargetGame.SkyrimSE, runDir, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new BackupDeleteResult(DeletedRunCount: 1, BytesFreed: 4)));
+
+        var verifyCalls = 0;
+        var persistedReport = CreatePersistedReport(TargetGame.SkyrimSE, runId, DateTimeOffset.UtcNow, modA, backupRunId: runId);
+        var reportHistory = Substitute.For<IReportHistoryService>();
+        reportHistory.ListReportsAsync(TargetGame.SkyrimSE, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReportHistoryListResult(TargetGame.SkyrimSE, _sandboxRoot, [persistedReport], Array.Empty<ReportHistoryWarning>())));
+        reportHistory.VerifyHistoricalActionsAsync(Arg.Any<PersistedCleaningReport>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                verifyCalls++;
+                return Task.FromResult(new HistoricalReportActionAvailability
+                {
+                    HasBackup = true,
+                    BackupRunId = runId,
+                    ResolvedBackupDirectory = runDir,
+                    CanUndoWholeRun = true,
+                    CanOpenBackupFolder = true
+                });
+            });
+
+        var backupsInteraction = Substitute.For<IBackupsInteractionService>();
+        backupsInteraction.ConfirmBackupRestoreAsync(Arg.Any<BackupRestoreDialogRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<BackupRestoreDialogResult?>(
+                new BackupRestoreDialogResult(BackupRestoreConfirmationOptions.Default, IncludeMasterDependents: false)));
+        backupsInteraction.ConfirmAsync(Arg.Any<BackupsConfirmationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(true));
+
+        using var sut = CreateWiredSut(
+            loadOrderResolver: loadOrderResolver,
+            cleaningQueueSorter: new CleaningQueueSorter(loadOrderResolver),
+            reportHistoryService: reportHistory,
+            backupService: backupService,
+            uiDispatcher: new ImmediateUiDispatcher());
+        sut.BackupsPage.InteractionService = backupsInteraction;
+
+        await sut.InitializeAsync(ct);
+        sut.BackupsPage.Runs.Count.ShouldBe(1);
+
+        // Active-run locking propagates across all 5 pages.
+        sut.BeginRun(CleaningMode.LiveClean, totalPlugins: 1);
+        sut.CleanPage.IsRunActive.ShouldBeTrue();
+        sut.ReportPage.IsRunActive.ShouldBeTrue();
+        sut.BackupsPage.IsRunActive.ShouldBeTrue();
+        sut.BackupsPage.ClearAllCommand.CanExecute(null).ShouldBeFalse();
+        sut.SkipListPage.IsRunActive.ShouldBeTrue();
+        sut.SkipListPage.AddRuleCommand.CanExecute(null).ShouldBeFalse();
+        sut.SettingsPage.IsRunActive.ShouldBeTrue();
+        sut.SettingsPage.CanEditRunConfiguration.ShouldBeFalse();
+
+        sut.CompleteRun(autoSwitchToReport: false);
+        sut.CleanPage.IsRunActive.ShouldBeFalse();
+        sut.ReportPage.IsRunActive.ShouldBeFalse();
+        sut.BackupsPage.IsRunActive.ShouldBeFalse();
+        sut.SkipListPage.IsRunActive.ShouldBeFalse();
+        sut.SettingsPage.IsRunActive.ShouldBeFalse();
+        sut.SettingsPage.CanEditRunConfiguration.ShouldBeTrue();
+
+        // Restoring from BackupsPage refreshes CleanPage queue and ReportPage action availability.
+        var resolvesBeforeRestore = resolveCount;
+        var verifiesBeforeRestore = verifyCalls;
+        await sut.BackupsPage.UndoRunCommand.ExecuteAsync(sut.BackupsPage.Runs[0]);
+        await Task.Delay(30, ct);
+        resolveCount.ShouldBeGreaterThan(resolvesBeforeRestore);
+        verifyCalls.ShouldBeGreaterThan(verifiesBeforeRestore);
+
+        // Deleting a run from BackupsPage refreshes ReportPage action availability.
+        var verifiesBeforeDelete = verifyCalls;
+        await sut.BackupsPage.DeleteRunCommand.ExecuteAsync(sut.BackupsPage.Runs[0]);
+        await Task.Delay(30, ct);
+        verifyCalls.ShouldBeGreaterThan(verifiesBeforeDelete);
+    }
+
     private MainWindowViewModel CreateWiredSut(
         ICleaningEngine? cleaningEngine = null,
         ILoadOrderResolver? loadOrderResolver = null,
@@ -1940,7 +2422,9 @@ public sealed class MainWindowViewModelTests : IDisposable
         IReducedMotionService? reducedMotionService = null,
         IBackupService? backupService = null,
         IDiagnosticBundleService? diagnosticBundleService = null,
-        CleaningEngineOptions? cleaningEngineOptions = null)
+        CleaningEngineOptions? cleaningEngineOptions = null,
+        IAppUpdateChecker? appUpdateChecker = null,
+        ILoggingLevelController? loggingLevelController = null)
         => new(
             _gameRegistry,
             _settingsService,
@@ -1968,7 +2452,9 @@ public sealed class MainWindowViewModelTests : IDisposable
             liveLogDrawer: null,
             backupService: backupService,
             diagnosticBundleService: diagnosticBundleService,
-            cleaningEngineOptions: cleaningEngineOptions);
+            cleaningEngineOptions: cleaningEngineOptions,
+            appUpdateChecker: appUpdateChecker,
+            loggingLevelController: loggingLevelController);
 
     private PersistedCleaningReport CreatePersistedReport(
         TargetGame game,

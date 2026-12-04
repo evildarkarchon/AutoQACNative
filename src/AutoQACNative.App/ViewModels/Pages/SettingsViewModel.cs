@@ -581,6 +581,18 @@ public sealed partial class SettingsViewModel : PageViewModelBase, IDisposable
         }
     }
 
+    /// <summary>
+    /// Marks the currently displayed available update as dismissed when dismissal originated
+    /// outside Settings (for example, from the quiet left-rail footer pill).
+    /// </summary>
+    public void MarkAvailableUpdateDismissed(string version)
+    {
+        if (AvailableUpdate is { } available && IsVersionDismissed(available.Version, version))
+        {
+            IsAvailableUpdateDismissed = true;
+        }
+    }
+
     public override void UpdateRunState(bool isRunActive)
     {
         if (IsRunActive == isRunActive)
@@ -1473,9 +1485,14 @@ public sealed partial class SettingsViewModel : PageViewModelBase, IDisposable
         }
 
         var normalizedVersion = update.Version.Trim().TrimStart('v', 'V');
-        await _settingsService.UpdateAsync(
-            s => s with { DismissedUpdateVersion = normalizedVersion },
-            cancellationToken);
+        var handledByChecker = _updateCheckHandler is not null
+            && await _updateCheckHandler.TryDismissVersionAsync(normalizedVersion, cancellationToken);
+        if (!handledByChecker)
+        {
+            await _settingsService.UpdateAsync(
+                s => s with { DismissedUpdateVersion = normalizedVersion },
+                cancellationToken);
+        }
 
         IsAvailableUpdateDismissed = true;
         UpdateDismissed?.Invoke(this, normalizedVersion);

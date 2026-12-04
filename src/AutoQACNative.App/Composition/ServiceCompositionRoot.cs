@@ -70,6 +70,7 @@ public static class ServiceCompositionRoot
         services.TryAddSingleton<IWindowBoundsManager, WindowBoundsManager>();
         services.TryAddSingleton<IActiveRunCloseGuard, ActiveRunCloseGuard>();
         services.TryAddSingleton<IUiDispatcher>(AvaloniaUiDispatcher.Instance);
+        services.TryAddSingleton<ISettingsUpdateCheckHandler, AppUpdateCheckHandlerAdapter>();
 
         services.TryAddTransient<CleanViewModel>(static sp => new CleanViewModel(
             sp.GetRequiredService<ILoadOrderResolver>(),
@@ -89,6 +90,32 @@ public static class ServiceCompositionRoot
             sp.GetRequiredService<ISettingsService>(),
             sp.GetRequiredService<IUiaAnnouncementService>(),
             sp.GetService<IReportInteractionService>()));
+        services.TryAddTransient<BackupsViewModel>(static sp => new BackupsViewModel(
+            sp.GetRequiredService<IBackupService>(),
+            sp.GetRequiredService<IPlatformShellService>(),
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<IUiaAnnouncementService>(),
+            sp.GetService<IBackupsInteractionService>()));
+        services.TryAddTransient<SkipListViewModel>(static sp => new SkipListViewModel(
+            sp.GetRequiredService<ISkipListService>(),
+            sp.GetRequiredService<IPlatformShellService>(),
+            sp.GetRequiredService<IUiaAnnouncementService>(),
+            sp.GetService<ISkipListInteractionService>()));
+        services.TryAddTransient<SettingsViewModel>(static sp => new SettingsViewModel(
+            sp.GetRequiredService<ISettingsService>(),
+            sp.GetRequiredService<IThemeService>(),
+            sp.GetRequiredService<IGameRegistry>(),
+            sp.GetRequiredService<ILoggingLevelController>(),
+            sp.GetRequiredService<IAppPaths>(),
+            sp.GetRequiredService<IPlatformShellService>(),
+            sp.GetRequiredService<IDiagnosticBundleService>(),
+            sp.GetRequiredService<ILogSinkHealthMonitor>(),
+            sp.GetRequiredService<IAlternateOutputService>(),
+            sp.GetRequiredService<IBackupService>(),
+            sp.GetRequiredService<IUiaAnnouncementService>(),
+            sp.GetService<ISettingsInteractionService>(),
+            sp.GetRequiredService<ISettingsUpdateCheckHandler>(),
+            sp.GetRequiredService<IUiDispatcher>()));
         services.TryAddTransient<LiveLogDrawerViewModel>(static sp => new LiveLogDrawerViewModel(
             sp.GetRequiredService<ILogRingBuffer>(),
             sp.GetRequiredService<ILogSinkHealthMonitor>(),

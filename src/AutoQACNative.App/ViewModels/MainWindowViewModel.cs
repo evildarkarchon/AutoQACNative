@@ -50,6 +50,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly ICleaningEngine? _cleaningEngine;
     private readonly IReportHistoryService? _reportHistoryService;
     private readonly CleaningEngineOptions? _cleaningEngineOptions;
+    private readonly IAppUpdateChecker? _appUpdateChecker;
     private readonly IUiDispatcher _uiDispatcher;
     private readonly TimeProvider _timeProvider;
     private readonly PageViewModelBase[] _allPages;
@@ -60,7 +61,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _activeRunCts;
     private CancellationTokenSource? _queueLoadCts;
     private CancellationTokenSource? _reportHistoryLoadCts;
+    private CancellationTokenSource? _backupsLoadCts;
+    private CancellationTokenSource? _lootLoadCts;
+    private CancellationTokenSource? _launchUpdateCheckCts;
     private (TargetGame? Game, string? DataDirectory, string? PluginsTxtPath) _loadedQueueContext;
+    private (TargetGame? Game, string? DataDirectory, string? BackupRootOverride) _loadedBackupsContext;
     private (PluginKey Plugin, CleaningPhase Phase, int? PassNumber, bool IsNonCancellable)? _lastAnnouncedPhaseState;
     private string? _lastBackupRootOverride;
     private string _lastAssertiveBannerText = string.Empty;
@@ -94,7 +99,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         LiveLogDrawerViewModel? liveLogDrawer = null,
         IBackupService? backupService = null,
         IDiagnosticBundleService? diagnosticBundleService = null,
-        CleaningEngineOptions? cleaningEngineOptions = null)
+        CleaningEngineOptions? cleaningEngineOptions = null,
+        BackupsViewModel? backupsPage = null,
+        SkipListViewModel? skipListPage = null,
+        SettingsViewModel? settingsPage = null,
+        IAppUpdateChecker? appUpdateChecker = null,
+        ILoggingLevelController? loggingLevelController = null)
         : this(
             gameRegistry,
             settingsService,
@@ -123,7 +133,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             liveLogDrawer: liveLogDrawer,
             backupService: backupService,
             diagnosticBundleService: diagnosticBundleService,
-            cleaningEngineOptions: cleaningEngineOptions)
+            cleaningEngineOptions: cleaningEngineOptions,
+            backupsPage: backupsPage,
+            skipListPage: skipListPage,
+            settingsPage: settingsPage,
+            appUpdateChecker: appUpdateChecker,
+            loggingLevelController: loggingLevelController)
     {
     }
 
@@ -165,7 +180,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             liveLogDrawer: null,
             backupService: null,
             diagnosticBundleService: null,
-            cleaningEngineOptions: null)
+            cleaningEngineOptions: null,
+            backupsPage: null,
+            skipListPage: null,
+            settingsPage: null,
+            appUpdateChecker: null,
+            loggingLevelController: null)
     {
     }
 
@@ -197,7 +217,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         LiveLogDrawerViewModel? liveLogDrawer = null,
         IBackupService? backupService = null,
         IDiagnosticBundleService? diagnosticBundleService = null,
-        CleaningEngineOptions? cleaningEngineOptions = null)
+        CleaningEngineOptions? cleaningEngineOptions = null,
+        BackupsViewModel? backupsPage = null,
+        SkipListViewModel? skipListPage = null,
+        SettingsViewModel? settingsPage = null,
+        IAppUpdateChecker? appUpdateChecker = null,
+        ILoggingLevelController? loggingLevelController = null)
     {
         ArgumentNullException.ThrowIfNull(gameRegistry);
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
@@ -214,6 +239,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _cleaningEngine = cleaningEngine;
         _reportHistoryService = reportHistoryService;
         _cleaningEngineOptions = cleaningEngineOptions;
+        _appUpdateChecker = appUpdateChecker;
         _uiDispatcher = uiDispatcher ?? AvaloniaUiDispatcher.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _lastBackupRootOverride = _settingsService.Current.BackupRootOverride;
@@ -231,9 +257,38 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             platformShellService: platformShellService,
             settingsService: _settingsService,
             uiaAnnouncementService: _uiaAnnouncements);
-        BackupsPage = new BackupsViewModel();
-        SkipListPage = new SkipListViewModel();
-        SettingsPage = new SettingsViewModel(_settingsService, themeService);
+        BackupsPage = backupsPage ?? new BackupsViewModel(
+            backupService: backupService,
+            platformShellService: platformShellService,
+            settingsService: _settingsService,
+            uiaAnnouncementService: _uiaAnnouncements);
+        SkipListPage = skipListPage ?? new SkipListViewModel(
+            skipListService: _skipListService,
+            platformShellService: platformShellService,
+            uiaAnnouncementService: _uiaAnnouncements);
+
+        var updateCheckHandler = _appUpdateChecker is not null
+            ? new AppUpdateCheckHandlerAdapter(_appUpdateChecker)
+            : null;
+        SettingsPage = settingsPage ?? new SettingsViewModel(
+            _settingsService,
+            themeService: themeService,
+            gameRegistry: gameRegistry,
+            loggingLevelController: loggingLevelController,
+            appPaths: appPaths,
+            platformShellService: platformShellService,
+            diagnosticBundleService: diagnosticBundleService,
+            logSinkHealthMonitor: logSinkHealthMonitor,
+            alternateOutputService: alternateOutputService,
+            backupService: backupService,
+            uiaAnnouncementService: _uiaAnnouncements,
+            interactionService: null,
+            updateCheckHandler: updateCheckHandler,
+            uiDispatcher: _uiDispatcher);
+        if (SettingsPage.UpdateCheckHandler is null && updateCheckHandler is not null)
+        {
+            SettingsPage.UpdateCheckHandler = updateCheckHandler;
+        }
 
         _allPages = [CleanPage, ReportPage, BackupsPage, SkipListPage, SettingsPage];
 
@@ -254,7 +309,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             lootMetadataService,
             _settingsService,
             platformShellService,
-            timeProvider);
+            timeProvider,
+            _appUpdateChecker);
 
         if (liveLogDrawer is not null)
         {
@@ -294,6 +350,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SafetyBanners.BannersChanged += OnSafetyBannersChanged;
         SafetyBanners.SkipListRecovered += OnSkipListRecovered;
         QuietFooter.SnapshotChanged += OnQuietFooterSnapshotChanged;
+        QuietFooter.AppUpdateDismissed += OnQuietFooterAppUpdateDismissed;
         CleanPage.PropertyChanged += OnCleanPagePropertyChanged;
         CleanPage.QueuePlanChanged += OnCleanQueuePlanChanged;
         CleanPage.RefreshRequested += OnCleanPageRefreshRequested;
@@ -301,6 +358,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CleanPage.CancelRunRequested += OnCleanPageCancelRunRequested;
         ReportPage.RunLiveCleanWithSameQueueRequested += OnReportRunLiveCleanWithSameQueueRequested;
         ReportPage.BackupRestored += OnReportBackupRestored;
+        BackupsPage.BackupsChanged += OnBackupsPageBackupsChanged;
+        SkipListPage.SkipListChanged += OnSkipListPageSkipListChanged;
+        SettingsPage.PathsOrBackupSettingsChanged += OnSettingsPathsOrBackupSettingsChanged;
+        SettingsPage.LootSettingsChanged += OnSettingsLootSettingsChanged;
+        SettingsPage.UpdateCheckCompleted += OnSettingsUpdateCheckCompleted;
+        SettingsPage.UpdateDismissed += OnSettingsUpdateDismissed;
         _skipListService.SkipListChanged += OnSkipListChanged;
         _settingsService.SettingsChanged += OnSettingsChanged;
 
@@ -317,6 +380,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _selectedSection = NavigationSection.Clean;
         _currentPageViewModel = CleanPage;
         _loadedQueueContext = GetCurrentQueueContext();
+        _loadedBackupsContext = GetCurrentBackupsContext();
 
         SyncAllForActiveGame(triggerLootLoad: false);
     }
@@ -453,6 +517,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public Task<CleaningRunReport?>? ActiveRunTask { get; private set; }
 
+    /// <summary>
+    /// Non-blocking launch-time notify-only update check task started during <see cref="InitializeAsync"/>.
+    /// Exposed for deterministic awaiting in integration tests.
+    /// </summary>
+    public Task? LaunchUpdateCheckTask { get; private set; }
+
     public string TitleBarDisplayText
     {
         get
@@ -479,10 +549,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         await _skipListService.LoadAsync(cancellationToken);
         SyncSafetyAndSkipListState();
+        StartLaunchUpdateCheck();
         await QuietFooter.LoadMetadataAsync(cancellationToken);
-        SyncLiveLogDrawerDiagnosticContext();
+        SyncDiagnosticContexts();
         await ReloadCleanQueueAsync(preserveQueuedSelection: true, cancellationToken);
         await ReloadReportHistoryAsync(cancellationToken);
+        await ReloadBackupsAsync(cancellationToken);
     }
 
     public Task RefreshCleanQueueAsync(bool preserveQueuedSelection = true, CancellationToken cancellationToken = default)
@@ -817,6 +889,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SafetyBanners.BannersChanged -= OnSafetyBannersChanged;
         SafetyBanners.SkipListRecovered -= OnSkipListRecovered;
         QuietFooter.SnapshotChanged -= OnQuietFooterSnapshotChanged;
+        QuietFooter.AppUpdateDismissed -= OnQuietFooterAppUpdateDismissed;
         CleanPage.PropertyChanged -= OnCleanPagePropertyChanged;
         CleanPage.QueuePlanChanged -= OnCleanQueuePlanChanged;
         CleanPage.RefreshRequested -= OnCleanPageRefreshRequested;
@@ -824,6 +897,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         CleanPage.CancelRunRequested -= OnCleanPageCancelRunRequested;
         ReportPage.RunLiveCleanWithSameQueueRequested -= OnReportRunLiveCleanWithSameQueueRequested;
         ReportPage.BackupRestored -= OnReportBackupRestored;
+        BackupsPage.BackupsChanged -= OnBackupsPageBackupsChanged;
+        SkipListPage.SkipListChanged -= OnSkipListPageSkipListChanged;
+        SettingsPage.PathsOrBackupSettingsChanged -= OnSettingsPathsOrBackupSettingsChanged;
+        SettingsPage.LootSettingsChanged -= OnSettingsLootSettingsChanged;
+        SettingsPage.UpdateCheckCompleted -= OnSettingsUpdateCheckCompleted;
+        SettingsPage.UpdateDismissed -= OnSettingsUpdateDismissed;
         _skipListService.SkipListChanged -= OnSkipListChanged;
         _settingsService.SettingsChanged -= OnSettingsChanged;
 
@@ -853,13 +932,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
         }
 
-        _queueLoadCts?.Cancel();
-        _queueLoadCts?.Dispose();
-        _queueLoadCts = null;
-
-        _reportHistoryLoadCts?.Cancel();
-        _reportHistoryLoadCts?.Dispose();
-        _reportHistoryLoadCts = null;
+        CancelAndDisposeCts(ref _queueLoadCts);
+        CancelAndDisposeCts(ref _reportHistoryLoadCts);
+        CancelAndDisposeCts(ref _backupsLoadCts);
+        CancelAndDisposeCts(ref _lootLoadCts);
+        CancelAndDisposeCts(ref _launchUpdateCheckCts);
 
         SetAtomicCommitWindow(false);
         _activeRunGuardHandle?.Dispose();
@@ -905,13 +982,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!_disposed && !IsRunActive)
         {
             ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadReportHistoryAsync());
+            ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadBackupsAsync());
         }
     }
 
     private void OnRibbonEnvironmentChanged(object? sender, ResolvedGameEnvironment? environment)
     {
         SyncPageContexts();
-        SyncLiveLogDrawerDiagnosticContext();
+        SyncDiagnosticContexts();
         SafetyBanners.EvaluateEnvironmentSafety(environment);
         SyncSafetyAndSkipListState();
 
@@ -924,6 +1002,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         else
         {
             EvaluateQueuedLowDiskSpace();
+        }
+
+        var nextBackupsContext = GetCurrentBackupsContext();
+        if (!IsRunActive && !_disposed && !nextBackupsContext.Equals(_loadedBackupsContext))
+        {
+            ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadBackupsAsync());
         }
     }
 
@@ -1032,7 +1116,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        SyncLiveLogDrawerDiagnosticContext();
+        SyncDiagnosticContexts();
 
         if (IsRunActive)
         {
@@ -1040,6 +1124,131 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         ViewModelTaskHelpers.FireAndForgetSafe(() => ApplyLootSnapshotToCleanPageAsync(snapshot));
+    }
+
+    private void OnQuietFooterAppUpdateDismissed(object? sender, string dismissedVersion)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        SettingsPage.MarkAvailableUpdateDismissed(dismissedVersion);
+    }
+
+    private void OnBackupsPageBackupsChanged(object? sender, BackupsChangedEventArgs e)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        ViewModelTaskHelpers.FireAndForgetSafe(() => HandleBackupsChangedAsync(e));
+    }
+
+    private async Task HandleBackupsChangedAsync(BackupsChangedEventArgs e)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        if (e.ChangeKind == BackupsChangeKind.Restored && SelectedGame?.Game == e.TargetGame)
+        {
+            await ReloadCleanQueueAsync(preserveQueuedSelection: true);
+        }
+
+        if (!_disposed)
+        {
+            await ReportPage.RefreshActionAvailabilityAsync();
+        }
+
+        if (!_disposed)
+        {
+            SyncSafetyAndSkipListState();
+            EvaluateQueuedLowDiskSpace();
+        }
+    }
+
+    private void OnSkipListPageSkipListChanged(object? sender, EventArgs e)
+    {
+        DispatchToUi(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            SyncSafetyAndSkipListState();
+            CleanPage.ReevaluateSkipList();
+            UpdateQueueSafetyDiagnostics();
+        });
+    }
+
+    private void OnSettingsPathsOrBackupSettingsChanged(object? sender, EventArgs e)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        var current = _settingsService.Current;
+        BackupsPage.ApplySettings(current);
+        EnvironmentRibbon.RefreshForActiveGame(current);
+        SyncSafetyAndSkipListState();
+        EvaluateQueuedLowDiskSpace();
+        SyncDiagnosticContexts();
+
+        ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadBackupsAsync());
+
+        if (ReportPage.HasContent)
+        {
+            ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadReportHistoryAsync());
+        }
+    }
+
+    private void OnSettingsLootSettingsChanged(object? sender, EventArgs e)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadLootMetadataAsync());
+    }
+
+    private void OnSettingsUpdateCheckCompleted(object? sender, SettingsUpdateCheckOutcome outcome)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (outcome.Status == SettingsUpdateCheckStatus.UpdateAvailable
+            && !string.IsNullOrWhiteSpace(outcome.LatestVersion)
+            && outcome.ReleaseUrl is not null)
+        {
+            var notification = new AppUpdateNotification(outcome.LatestVersion, outcome.ReleaseUrl, outcome.Summary);
+            QuietFooter.SetAvailableAppUpdate(notification);
+            if (SettingsPage.IsAvailableUpdateDismissed)
+            {
+                QuietFooter.MarkAppUpdateDismissed(notification.Version);
+            }
+        }
+        else if (outcome.Status == SettingsUpdateCheckStatus.UpToDate)
+        {
+            QuietFooter.SetAvailableAppUpdate(null);
+        }
+    }
+
+    private void OnSettingsUpdateDismissed(object? sender, string dismissedVersion)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        QuietFooter.MarkAppUpdateDismissed(dismissedVersion);
     }
 
     private void OnSafetyBannersChanged(object? sender, EventArgs e)
@@ -1091,6 +1300,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             SettingsPage.LoadFromSettings(updated);
+            BackupsPage.ApplySettings(updated);
+            QuietFooter.SyncDismissedVersion(updated.DismissedUpdateVersion);
             var uiPrefs = updated.Ui.Normalize();
             if (!CleanPage.IsPersistingOwnSettings)
             {
@@ -1110,12 +1321,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             var backupRootChanged = !string.Equals(_lastBackupRootOverride, updated.BackupRootOverride, StringComparison.OrdinalIgnoreCase);
             _lastBackupRootOverride = updated.BackupRootOverride;
-            if (backupRootChanged && !IsRunActive && ReportPage.HasContent)
+            if (backupRootChanged && !IsRunActive)
             {
-                ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadReportHistoryAsync());
+                if (ReportPage.HasContent)
+                {
+                    ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadReportHistoryAsync());
+                }
+
+                ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadBackupsAsync());
             }
 
-            SyncLiveLogDrawerDiagnosticContext();
+            SyncDiagnosticContexts();
             SyncSafetyAndSkipListState();
             EvaluateQueuedLowDiskSpace();
         });
@@ -1146,27 +1362,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var installPath = EnvironmentRibbon.ResolvedEnvironment?.SelectedInstallation?.GameDirectory;
         QuietFooter.SetActiveGame(SelectedGame, installPath);
-        SyncLiveLogDrawerDiagnosticContext();
+        SyncDiagnosticContexts();
 
         if (triggerLootLoad && SelectedGame is not null)
         {
-            ViewModelTaskHelpers.FireAndForgetSafe(() => QuietFooter.LoadMetadataAsync());
+            ViewModelTaskHelpers.FireAndForgetSafe(() => ReloadLootMetadataAsync());
         }
     }
 
-    private void SyncLiveLogDrawerDiagnosticContext()
+    private void SyncDiagnosticContexts()
     {
-        if (LiveLogDrawer is null)
-        {
-            return;
-        }
-
         var targetGame = SelectedGame?.Game ?? _settingsService.Current.LastSelectedGame;
         var lootSnapshot = QuietFooter.CurrentSnapshot is { } snap && snap.TargetGame == targetGame
             ? snap
             : null;
 
-        LiveLogDrawer.UpdateDiagnosticContext(
+        LiveLogDrawer?.UpdateDiagnosticContext(
+            targetGame,
+            EnvironmentRibbon.ResolvedEnvironment,
+            lootSnapshot,
+            _cleaningEngineOptions);
+
+        SettingsPage.UpdateDiagnosticContext(
             targetGame,
             EnvironmentRibbon.ResolvedEnvironment,
             lootSnapshot,
@@ -1193,8 +1410,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         SafetyBanners.EvaluateSettingsAndSkipList(settings, gameSettings);
 
+        SkipListPage.RefreshFromService();
         SkipListPage.IsSkipListCorrupt = _skipListService.IsCorrupt;
         SkipListPage.CorruptReason = _skipListService.LoadError?.Reason;
+        SkipListPage.CorruptFilePath = _skipListService.LoadError?.FilePath;
 
         if (CleanPage.IsSkipListCorrupt != _skipListService.IsCorrupt)
         {
@@ -1208,7 +1427,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             if (!_skipListService.IsCorrupt)
             {
-                var doc = _skipListService.CurrentDocument;
+                var doc = _skipListService.CurrentDocument ?? UserSkipListDocument.Empty;
                 var section = doc.GetGameSection(SelectedGame.Game);
                 SkipListPage.UserRuleCount = doc.Global.Skip.Count + section.Skip.Count + section.Allow.Count;
             }
@@ -1305,6 +1524,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             CleanPage.CompleteRun(report);
             await TryUpdateReportPageForCompletedRunAsync(report, persistedReport, recentCount);
             CompleteRun(report, autoSwitchToReport: true, isModalOpen: IsModalDialogOpen);
+            await ReloadBackupsAsync();
             return report;
         }
         catch (OperationCanceledException)
@@ -1322,6 +1542,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             CleanPage.CompleteRun(cancelledReport);
             await TryUpdateReportPageForCompletedRunAsync(cancelledReport, persistedReport, recentCount);
             CompleteRun(cancelledReport, autoSwitchToReport: true, isModalOpen: IsModalDialogOpen);
+            await ReloadBackupsAsync();
             return cancelledReport;
         }
         catch (Exception ex)
@@ -1648,6 +1869,223 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var pluginsTxtPath = EnvironmentRibbon.ResolvedEnvironment?.ActivePluginsTxtPath
             ?? (game is { } g ? _settingsService.Current.GetGameSettings(g).CustomPluginsTxtPath : null);
         return (game, dataDirectory, pluginsTxtPath);
+    }
+
+    private (TargetGame? Game, string? DataDirectory, string? BackupRootOverride) GetCurrentBackupsContext()
+        => (SelectedGame?.Game, EnvironmentRibbon.ActiveDataDirectory, _settingsService.Current.BackupRootOverride);
+
+    private void StartLaunchUpdateCheck()
+    {
+        if (_disposed || _appUpdateChecker is null)
+        {
+            return;
+        }
+
+        CancelAndDisposeCts(ref _launchUpdateCheckCts);
+        var checkCts = new CancellationTokenSource();
+        _launchUpdateCheckCts = checkCts;
+
+        var task = RunLaunchUpdateCheckAsync(checkCts);
+        LaunchUpdateCheckTask = task;
+        ViewModelTaskHelpers.FireAndForgetSafe(() => task);
+    }
+
+    private async Task RunLaunchUpdateCheckAsync(CancellationTokenSource checkCts)
+    {
+        try
+        {
+            var result = await _appUpdateChecker!.CheckOnLaunchAsync(checkCts.Token).ConfigureAwait(false);
+            if (_disposed || checkCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.Status == AppUpdateCheckStatus.UpdateAvailable
+                && result.AvailableUpdate is { } release)
+            {
+                var notification = AppUpdateCheckHandlerAdapter.ToNotification(release);
+                if (notification is null)
+                {
+                    return;
+                }
+
+                DispatchToUi(() =>
+                {
+                    if (_disposed || checkCts.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    QuietFooter.SetAvailableAppUpdate(notification);
+                    SettingsPage.ApplyAvailableUpdate(notification);
+
+                    if (result.IsDismissed)
+                    {
+                        QuietFooter.MarkAppUpdateDismissed(notification.Version);
+                        SettingsPage.MarkAvailableUpdateDismissed(notification.Version);
+                    }
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on shutdown or superseded initialization.
+        }
+        catch
+        {
+            // Launch-time update check is strictly silent on network/rate-limit/unexpected failures.
+        }
+        finally
+        {
+            if (ReferenceEquals(_launchUpdateCheckCts, checkCts))
+            {
+                _launchUpdateCheckCts = null;
+            }
+
+            checkCts.Dispose();
+        }
+    }
+
+    private async Task ReloadBackupsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        var previousCts = _backupsLoadCts;
+        var loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _backupsLoadCts = loadCts;
+
+        if (previousCts is not null)
+        {
+            try
+            {
+                previousCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            previousCts.Dispose();
+        }
+
+        var context = GetCurrentBackupsContext();
+        _loadedBackupsContext = context;
+
+        if (context.Game is not { } targetGame)
+        {
+            if (ReferenceEquals(_backupsLoadCts, loadCts))
+            {
+                _backupsLoadCts = null;
+            }
+
+            loadCts.Dispose();
+            return;
+        }
+
+        try
+        {
+            await BackupsPage.LoadBackupsAsync(
+                targetGame,
+                context.DataDirectory,
+                context.BackupRootOverride,
+                loadCts.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Superseded by a newer Target Game/path change or shutdown.
+        }
+        catch
+        {
+            // Backups preload is fail-open and must never block startup or game switching.
+        }
+        finally
+        {
+            if (ReferenceEquals(_backupsLoadCts, loadCts))
+            {
+                _backupsLoadCts = null;
+            }
+
+            loadCts.Dispose();
+        }
+    }
+
+    private async Task ReloadLootMetadataAsync(CancellationToken cancellationToken = default)
+    {
+        if (_disposed || IsRunActive)
+        {
+            return;
+        }
+
+        var previousCts = _lootLoadCts;
+        var loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _lootLoadCts = loadCts;
+
+        if (previousCts is not null)
+        {
+            try
+            {
+                previousCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            previousCts.Dispose();
+        }
+
+        try
+        {
+            await QuietFooter.LoadMetadataAsync(loadCts.Token);
+            if (!_disposed)
+            {
+                SyncDiagnosticContexts();
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Superseded by a newer Target Game/LOOT settings change or shutdown.
+        }
+        catch
+        {
+            // LOOT metadata is strictly advisory; never propagate reload failures.
+        }
+        finally
+        {
+            if (ReferenceEquals(_lootLoadCts, loadCts))
+            {
+                _lootLoadCts = null;
+            }
+
+            loadCts.Dispose();
+        }
+    }
+
+    private static void CancelAndDisposeCts(ref CancellationTokenSource? cts)
+    {
+        var current = cts;
+        cts = null;
+        if (current is null)
+        {
+            return;
+        }
+
+        try
+        {
+            current.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        try
+        {
+            current.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private async Task ReloadCleanQueueAsync(

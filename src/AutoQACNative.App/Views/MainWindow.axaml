@@ -158,7 +158,7 @@
                                      AutomationProperties.AccessibilityView="Control"
                                      AutomationProperties.Name="Safety Banners" />
 
-          <!-- 5 View Hosts ready for Slices 14–16 -->
+          <!-- 5 View Hosts (Clean, Report, Backups, Skip List, Settings) -->
           <Border x:Name="MainContentHost"
                   Grid.Row="2"
                   AutomationProperties.LandmarkType="Main"

@@ -69,17 +69,38 @@ public sealed record SettingsUpdateCheckOutcome(
 public interface ISettingsUpdateCheckHandler
 {
     Task<SettingsUpdateCheckOutcome> CheckForUpdatesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Optionally forwards version dismissal persistence to the underlying update checker.
+    /// Returns <see langword="true"/> when dismissal was persisted by the handler; <see langword="false"/>
+    /// to let the caller persist directly to settings.
+    /// </summary>
+    Task<bool> TryDismissVersionAsync(string version, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
 }
 
 /// <summary>
 /// Lightweight delegate adapter implementing <see cref="ISettingsUpdateCheckHandler"/>.
 /// </summary>
 public sealed class DelegateSettingsUpdateCheckHandler(
-    Func<CancellationToken, Task<SettingsUpdateCheckOutcome>> checkFunc) : ISettingsUpdateCheckHandler
+    Func<CancellationToken, Task<SettingsUpdateCheckOutcome>> checkFunc,
+    Func<string, CancellationToken, Task>? dismissFunc = null) : ISettingsUpdateCheckHandler
 {
     private readonly Func<CancellationToken, Task<SettingsUpdateCheckOutcome>> _checkFunc =
         checkFunc ?? throw new ArgumentNullException(nameof(checkFunc));
+    private readonly Func<string, CancellationToken, Task>? _dismissFunc = dismissFunc;
 
     public Task<SettingsUpdateCheckOutcome> CheckForUpdatesAsync(CancellationToken cancellationToken = default)
         => _checkFunc(cancellationToken);
+
+    public async Task<bool> TryDismissVersionAsync(string version, CancellationToken cancellationToken = default)
+    {
+        if (_dismissFunc is null)
+        {
+            return false;
+        }
+
+        await _dismissFunc(version, cancellationToken);
+        return true;
+    }
 }

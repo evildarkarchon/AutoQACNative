@@ -38,6 +38,9 @@ public partial class MainWindow : FAAppWindow
     private bool _isCloseGuardModalOpen;
     private bool _isCleanPageModalOpen;
     private bool _isReportPageModalOpen;
+    private bool _isBackupsPageModalOpen;
+    private bool _isSkipListPageModalOpen;
+    private bool _isSettingsPageModalOpen;
     private bool _isLiveLogDrawerModalOpen;
     private bool _isModalDialogOpen;
     private bool _initializedOnOpen;
@@ -89,6 +92,21 @@ public partial class MainWindow : FAAppWindow
         if (ReportPageView is not null)
         {
             ReportPageView.ModalDialogStateChanged += OnReportPageModalDialogStateChanged;
+        }
+
+        if (BackupsPageView is not null)
+        {
+            BackupsPageView.ModalDialogStateChanged += OnBackupsPageModalDialogStateChanged;
+        }
+
+        if (SkipListPageView is not null)
+        {
+            SkipListPageView.ModalDialogStateChanged += OnSkipListPageModalDialogStateChanged;
+        }
+
+        if (SettingsPageView is not null)
+        {
+            SettingsPageView.ModalDialogStateChanged += OnSettingsPageModalDialogStateChanged;
         }
 
         if (LiveLogDrawer is not null)
@@ -256,6 +274,21 @@ public partial class MainWindow : FAAppWindow
             ReportPageView.ModalDialogStateChanged -= OnReportPageModalDialogStateChanged;
         }
 
+        if (BackupsPageView is not null)
+        {
+            BackupsPageView.ModalDialogStateChanged -= OnBackupsPageModalDialogStateChanged;
+        }
+
+        if (SkipListPageView is not null)
+        {
+            SkipListPageView.ModalDialogStateChanged -= OnSkipListPageModalDialogStateChanged;
+        }
+
+        if (SettingsPageView is not null)
+        {
+            SettingsPageView.ModalDialogStateChanged -= OnSettingsPageModalDialogStateChanged;
+        }
+
         if (LiveLogDrawer is not null)
         {
             LiveLogDrawer.ModalDialogStateChanged -= OnLiveLogDrawerModalDialogStateChanged;
@@ -264,6 +297,9 @@ public partial class MainWindow : FAAppWindow
         _isCloseGuardModalOpen = false;
         _isCleanPageModalOpen = false;
         _isReportPageModalOpen = false;
+        _isBackupsPageModalOpen = false;
+        _isSkipListPageModalOpen = false;
+        _isSettingsPageModalOpen = false;
         _isLiveLogDrawerModalOpen = false;
         _isModalDialogOpen = false;
 
@@ -376,6 +412,24 @@ public partial class MainWindow : FAAppWindow
         SyncModalDialogState();
     }
 
+    private void OnBackupsPageModalDialogStateChanged(object? sender, bool isOpen)
+    {
+        _isBackupsPageModalOpen = isOpen;
+        SyncModalDialogState();
+    }
+
+    private void OnSkipListPageModalDialogStateChanged(object? sender, bool isOpen)
+    {
+        _isSkipListPageModalOpen = isOpen;
+        SyncModalDialogState();
+    }
+
+    private void OnSettingsPageModalDialogStateChanged(object? sender, bool isOpen)
+    {
+        _isSettingsPageModalOpen = isOpen;
+        SyncModalDialogState();
+    }
+
     private void OnLiveLogDrawerModalDialogStateChanged(object? sender, bool isOpen)
     {
         _isLiveLogDrawerModalOpen = isOpen;
@@ -393,6 +447,9 @@ public partial class MainWindow : FAAppWindow
         _isModalDialogOpen = _isCloseGuardModalOpen
             || _isCleanPageModalOpen
             || _isReportPageModalOpen
+            || _isBackupsPageModalOpen
+            || _isSkipListPageModalOpen
+            || _isSettingsPageModalOpen
             || _isLiveLogDrawerModalOpen;
         if (_attachedViewModel is not null)
         {
@@ -430,7 +487,8 @@ public partial class MainWindow : FAAppWindow
         var inspectorContainer = _attachedViewModel?.SelectedSection switch
         {
             NavigationSection.Report => ReportPageView?.DetailPaneContainer,
-            _ => CleanPageView?.InspectorContainer
+            NavigationSection.Clean => CleanPageView?.InspectorContainer,
+            _ => null
         };
 
         if (inspectorContainer is not null)

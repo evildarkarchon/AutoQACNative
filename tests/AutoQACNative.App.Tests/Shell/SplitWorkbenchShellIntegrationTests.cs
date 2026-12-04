@@ -1579,6 +1579,210 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task MainWindow_ModalDialogStateChanged_FromBackupsSkipListAndSettingsViews_GuardsShortcutsAndAutoSwitchFocus()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var runDir = Path.Combine(_sandboxRoot, "backups", "SkyrimSE", "2026-12-03_11-00-00");
+        Directory.CreateDirectory(runDir);
+        var backupService = Substitute.For<IBackupService>();
+        backupService.ResolveTargetGameBackupDirectory(TargetGame.SkyrimSE, Arg.Any<string?>())
+            .Returns(Path.Combine(_sandboxRoot, "backups", "SkyrimSE"));
+        backupService.ListRunsAsync(TargetGame.SkyrimSE, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new BackupRunListResult(
+                TargetGame.SkyrimSE,
+                Path.Combine(_sandboxRoot, "backups", "SkyrimSE"),
+                Array.Empty<BackupRunInfo>(),
+                TotalDiskUsageBytes: 0,
+                [new BackupRunWarning(runDir, "2026-12-03_11-00-00", "Corrupt manifest.json")])));
+
+        var skipList = Substitute.For<ISkipListService>();
+        skipList.IsCorrupt.Returns(true);
+        skipList.LoadError.Returns(new SkipListLoadError(Path.Combine(_sandboxRoot, "skiplist.json"), "Malformed JSON"));
+        skipList.CurrentDocument.Returns(UserSkipListDocument.Empty);
+        skipList.GetHardBlockedMasters(Arg.Any<TargetGame>()).Returns([PluginKey.Parse("Skyrim.esm")]);
+        skipList.GetBundledRules(Arg.Any<TargetGame>()).Returns(Array.Empty<BundledSkipRule>());
+        skipList.LoadAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SkipListLoadResult(false, UserSkipListDocument.Empty, new SkipListLoadError(Path.Combine(_sandboxRoot, "skiplist.json"), "Malformed JSON"))));
+
+        var harness = CreateMockedWindow(
+            skipListService: skipList,
+            backupService: backupService);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        AutoSwitchReportEventArgs? autoSwitchArgs = null;
+        vm.AutoSwitchedToReport += (_, e) => autoSwitchArgs = e;
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(ct);
+            Dispatcher.UIThread.RunJobs();
+
+            // 1) BackupsView modal dialog tracking
+            vm.NavigateToSection(NavigationSection.Backups);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var backupsView = window.FindControl<Views.Pages.BackupsView>("BackupsPageView")!;
+            var backupsOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var backupsDecision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            backupsView.DefaultInteractionService.ConfirmationDialogPresenter = (_, _) =>
+            {
+                backupsOpened.TrySetResult();
+                return backupsDecision.Task;
+            };
+
+            var clearAllTask = vm.BackupsPage.ClearAllCommand.ExecuteAsync(null);
+            await backupsOpened.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.IsModalDialogOpen.ShouldBeTrue();
+            RaiseTunnelKey(window, Key.D1, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Backups);
+
+            // Auto-switch to Report while Backups modal is open must not steal focus.
+            vm.BeginRun(CleaningMode.DryRun, totalPlugins: 1);
+            vm.CompleteRun(autoSwitchToReport: true, isModalOpen: vm.IsModalDialogOpen);
+            autoSwitchArgs.ShouldNotBeNull();
+            autoSwitchArgs!.ShouldMoveFocus.ShouldBeFalse();
+
+            backupsDecision.TrySetResult(false);
+            await clearAllTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+            vm.IsModalDialogOpen.ShouldBeFalse();
+
+            // 2) SkipListView modal dialog tracking
+            vm.NavigateToSection(NavigationSection.SkipList);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var skipListView = window.FindControl<Views.Pages.SkipListView>("SkipListPageView")!;
+            var skipListOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var skipListDecision = new TaskCompletionSource<SkipListCorruptResetConfirmationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            skipListView.DefaultInteractionService.CorruptResetConfirmationDialogPresenter = (_, _) =>
+            {
+                skipListOpened.TrySetResult();
+                return skipListDecision.Task;
+            };
+
+            var resetTask = vm.SkipListPage.ResetCorruptSkipListCommand.ExecuteAsync(null);
+            await skipListOpened.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.IsModalDialogOpen.ShouldBeTrue();
+            RaiseTunnelKey(window, Key.D1, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.SkipList);
+
+            skipListDecision.TrySetResult(new SkipListCorruptResetConfirmationResult(false, true));
+            await resetTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+            vm.IsModalDialogOpen.ShouldBeFalse();
+
+            // 3) SettingsView modal dialog tracking (embedded LICENSE viewer)
+            vm.NavigateToSection(NavigationSection.Settings);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var settingsView = window.FindControl<Views.Pages.SettingsView>("SettingsPageView")!;
+            var settingsOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var settingsClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            settingsView.DefaultInteractionService.LicenseDocumentDialogPresenter = (_, _) =>
+            {
+                settingsOpened.TrySetResult();
+                return settingsClosed.Task;
+            };
+
+            var licenseTask = vm.SettingsPage.ViewLicenseCommand.ExecuteAsync(null);
+            await settingsOpened.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            vm.IsModalDialogOpen.ShouldBeTrue();
+            RaiseTunnelKey(window, Key.D1, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Settings);
+
+            settingsClosed.TrySetResult();
+            await licenseTask.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            Dispatcher.UIThread.RunJobs();
+            vm.IsModalDialogOpen.ShouldBeFalse();
+
+            // Once all modals are closed, Ctrl+1 navigates normally again.
+            RaiseTunnelKey(window, Key.D1, KeyModifiers.Control);
+            vm.SelectedSection.ShouldBe(NavigationSection.Clean);
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_LaunchUpdatePillInQuietFooter_SyncsBidirectionallyWithSettingsAndKeepsFiveNavItems()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = new InMemorySettingsService();
+        var release = new AppUpdateReleaseInfo(
+            Version: "2.5.0",
+            TagName: "v2.5.0",
+            ReleaseUrl: new Uri("https://github.com/evildarkarchon/AutoQACNative/releases/tag/v2.5.0"),
+            Title: "AutoQACNative v2.5.0");
+
+        var updateChecker = Substitute.For<IAppUpdateChecker>();
+        updateChecker.CurrentVersion.Returns("1.0.0");
+        updateChecker.CheckOnLaunchAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new AppUpdateCheckResult(
+                AppUpdateCheckStatus.UpdateAvailable,
+                AppUpdateCheckMode.Launch,
+                "1.0.0",
+                false,
+                AvailableUpdate: release,
+                IsDismissed: false,
+                StatusMessage: "Update v2.5.0 available.")));
+        _ = updateChecker.DismissVersionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => settings.UpdateAsync(
+                s => s with { DismissedUpdateVersion = call.ArgAt<string>(0) },
+                call.ArgAt<CancellationToken>(1)));
+
+        var harness = CreateMockedWindow(
+            settingsService: settings,
+            appUpdateChecker: updateChecker);
+        var window = harness.Window;
+        var vm = harness.ViewModel;
+
+        window.Show();
+        try
+        {
+            await vm.InitializeAsync(ct);
+            await vm.LaunchUpdateCheckTask!.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var navView = window.FindControl<FANavigationView>("WorkbenchNavigationView")!;
+            navView.MenuItems.Count.ShouldBe(5);
+
+            var footerView = window.FindControl<Views.Shell.QuietFooterView>("QuietFooter")!;
+            var updatePill = footerView.FindControl<Border>("AppUpdatePillBorder")!;
+            updatePill.IsVisible.ShouldBeTrue();
+            vm.SettingsPage.HasAvailableUpdate.ShouldBeTrue();
+            vm.SettingsPage.CanDismissAvailableUpdate.ShouldBeTrue();
+
+            // Dismissing in Settings hides the QuietFooter pill immediately.
+            await vm.SettingsPage.DismissAvailableUpdateCommand.ExecuteAsync(null);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            updatePill.IsVisible.ShouldBeFalse();
+            settings.Current.DismissedUpdateVersion.ShouldBe("2.5.0");
+        }
+        finally
+        {
+            window.Close();
+            HeadlessAppWindowCleanup.ClearStaleHeadlessHwnd();
+        }
+    }
+
     private static MainWindow CreateDiMainWindow(IServiceProvider provider)
         => new(
             provider.GetRequiredService<MainWindowViewModel>(),
@@ -1598,7 +1802,9 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
         ICleaningQueueSorter? cleaningQueueSorter = null,
         ISkipListService? skipListService = null,
         IDiagnosticBundleService? diagnosticBundleService = null,
-        IReportHistoryService? reportHistoryService = null)
+        IReportHistoryService? reportHistoryService = null,
+        IBackupService? backupService = null,
+        IAppUpdateChecker? appUpdateChecker = null)
     {
         var registry = ViewModelTestHarness.CreateGameRegistry(out _, out _);
         var settings = settingsService ?? new InMemorySettingsService();
@@ -1653,7 +1859,9 @@ public sealed class SplitWorkbenchShellIntegrationTests : IDisposable
             loadOrderResolver: loadOrderResolver,
             cleaningQueueSorter: cleaningQueueSorter,
             reportHistoryService: reportHistoryService,
-            diagnosticBundleService: diagnosticBundleService);
+            backupService: backupService,
+            diagnosticBundleService: diagnosticBundleService,
+            appUpdateChecker: appUpdateChecker);
 
         var window = new MainWindow(
             vm,

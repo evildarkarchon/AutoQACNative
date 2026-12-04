@@ -264,7 +264,7 @@ public sealed partial class SkipListViewModel : PageViewModelBase
             var hardBlockedSet = new HashSet<PluginKey>(hardBlocked);
             var document = _skipListService.IsCorrupt
                 ? UserSkipListDocument.Empty
-                : _skipListService.CurrentDocument;
+                : (_skipListService.CurrentDocument ?? UserSkipListDocument.Empty);
             var gameSection = document.GetGameSection(activeGame);
 
             var allowByPlugin = new Dictionary<PluginKey, UserAllowOverride>();

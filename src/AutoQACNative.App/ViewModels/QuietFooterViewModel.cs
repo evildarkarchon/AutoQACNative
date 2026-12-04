@@ -25,6 +25,7 @@ public sealed partial class QuietFooterViewModel : ObservableObject
     private readonly ISettingsService _settingsService;
     private readonly IPlatformShellService _platformShellService;
     private readonly TimeProvider _timeProvider;
+    private readonly IAppUpdateChecker? _appUpdateChecker;
 
     private ITargetGameDescriptor? _activeGameDescriptor;
     private string? _activeGameInstallPath;
@@ -36,12 +37,14 @@ public sealed partial class QuietFooterViewModel : ObservableObject
         ILootMetadataService lootMetadataService,
         ISettingsService settingsService,
         IPlatformShellService platformShellService,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IAppUpdateChecker? appUpdateChecker = null)
     {
         _lootMetadataService = lootMetadataService ?? throw new ArgumentNullException(nameof(lootMetadataService));
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _platformShellService = platformShellService ?? throw new ArgumentNullException(nameof(platformShellService));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _appUpdateChecker = appUpdateChecker;
     }
 
     [ObservableProperty]
@@ -87,6 +90,8 @@ public sealed partial class QuietFooterViewModel : ObservableObject
     public LootMetadataSnapshot? CurrentSnapshot => _currentSnapshot;
 
     public event EventHandler<LootMetadataSnapshot?>? SnapshotChanged;
+
+    public event EventHandler<string>? AppUpdateDismissed;
 
     public bool IsAppUpdatePillVisible => AvailableAppUpdate is not null && !IsCurrentAppUpdateDismissed;
 
@@ -214,12 +219,35 @@ public sealed partial class QuietFooterViewModel : ObservableObject
             return;
         }
 
-        var dismissed = _settingsService.Current.DismissedUpdateVersion;
-        IsCurrentAppUpdateDismissed = !string.IsNullOrWhiteSpace(dismissed)
+        SyncDismissedVersion(_settingsService.Current.DismissedUpdateVersion);
+    }
+
+    public void SyncDismissedVersion(string? dismissedVersion)
+    {
+        if (AvailableAppUpdate is not { } notification)
+        {
+            IsCurrentAppUpdateDismissed = false;
+            return;
+        }
+
+        IsCurrentAppUpdateDismissed = !string.IsNullOrWhiteSpace(dismissedVersion)
             && string.Equals(
-                dismissed.Trim().TrimStart('v', 'V'),
+                dismissedVersion.Trim().TrimStart('v', 'V'),
                 notification.Version.Trim().TrimStart('v', 'V'),
                 StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void MarkAppUpdateDismissed(string version)
+    {
+        if (AvailableAppUpdate is { } notification
+            && !string.IsNullOrWhiteSpace(version)
+            && string.Equals(
+                version.Trim().TrimStart('v', 'V'),
+                notification.Version.Trim().TrimStart('v', 'V'),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            IsCurrentAppUpdateDismissed = true;
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanCheckLootUpdate))]
@@ -315,10 +343,19 @@ public sealed partial class QuietFooterViewModel : ObservableObject
             return;
         }
 
-        await _settingsService
-            .UpdateAsync(s => s with { DismissedUpdateVersion = update.Version });
+        var normalizedVersion = update.Version.Trim().TrimStart('v', 'V');
+        if (_appUpdateChecker is not null)
+        {
+            await _appUpdateChecker.DismissVersionAsync(normalizedVersion);
+        }
+        else
+        {
+            await _settingsService
+                .UpdateAsync(s => s with { DismissedUpdateVersion = normalizedVersion });
+        }
 
         IsCurrentAppUpdateDismissed = true;
+        AppUpdateDismissed?.Invoke(this, normalizedVersion);
     }
 
     private bool CanDismissAppUpdate() => IsAppUpdatePillVisible;

@@ -332,6 +332,12 @@ public sealed partial class BackupsViewModel : PageViewModelBase
                 return;
             }
 
+            if (listed is null)
+            {
+                ClearLoadedRuns();
+                return;
+            }
+
             BackupDirectoryPath = listed.TargetGameBackupDirectory;
             TotalDiskUsageBytes = listed.TotalDiskUsageBytes;
             UpdateBackupRootInsideDataWarning(effectiveDataDir, effectiveRootOverride);
