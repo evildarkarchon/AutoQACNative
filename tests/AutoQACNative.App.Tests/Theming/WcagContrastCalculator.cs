@@ -17,6 +17,18 @@ internal static class WcagContrastCalculator
         return (0.2126 * r) + (0.7152 * g) + (0.0722 * b);
     }
 
+    public static Color EffectiveColor(ISolidColorBrush brush)
+    {
+        ArgumentNullException.ThrowIfNull(brush);
+
+        var clampedOpacity = Math.Clamp(brush.Opacity, 0.0, 1.0);
+        var effectiveAlpha = (byte)Math.Clamp(Math.Round(brush.Color.A * clampedOpacity), 0, 255);
+        return Color.FromArgb(effectiveAlpha, brush.Color.R, brush.Color.G, brush.Color.B);
+    }
+
+    public static double ContrastRatio(ISolidColorBrush foreground, ISolidColorBrush background, Color? opaqueBackdrop = null)
+        => ContrastRatio(EffectiveColor(foreground), EffectiveColor(background), opaqueBackdrop);
+
     public static double ContrastRatio(Color foreground, Color background, Color? opaqueBackdrop = null)
     {
         var resolvedBackground = background.A < 255
