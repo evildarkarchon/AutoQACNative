@@ -5,57 +5,1447 @@
              xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
              x:Class="AutoQACNative.App.Views.Pages.ReportView"
              x:DataType="pages:ReportViewModel">
-  <Grid RowDefinitions="Auto,*" RowSpacing="10" Margin="14,12">
-    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-      <Border x:Name="ReportSummaryFocusHost"
-              Grid.Column="0"
-              Focusable="True"
-              VerticalAlignment="Center"
-              AutomationProperties.Name="Cleaning Report Summary">
-        <TextBlock Text="Cleaning Report"
-                   Classes="heading-1"
-                   AutomationProperties.HeadingLevel="1" />
-      </Border>
+  <UserControl.Styles>
+    <Style Selector="ToggleButton.filter-chip">
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
+      <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceCardBrush}" />
+      <Setter Property="CornerRadius" Value="16" />
+    </Style>
+    <Style Selector="ToggleButton.filter-chip:checked">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusHighlightBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ToggleButton.filter-chip:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusHighlightBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.row-action-button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="MinWidth" Value="32" />
+      <Setter Property="MinHeight" Value="32" />
+    </Style>
+    <Style Selector="Border.kpi-card">
+      <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="Border.detail-card">
+      <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceBaseBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+  </UserControl.Styles>
 
-      <TextBox x:Name="RecordsSearchBox"
-               Grid.Column="1"
-               Classes="hit-target"
-               PlaceholderText="Search affected records (FormID, EditorID, Signature)..."
-               Text="{Binding SearchQuery, Mode=TwoWay}"
-               ToolTip.Tip="Search Cleaning Report records (Ctrl+F)"
-               AutomationProperties.LandmarkType="Search"
-               AutomationProperties.AccessibilityView="Control"
-               AutomationProperties.Name="Search Cleaning Report records"
-               AutomationProperties.AcceleratorKey="Ctrl+F" />
+  <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8" Margin="14,12">
+    <!-- Row 0: Report Toolbar (Left: Title, Status, Recent Runs, Clear History | Right: Context Actions, Export ▾, Refresh) -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <WrapPanel Grid.Column="0"
+                 Orientation="Horizontal"
+                 ItemSpacing="8"
+                 LineSpacing="6"
+                 VerticalAlignment="Center">
+        <Border x:Name="ReportSummaryFocusHost"
+                Focusable="True"
+                VerticalAlignment="Center"
+                AutomationProperties.Name="Cleaning Report Summary">
+          <TextBlock x:Name="ReportTitleText"
+                     Text="{Binding ReportTitle}"
+                     Classes="heading-1"
+                     AutomationProperties.HeadingLevel="1" />
+        </Border>
 
-      <Button Grid.Column="2"
-              Classes="hit-target"
-              Command="{Binding RefreshCommand}"
-              ToolTip.Tip="Refresh Cleaning Report (F5)"
-              AutomationProperties.Name="Refresh Cleaning Report"
-              AutomationProperties.AcceleratorKey="F5">
-        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <fi:SymbolIcon Symbol="ArrowSync"
-                         IconVariant="Regular"
-                         FontSize="14"
-                         VerticalAlignment="Center"
-                         AutomationProperties.AccessibilityView="Raw" />
-          <TextBlock Text="Refresh" VerticalAlignment="Center" />
+        <controls:CleaningStatusBadge x:Name="RunStatusBadge"
+                                      Status="{Binding RunStatus}"
+                                      HideWhenUnset="True" />
+
+        <controls:WarningsPill x:Name="RunWarningsPill"
+                               WarningCount="{Binding TotalWarningCount}"
+                               HideWhenZero="True" />
+
+        <ComboBox x:Name="RecentRunsComboBox"
+                  Classes="hit-target"
+                  MinWidth="240"
+                  MaxWidth="380"
+                  ItemsSource="{Binding RecentRuns}"
+                  SelectedItem="{Binding SelectedRecentRun, Mode=TwoWay}"
+                  IsEnabled="{Binding HasRecentRuns}"
+                  PlaceholderText="No recent runs"
+                  ToolTip.Tip="Recent Cleaning Reports for the active Target Game (up to 10 persisted)"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="Recent Cleaning Runs">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="pages:ReportRunHistoryItemViewModel">
+              <TextBlock Text="{Binding DisplayLabel}"
+                         TextTrimming="CharacterEllipsis"
+                         AutomationProperties.Name="{Binding AutomationName}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <Button x:Name="ClearHistoryButton"
+                Classes="hit-target"
+                Command="{Binding ClearHistoryCommand}"
+                ToolTip.Tip="Delete persisted Cleaning Report history for the active Target Game (never deletes Backups)"
+                ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Clear Report History">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Delete"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Clear History" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </WrapPanel>
+
+      <WrapPanel Grid.Column="1"
+                 Orientation="Horizontal"
+                 ItemSpacing="6"
+                 LineSpacing="6"
+                 HorizontalAlignment="Right"
+                 VerticalAlignment="Center">
+        <!-- Context Actions: In-Place Backup -->
+        <StackPanel x:Name="BackupActionsGroup"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    IsVisible="{Binding ShowBackupActions}">
+          <Button x:Name="UndoWholeRunButton"
+                  Classes="hit-target"
+                  Command="{Binding UndoWholeRunCommand}"
+                  ToolTip.Tip="{Binding UndoWholeRunTooltip}"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="Undo Whole Run">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="ArrowUndo"
+                             IconVariant="Regular"
+                             FontSize="14"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock Text="Undo Whole Run" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="OpenBackupFolderButton"
+                  Classes="hit-target"
+                  Command="{Binding OpenBackupFolderCommand}"
+                  ToolTip.Tip="{Binding OpenBackupFolderTooltip}"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="Open Backup Folder">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="FolderOpen"
+                             IconVariant="Regular"
+                             FontSize="14"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock Text="Open Backup Folder" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </StackPanel>
-      </Button>
+
+        <!-- Context Actions: Alternate Output Directory -->
+        <StackPanel x:Name="AlternateOutputActionsGroup"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    IsVisible="{Binding ShowAlternateOutputActions}">
+          <Button x:Name="OpenOutputFolderButton"
+                  Classes="hit-target"
+                  Command="{Binding OpenOutputFolderCommand}"
+                  ToolTip.Tip="{Binding OpenOutputFolderTooltip}"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="Open Output Folder">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="FolderOpen"
+                             IconVariant="Regular"
+                             FontSize="14"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock Text="Open Output Folder" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="RevealOutputArchiveButton"
+                  Classes="hit-target"
+                  IsVisible="{Binding ShowRevealOutputArchiveAction}"
+                  Command="{Binding RevealOutputArchiveCommand}"
+                  ToolTip.Tip="{Binding RevealOutputArchiveTooltip}"
+                  ToolTip.ShowOnDisabled="True"
+                  AutomationProperties.Name="Reveal output zip archive">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="FolderZip"
+                             IconVariant="Regular"
+                             FontSize="14"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock Text="Reveal .zip" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+
+        <!-- Context Actions: Dry Run -->
+        <Button x:Name="RunLiveCleanWithSameQueueButton"
+                Classes="accent hit-target"
+                IsVisible="{Binding ShowDryRunActions}"
+                Command="{Binding RunLiveCleanWithSameQueueCommand}"
+                ToolTip.Tip="{Binding RunLiveCleanWithSameQueueTooltip}"
+                ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Run Live Clean with Same Queue">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Play"
+                           IconVariant="Filled"
+                           FontSize="13"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Run Live Clean with Same Queue" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <!-- Single Export ▾ dropdown -->
+        <Button x:Name="ExportMenuButton"
+                Classes="hit-target"
+                IsEnabled="{Binding CanExportReport}"
+                ToolTip.Tip="Export or copy this Cleaning Report"
+                ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Export Cleaning Report">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="ArrowExportUp"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Export" VerticalAlignment="Center" />
+            <fi:SymbolIcon Symbol="ChevronDown"
+                           IconVariant="Regular"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+          </StackPanel>
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedRight">
+              <MenuItem x:Name="ExportJsonMenuItem"
+                        Header="Export JSON…"
+                        Command="{Binding ExportJsonCommand}" />
+              <MenuItem x:Name="ExportPlainTextMenuItem"
+                        Header="Export Plain Text (.txt)…"
+                        Command="{Binding ExportPlainTextCommand}" />
+              <MenuItem x:Name="ExportRecordsCsvMenuItem"
+                        Header="Export Records CSV…"
+                        Command="{Binding ExportRecordsCsvCommand}" />
+              <MenuItem x:Name="ExportLootYamlMenuItem"
+                        Header="Export LOOT YAML…"
+                        Command="{Binding ExportLootYamlCommand}"
+                        ToolTip.Tip="{Binding RunLootYamlTooltip}"
+                        ToolTip.ShowOnDisabled="True" />
+              <Separator />
+              <MenuItem x:Name="CopyPlainTextSummaryMenuItem"
+                        Header="Copy Plain-Text Summary"
+                        Command="{Binding CopyPlainTextSummaryCommand}" />
+              <MenuItem x:Name="CopyRunLootMasterlistMenuItem"
+                        Header="Copy LOOT Masterlist YAML"
+                        Command="{Binding CopyRunLootMasterlistYamlCommand}"
+                        ToolTip.Tip="{Binding RunLootYamlTooltip}"
+                        ToolTip.ShowOnDisabled="True" />
+              <MenuItem x:Name="CopyRunLootUserlistMenuItem"
+                        Header="Copy LOOT Userlist YAML"
+                        Command="{Binding CopyRunLootUserlistYamlCommand}"
+                        ToolTip.Tip="{Binding RunLootYamlTooltip}"
+                        ToolTip.ShowOnDisabled="True" />
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
+
+        <Button x:Name="RefreshReportButton"
+                Classes="hit-target"
+                Command="{Binding RefreshCommand}"
+                ToolTip.Tip="Refresh Cleaning Report (F5)"
+                AutomationProperties.Name="Refresh Cleaning Report"
+                AutomationProperties.AcceleratorKey="F5">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="ArrowSync"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Refresh" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </WrapPanel>
     </Grid>
 
-    <Border Grid.Row="1"
-            Background="{DynamicResource WorkbenchSurfaceCardBrush}"
-            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
-            BorderThickness="1"
-            CornerRadius="8"
-            Padding="16">
-      <controls:EmptyStateView IconSymbol="CheckmarkCircle"
-                               Title="{Binding EmptyStateTitle}"
-                               Description="{Binding EmptyStateDescription}"
-                               ActionText="{Binding EmptyStateActionLabel}"
-                               ActionCommand="{Binding EmptyStateActionCommand}" />
-    </Border>
+    <!-- Row 1: Contextual Notices & Status Feedback -->
+    <StackPanel Grid.Row="1" Spacing="6">
+      <Border x:Name="FatalErrorBanner"
+              IsVisible="{Binding HasFatalError}"
+              Background="{DynamicResource StatusErrorBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusErrorBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,6"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Run Fatal Error">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <fi:SymbolIcon Symbol="ErrorCircle"
+                         IconVariant="Filled"
+                         FontSize="14"
+                         Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock x:Name="FatalErrorText"
+                     Text="{Binding FatalError}"
+                     Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="DryRunQueueNoticeBanner"
+              IsVisible="{Binding HasDryRunQueueNotice}"
+              Background="{DynamicResource StatusDryRunBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,6"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Dry Run Queue Notice">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <fi:SymbolIcon Symbol="Info"
+                         IconVariant="Regular"
+                         FontSize="14"
+                         Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock x:Name="DryRunQueueNoticeText"
+                     Text="{Binding DryRunQueueNotice}"
+                     Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="RecordsTruncatedBanner"
+              IsVisible="{Binding RecordsTruncated}"
+              Background="{DynamicResource StatusNeutralBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusNeutralBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,6"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Persisted Records Truncated Notice">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <fi:SymbolIcon Symbol="Info"
+                         IconVariant="Regular"
+                         FontSize="14"
+                         Foreground="{DynamicResource StatusNeutralForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock x:Name="RecordsTruncatedText"
+                     Text="{Binding RecordsTruncatedNotice}"
+                     Foreground="{DynamicResource StatusNeutralForegroundBrush}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="HistoryWarningsBanner"
+              IsVisible="{Binding HasHistoryWarnings}"
+              Background="{DynamicResource StatusWarningBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,6"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Report History Warnings">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <fi:SymbolIcon Symbol="Warning"
+                         IconVariant="Filled"
+                         FontSize="14"
+                         Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock x:Name="HistoryWarningsText"
+                     Text="{Binding HistoryWarningMessage}"
+                     Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="StatusMessageBanner"
+              IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+              Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,4">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock x:Name="StatusMessageText"
+                     Grid.Column="0"
+                     Text="{Binding StatusMessage}"
+                     Classes="caption"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+          <Button x:Name="DismissStatusMessageButton"
+                  Grid.Column="1"
+                  Classes="icon-button"
+                  Click="OnDismissStatusMessageClick"
+                  ToolTip.Tip="Dismiss status message"
+                  AutomationProperties.Name="Dismiss status message">
+            <fi:SymbolIcon Symbol="Dismiss"
+                           IconVariant="Regular"
+                           FontSize="12"
+                           AutomationProperties.AccessibilityView="Raw" />
+          </Button>
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <!-- Row 2: Authoritative On-Disk QAC Summary KPI Strip -->
+    <Grid x:Name="KpiStripContainer"
+          Grid.Row="2"
+          IsVisible="{Binding HasContent}"
+          ColumnDefinitions="*,*,*,*,*"
+          ColumnSpacing="8"
+          AutomationProperties.LandmarkType="Region"
+          AutomationProperties.AccessibilityView="Control"
+          AutomationProperties.Name="Authoritative Cleaning Report Summary Counts">
+      <Border x:Name="KpiPrimaryCleanedCard" Grid.Column="0" Classes="kpi-card">
+        <StackPanel Spacing="2">
+          <TextBlock x:Name="KpiPrimaryCleanedLabel"
+                     Text="{Binding PrimaryCleanedKpiLabel}"
+                     Classes="caption" />
+          <TextBlock x:Name="KpiPrimaryCleanedValue"
+                     Text="{Binding PrimaryCleanedKpiCount}"
+                     Classes="tabular-mono heading-2" />
+          <TextBlock Text="{Binding AlreadyCleanCount, StringFormat='{}{0} Already Clean'}"
+                     Classes="caption tabular-mono" />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="KpiItmsCard" Grid.Column="1" Classes="kpi-card">
+        <StackPanel Spacing="2">
+          <TextBlock Text="ITMs" Classes="caption" />
+          <TextBlock x:Name="KpiItmsValue"
+                     Text="{Binding TotalItms}"
+                     Classes="tabular-mono heading-2" />
+          <TextBlock Text="Identical to Master" Classes="caption" />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="KpiUdrsCard" Grid.Column="2" Classes="kpi-card">
+        <StackPanel Spacing="2">
+          <TextBlock Text="UDRs" Classes="caption" />
+          <TextBlock x:Name="KpiUdrsValue"
+                     Text="{Binding TotalUdrs}"
+                     Classes="tabular-mono heading-2" />
+          <TextBlock Text="Undeleted &amp; Disabled" Classes="caption" />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="KpiNavmCard" Grid.Column="3" Classes="kpi-card">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Deleted NAVM" Classes="caption" />
+          <TextBlock x:Name="KpiNavmValue"
+                     Text="{Binding TotalDeletedNavmeshes}"
+                     Classes="tabular-mono heading-2" />
+          <TextBlock Text="Manual review warnings" Classes="caption" />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="KpiSkippedFailedCard" Grid.Column="4" Classes="kpi-card">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Skipped / Failed" Classes="caption" />
+          <TextBlock x:Name="KpiSkippedFailedValue"
+                     Text="{Binding SkippedOrFailedCount}"
+                     Classes="tabular-mono heading-2" />
+          <TextBlock Text="{Binding TotalPluginsCount, StringFormat='{}{0} Plugins executed'}"
+                     Classes="caption tabular-mono" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Row 3: Empty State OR Master-Detail Report Browser -->
+    <Grid Grid.Row="3">
+      <!-- Empty state when no run is loaded -->
+      <Border x:Name="EmptyReportStateContainer"
+              IsVisible="{Binding ShowEmptyState}"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="16">
+        <controls:EmptyStateView x:Name="EmptyReportStateView"
+                                 IconSymbol="CheckmarkCircle"
+                                 Title="{Binding EmptyStateTitle}"
+                                 Description="{Binding EmptyStateDescription}"
+                                 ActionText="{Binding EmptyStateActionLabel}"
+                                 ActionCommand="{Binding EmptyStateActionCommand}" />
+      </Border>
+
+      <!-- Master-detail report browser -->
+      <Grid x:Name="MasterDetailBrowserGrid"
+            IsVisible="{Binding HasContent}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="320" MinWidth="250" MaxWidth="480" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" MinWidth="360" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Master Pane: Executed Plugins in topological order -->
+        <Border x:Name="ExecutedPluginsMasterPane"
+                Grid.Column="0"
+                Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+                BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="10"
+                AutomationProperties.LandmarkType="Region"
+                AutomationProperties.AccessibilityView="Control"
+                AutomationProperties.Name="Executed Plugins">
+          <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+            <StackPanel Grid.Row="0" Spacing="2">
+              <TextBlock Text="Executed Plugins"
+                         Classes="heading-3"
+                         AutomationProperties.HeadingLevel="2" />
+              <TextBlock Text="Listed in topological execution order"
+                         Classes="caption" />
+            </StackPanel>
+
+            <!-- Plugin Filter Chips -->
+            <WrapPanel Grid.Row="1"
+                       Orientation="Horizontal"
+                       ItemSpacing="6"
+                       LineSpacing="6">
+              <ToggleButton x:Name="PluginFilterAllChip"
+                            Classes="hit-target filter-chip"
+                            IsChecked="{Binding IsAllPluginsFilterSelected, Mode=OneWay}"
+                            Command="{Binding SetPluginFilterCommand}"
+                            CommandParameter="{x:Static pages:ReportPluginFilterKind.All}"
+                            AutomationProperties.Name="Filter Plugins: All">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <TextBlock Text="All" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding AllPluginsCount}"
+                             Classes="tabular-mono"
+                             FontSize="12"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+              </ToggleButton>
+
+              <ToggleButton x:Name="PluginFilterChangedChip"
+                            Classes="hit-target filter-chip"
+                            IsChecked="{Binding IsChangedPluginsFilterSelected, Mode=OneWay}"
+                            Command="{Binding SetPluginFilterCommand}"
+                            CommandParameter="{x:Static pages:ReportPluginFilterKind.Changed}"
+                            AutomationProperties.Name="Filter Plugins: Changed">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <TextBlock Text="Changed" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding ChangedPluginsCount}"
+                             Classes="tabular-mono"
+                             FontSize="12"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+              </ToggleButton>
+
+              <ToggleButton x:Name="PluginFilterWarningsChip"
+                            Classes="hit-target filter-chip"
+                            IsChecked="{Binding IsWarningsPluginsFilterSelected, Mode=OneWay}"
+                            Command="{Binding SetPluginFilterCommand}"
+                            CommandParameter="{x:Static pages:ReportPluginFilterKind.Warnings}"
+                            AutomationProperties.Name="Filter Plugins: Warnings">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <TextBlock Text="Warnings" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding WarningsPluginsCount}"
+                             Classes="tabular-mono"
+                             FontSize="12"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+              </ToggleButton>
+
+              <ToggleButton x:Name="PluginFilterFailedSkippedChip"
+                            Classes="hit-target filter-chip"
+                            IsChecked="{Binding IsFailedAndSkippedPluginsFilterSelected, Mode=OneWay}"
+                            Command="{Binding SetPluginFilterCommand}"
+                            CommandParameter="{x:Static pages:ReportPluginFilterKind.FailedAndSkipped}"
+                            AutomationProperties.Name="Filter Plugins: Failed and Skipped">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <TextBlock Text="Failed &amp; Skipped" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding FailedAndSkippedPluginsCount}"
+                             Classes="tabular-mono"
+                             FontSize="12"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+              </ToggleButton>
+            </WrapPanel>
+
+            <!-- Virtualized Executed Plugins List OR No-Matches State -->
+            <Grid Grid.Row="2">
+              <ListBox x:Name="PluginsListBox"
+                       IsVisible="{Binding HasVisiblePlugins}"
+                       ItemsSource="{Binding VisiblePlugins}"
+                       SelectedItem="{Binding SelectedPlugin, Mode=TwoWay}"
+                       Background="Transparent"
+                       BorderThickness="0"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                       AutomationProperties.Name="Executed Plugins">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                  </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="pages:ReportPluginItemViewModel">
+                    <StackPanel Spacing="4" Margin="2,4">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding ExecutionOrderDisplay}"
+                                   Classes="tabular-mono caption"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding FileName}"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding FileName}"
+                                   VerticalAlignment="Center" />
+                      </Grid>
+
+                      <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
+                        <controls:CleaningStatusBadge Status="{Binding Status}"
+                                                      HideWhenUnset="False" />
+                        <controls:WarningsPill WarningCount="{Binding WarningCount}"
+                                               HideWhenZero="True" />
+                      </WrapPanel>
+
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding ItmCount, StringFormat='ITM: {0}'}"
+                                   Classes="tabular-mono caption" />
+                        <TextBlock Text="{Binding UdrCount, StringFormat='UDR: {0}'}"
+                                   Classes="tabular-mono caption" />
+                        <TextBlock Text="{Binding DeletedNavmeshCount, StringFormat='NAVM: {0}'}"
+                                   Classes="tabular-mono caption" />
+                      </StackPanel>
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+
+              <controls:EmptyStateView x:Name="NoPluginFilterMatchesStateView"
+                                       IsVisible="{Binding ShowNoPluginFilterMatchesState}"
+                                       IconSymbol="Filter"
+                                       Title="No Matching Plugins"
+                                       Description="No executed Plugins match the active filter."
+                                       ActionText="Show All Plugins"
+                                       ActionCommand="{Binding SetPluginFilterCommand}"
+                                       ActionCommandParameter="{x:Static pages:ReportPluginFilterKind.All}" />
+            </Grid>
+          </Grid>
+        </Border>
+
+        <GridSplitter x:Name="ReportMasterDetailSplitter"
+                      Grid.Column="1"
+                      Width="8"
+                      Background="Transparent"
+                      ResizeDirection="Columns"
+                      ResizeBehavior="PreviousAndNext"
+                      AutomationProperties.Name="Resize Executed Plugins list" />
+
+        <!-- Right Detail Pane: Selected Plugin Summary / Records / Warnings -->
+        <Border x:Name="PluginDetailPane"
+                Grid.Column="2"
+                Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+                BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12"
+                AutomationProperties.LandmarkType="Complementary"
+                AutomationProperties.AccessibilityView="Control"
+                AutomationProperties.Name="Selected Plugin Report Details">
+          <Grid>
+            <controls:EmptyStateView x:Name="NoSelectedPluginStateView"
+                                     IsVisible="{Binding !HasSelectedPlugin}"
+                                     IconSymbol="Document"
+                                     Title="Select a Plugin"
+                                     Description="Choose an executed Plugin on the left to inspect its Summary, affected Records, and Warnings." />
+
+            <Grid IsVisible="{Binding HasSelectedPlugin}"
+                  RowDefinitions="Auto,*"
+                  RowSpacing="8">
+              <!-- Selected Plugin Header -->
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <WrapPanel Grid.Column="0"
+                           Orientation="Horizontal"
+                           ItemSpacing="8"
+                           LineSpacing="4"
+                           VerticalAlignment="Center">
+                  <TextBlock x:Name="SelectedPluginNameText"
+                             Text="{Binding SelectedPlugin.FileName}"
+                             Classes="heading-2"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center"
+                             AutomationProperties.HeadingLevel="2" />
+                  <TextBlock Text="{Binding SelectedPlugin.ExecutionOrderDisplay}"
+                             Classes="tabular-mono caption"
+                             VerticalAlignment="Center" />
+                  <controls:CleaningStatusBadge Status="{Binding SelectedPlugin.Status}"
+                                                HideWhenUnset="True" />
+                  <controls:WarningsPill WarningCount="{Binding SelectedPlugin.WarningCount}"
+                                         HideWhenZero="True" />
+                </WrapPanel>
+              </Grid>
+
+              <!-- Detail Tabs: Summary / Records / Warnings -->
+              <TabControl x:Name="ReportDetailTabControl"
+                          Grid.Row="1"
+                          SelectedIndex="{Binding SelectedDetailTabIndex, Mode=TwoWay}"
+                          AutomationProperties.Name="Plugin report detail tabs">
+                <!-- TAB 0: SUMMARY -->
+                <TabItem x:Name="SummaryTabItem" Header="Summary">
+                  <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                                VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="12" Margin="0,10,4,4">
+                      <!-- Per-Plugin Action Strip: Copy LOOT YAML ▾ split button + Export Plugin CSV… -->
+                      <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                        <StackPanel x:Name="CopyPluginLootYamlSplitGroup"
+                                    Orientation="Horizontal"
+                                    ToolTip.Tip="{Binding SelectedPluginLootYamlTooltip}"
+                                    ToolTip.ShowOnDisabled="True">
+                          <Button x:Name="CopyPluginLootMasterlistButton"
+                                  Classes="hit-target"
+                                  CornerRadius="4,0,0,4"
+                                  Command="{Binding CopyPluginLootMasterlistYamlCommand}"
+                                  CommandParameter="{Binding SelectedPlugin}"
+                                  ToolTip.Tip="{Binding SelectedPluginLootYamlTooltip}"
+                                  ToolTip.ShowOnDisabled="True"
+                                  AutomationProperties.Name="Copy LOOT YAML (Masterlist PR format)">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <fi:SymbolIcon Symbol="Copy"
+                                             IconVariant="Regular"
+                                             FontSize="14"
+                                             VerticalAlignment="Center"
+                                             AutomationProperties.AccessibilityView="Raw" />
+                              <TextBlock Text="Copy LOOT YAML" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Button>
+                          <Button x:Name="CopyPluginLootYamlDropdownButton"
+                                  Classes="hit-target"
+                                  CornerRadius="0,4,4,0"
+                                  BorderThickness="0,1,1,1"
+                                  Padding="8,0"
+                                  IsEnabled="{Binding CanCopySelectedPluginLootYaml}"
+                                  ToolTip.Tip="{Binding SelectedPluginLootYamlTooltip}"
+                                  ToolTip.ShowOnDisabled="True"
+                                  AutomationProperties.Name="More LOOT YAML copy formats">
+                            <fi:SymbolIcon Symbol="ChevronDown"
+                                           IconVariant="Regular"
+                                           FontSize="12"
+                                           VerticalAlignment="Center"
+                                           AutomationProperties.AccessibilityView="Raw" />
+                            <Button.Flyout>
+                              <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuItem x:Name="CopyPluginMasterlistMenuItem"
+                                          Header="Copy LOOT Masterlist PR YAML"
+                                          Command="{Binding CopyPluginLootMasterlistYamlCommand}"
+                                          CommandParameter="{Binding SelectedPlugin}" />
+                                <MenuItem x:Name="CopyPluginUserlistMenuItem"
+                                          Header="Copy LOOT Userlist YAML"
+                                          Command="{Binding CopyPluginLootUserlistYamlCommand}"
+                                          CommandParameter="{Binding SelectedPlugin}" />
+                              </MenuFlyout>
+                            </Button.Flyout>
+                          </Button>
+                        </StackPanel>
+
+                        <Button x:Name="SummaryExportPluginCsvButton"
+                                Classes="hit-target"
+                                Command="{Binding ExportPluginCsvCommand}"
+                                CommandParameter="{Binding SelectedPlugin}"
+                                ToolTip.Tip="Export affected records for this Plugin as CSV"
+                                AutomationProperties.Name="Export Plugin CSV">
+                          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <fi:SymbolIcon Symbol="ArrowExportUp"
+                                           IconVariant="Regular"
+                                           FontSize="14"
+                                           VerticalAlignment="Center"
+                                           AutomationProperties.AccessibilityView="Raw" />
+                            <TextBlock Text="Export Plugin CSV…" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Button>
+                      </WrapPanel>
+
+                      <!-- Skip or Error Reason (when present) -->
+                      <Border x:Name="PluginSkipOrErrorBanner"
+                              IsVisible="{Binding SelectedPlugin.HasSkipOrErrorReason}"
+                              Background="{DynamicResource StatusMutedBackgroundBrush}"
+                              BorderBrush="{DynamicResource StatusMutedBorderBrush}"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="10,8">
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="Outcome Note"
+                                     Classes="heading-3"
+                                     Foreground="{DynamicResource StatusMutedForegroundBrush}"
+                                     AutomationProperties.HeadingLevel="3" />
+                          <TextBlock x:Name="PluginSkipOrErrorReasonText"
+                                     Text="{Binding SelectedPlugin.SkipOrErrorReason}"
+                                     Foreground="{DynamicResource StatusMutedForegroundBrush}"
+                                     FontSize="12"
+                                     TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Border>
+
+                      <!-- Authoritative On-Disk QAC Findings -->
+                      <Border x:Name="AuthoritativeFindingsCard" Classes="detail-card">
+                        <StackPanel Spacing="10">
+                          <TextBlock Text="Authoritative On-Disk QAC Findings"
+                                     Classes="heading-3"
+                                     AutomationProperties.HeadingLevel="3" />
+
+                          <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
+                            <Border Grid.Column="0" Classes="kpi-card">
+                              <StackPanel Spacing="2">
+                                <TextBlock Text="ITMs" Classes="caption" />
+                                <TextBlock x:Name="PluginItmCountText"
+                                           Text="{Binding SelectedPlugin.ItmCount}"
+                                           Classes="tabular-mono heading-2" />
+                              </StackPanel>
+                            </Border>
+                            <Border Grid.Column="1" Classes="kpi-card">
+                              <StackPanel Spacing="2">
+                                <TextBlock Text="UDRs" Classes="caption" />
+                                <TextBlock x:Name="PluginUdrCountText"
+                                           Text="{Binding SelectedPlugin.UdrCount}"
+                                           Classes="tabular-mono heading-2" />
+                              </StackPanel>
+                            </Border>
+                            <Border Grid.Column="2" Classes="kpi-card">
+                              <StackPanel Spacing="2">
+                                <TextBlock Text="Deleted NAVM" Classes="caption" />
+                                <TextBlock x:Name="PluginNavmCountText"
+                                           Text="{Binding SelectedPlugin.DeletedNavmeshCount}"
+                                           Classes="tabular-mono heading-2" />
+                              </StackPanel>
+                            </Border>
+                            <Border Grid.Column="3" Classes="kpi-card">
+                              <StackPanel Spacing="2">
+                                <TextBlock Text="Empty Groups" Classes="caption" />
+                                <TextBlock x:Name="PluginEmptyGroupsCountText"
+                                           Text="{Binding SelectedPlugin.EmptyGroupsRemoved}"
+                                           Classes="tabular-mono heading-2" />
+                              </StackPanel>
+                            </Border>
+                          </Grid>
+
+                          <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="6">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Passes Run:" Classes="caption" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PluginPassesText"
+                                       Grid.Row="0"
+                                       Grid.Column="1"
+                                       Text="{Binding SelectedPlugin.PassesDisplay}"
+                                       Classes="tabular-mono"
+                                       VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Duration:" Classes="caption" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PluginDurationText"
+                                       Grid.Row="0"
+                                       Grid.Column="3"
+                                       Text="{Binding SelectedPlugin.DurationDisplay}"
+                                       Classes="tabular-mono"
+                                       VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Pre-Clean CRC-32:" Classes="caption" VerticalAlignment="Center" />
+                            <SelectableTextBlock x:Name="PluginPreCleanCrcText"
+                                                 Grid.Row="1"
+                                                 Grid.Column="1"
+                                                 Text="{Binding SelectedPlugin.PreCleanCrcDisplay}"
+                                                 Classes="tabular-mono"
+                                                 VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="Post-Clean CRC-32:" Classes="caption" VerticalAlignment="Center" />
+                            <SelectableTextBlock x:Name="PluginPostCleanCrcText"
+                                                 Grid.Row="1"
+                                                 Grid.Column="3"
+                                                 Text="{Binding SelectedPlugin.PostCleanCrcDisplay}"
+                                                 Classes="tabular-mono"
+                                                 VerticalAlignment="Center" />
+                          </Grid>
+                        </StackPanel>
+                      </Border>
+
+                      <!-- Subdued Secondary LOOT Reference Block (Strictly Neutral — NEVER warning/error tone) -->
+                      <Border x:Name="SubduedLootReferenceBlock"
+                              Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+                              BorderBrush="{DynamicResource AdvisoryLootBorderBrush}"
+                              BorderThickness="1"
+                              CornerRadius="6"
+                              Padding="12"
+                              AutomationProperties.LandmarkType="Region"
+                              AutomationProperties.AccessibilityView="Control"
+                              AutomationProperties.Name="Advisory LOOT Reference">
+                        <StackPanel Spacing="8">
+                          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <fi:SymbolIcon Symbol="Info"
+                                             IconVariant="Regular"
+                                             FontSize="14"
+                                             Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                             VerticalAlignment="Center"
+                                             AutomationProperties.AccessibilityView="Raw" />
+                              <TextBlock Text="LOOT Reference (Advisory)"
+                                         Classes="heading-3"
+                                         Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                         VerticalAlignment="Center"
+                                         AutomationProperties.HeadingLevel="3" />
+                            </StackPanel>
+
+                            <controls:LootStatusChip x:Name="LootReferenceStatusChip"
+                                                     Status="{Binding SelectedPlugin.LootReference.PreCleanStatus}"
+                                                     UnknownReason="{Binding SelectedPlugin.LootReference.PreCleanUnknownReason}"
+                                                     HideWhenUnset="False" />
+                          </WrapPanel>
+
+                          <TextBlock x:Name="LootPreCleanDetailText"
+                                     Text="{Binding SelectedPlugin.LootReference.PreCleanDetailText}"
+                                     Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                     FontSize="12"
+                                     TextWrapping="Wrap" />
+
+                          <TextBlock x:Name="LootExpectedCountsText"
+                                     IsVisible="{Binding SelectedPlugin.LootReference.HasExpectedCounts}"
+                                     Text="{Binding SelectedPlugin.LootReference.ExpectedCountsSummary}"
+                                     Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                     Classes="tabular-mono"
+                                     FontSize="12"
+                                     TextWrapping="Wrap" />
+
+                          <StackPanel x:Name="LootPostCleanVerificationRow"
+                                      Orientation="Horizontal"
+                                      Spacing="6"
+                                      IsVisible="{Binding SelectedPlugin.LootReference.HasPostCleanStatus}">
+                            <fi:SymbolIcon Symbol="Checkmark"
+                                           IconVariant="Regular"
+                                           FontSize="13"
+                                           IsVisible="{Binding SelectedPlugin.LootReference.IsPostCleanVerifiedClean}"
+                                           Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                           VerticalAlignment="Top"
+                                           Margin="0,2,0,0"
+                                           AutomationProperties.AccessibilityView="Raw" />
+                            <TextBlock x:Name="LootPostCleanVerificationText"
+                                       Text="{Binding SelectedPlugin.LootReference.PostCleanVerificationText}"
+                                       Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                       FontSize="12"
+                                       TextWrapping="Wrap" />
+                          </StackPanel>
+
+                          <!-- Calm factual count-difference note (neutral AdvisoryLoot outline, never warning/error) -->
+                          <Border x:Name="LootCountDifferenceNoteBox"
+                                  IsVisible="{Binding SelectedPlugin.LootReference.HasCountDifferenceNote}"
+                                  Background="{DynamicResource AdvisoryLootBackgroundBrush}"
+                                  BorderBrush="{DynamicResource AdvisoryLootBorderBrush}"
+                                  BorderThickness="1"
+                                  CornerRadius="4"
+                                  Padding="8,6">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                              <fi:SymbolIcon Symbol="Info"
+                                             IconVariant="Regular"
+                                             FontSize="13"
+                                             Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                             VerticalAlignment="Top"
+                                             Margin="0,2,0,0"
+                                             AutomationProperties.AccessibilityView="Raw" />
+                              <TextBlock x:Name="LootCountDifferenceNoteText"
+                                         Text="{Binding SelectedPlugin.LootReference.CountDifferenceNote}"
+                                         Foreground="{DynamicResource AdvisoryLootForegroundBrush}"
+                                         FontSize="12"
+                                         TextWrapping="Wrap" />
+                            </StackPanel>
+                          </Border>
+
+                          <TextBlock x:Name="LootReferenceDisclaimerText"
+                                     Text="{Binding SelectedPlugin.LootReference.ReferenceDisclaimerText}"
+                                     Classes="caption"
+                                     TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Border>
+                    </StackPanel>
+                  </ScrollViewer>
+                </TabItem>
+
+                <!-- TAB 1: RECORDS -->
+                <TabItem x:Name="RecordsTabItem">
+                  <TabItem.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <TextBlock Text="Records" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding AllRecordsCount}"
+                                 Classes="tabular-mono caption"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
+                  </TabItem.Header>
+
+                  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8" Margin="0,10,0,0">
+                    <!-- Record category filter chips -->
+                    <WrapPanel Grid.Row="0"
+                               Orientation="Horizontal"
+                               ItemSpacing="6"
+                               LineSpacing="6">
+                      <ToggleButton x:Name="RecordFilterAllChip"
+                                    Classes="hit-target filter-chip"
+                                    IsChecked="{Binding IsAllRecordsFilterSelected, Mode=OneWay}"
+                                    Command="{Binding SetRecordFilterCommand}"
+                                    CommandParameter="{x:Static pages:ReportRecordFilterKind.All}"
+                                    AutomationProperties.Name="Filter Records: All">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <TextBlock Text="All" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding AllRecordsCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </ToggleButton>
+
+                      <ToggleButton x:Name="RecordFilterItmChip"
+                                    Classes="hit-target filter-chip"
+                                    IsChecked="{Binding IsItmRecordsFilterSelected, Mode=OneWay}"
+                                    Command="{Binding SetRecordFilterCommand}"
+                                    CommandParameter="{x:Static pages:ReportRecordFilterKind.Itm}"
+                                    AutomationProperties.Name="Filter Records: ITM">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <TextBlock Text="ITM" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding ItmRecordsCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </ToggleButton>
+
+                      <ToggleButton x:Name="RecordFilterUdrChip"
+                                    Classes="hit-target filter-chip"
+                                    IsChecked="{Binding IsUdrRecordsFilterSelected, Mode=OneWay}"
+                                    Command="{Binding SetRecordFilterCommand}"
+                                    CommandParameter="{x:Static pages:ReportRecordFilterKind.Udr}"
+                                    AutomationProperties.Name="Filter Records: UDR">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <TextBlock Text="UDR" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding UdrRecordsCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </ToggleButton>
+
+                      <ToggleButton x:Name="RecordFilterNavmChip"
+                                    Classes="hit-target filter-chip"
+                                    IsChecked="{Binding IsDeletedNavmeshRecordsFilterSelected, Mode=OneWay}"
+                                    Command="{Binding SetRecordFilterCommand}"
+                                    CommandParameter="{x:Static pages:ReportRecordFilterKind.DeletedNavmesh}"
+                                    AutomationProperties.Name="Filter Records: Deleted NAVM">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <TextBlock Text="Deleted NAVM" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding DeletedNavmeshRecordsCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </ToggleButton>
+
+                      <ToggleButton x:Name="RecordFilterWarningsChip"
+                                    Classes="hit-target filter-chip"
+                                    IsChecked="{Binding IsWarningsRecordsFilterSelected, Mode=OneWay}"
+                                    Command="{Binding SetRecordFilterCommand}"
+                                    CommandParameter="{x:Static pages:ReportRecordFilterKind.Warnings}"
+                                    AutomationProperties.Name="Filter Records: Warnings">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <TextBlock Text="Warnings" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding WarningRecordsCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </ToggleButton>
+                    </WrapPanel>
+
+                    <!-- Records Search + Clear + Export Plugin CSV… -->
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                      <TextBox x:Name="RecordsSearchBox"
+                               Grid.Column="0"
+                               Classes="hit-target"
+                               PlaceholderText="Search affected records (FormID, Signature, EditorID, Detail)..."
+                               Text="{Binding RecordsSearchText, Mode=TwoWay}"
+                               ToolTip.Tip="Search affected records (Ctrl+F, Esc to clear)"
+                               AutomationProperties.LandmarkType="Search"
+                               AutomationProperties.AccessibilityView="Control"
+                               AutomationProperties.Name="Search affected records"
+                               AutomationProperties.AcceleratorKey="Ctrl+F" />
+
+                      <Button x:Name="ClearRecordsSearchButton"
+                              Grid.Column="1"
+                              Classes="icon-button"
+                              IsVisible="{Binding RecordsSearchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                              Command="{Binding ClearRecordsSearchCommand}"
+                              ToolTip.Tip="Clear records search (Esc)"
+                              AutomationProperties.Name="Clear records search">
+                        <fi:SymbolIcon Symbol="Dismiss"
+                                       IconVariant="Regular"
+                                       FontSize="12"
+                                       AutomationProperties.AccessibilityView="Raw" />
+                      </Button>
+
+                      <Button x:Name="RecordsExportPluginCsvButton"
+                              Grid.Column="2"
+                              Classes="hit-target"
+                              Command="{Binding ExportPluginCsvCommand}"
+                              CommandParameter="{Binding SelectedPlugin}"
+                              ToolTip.Tip="Export affected records for this Plugin as CSV"
+                              AutomationProperties.Name="Export Plugin CSV">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <fi:SymbolIcon Symbol="ArrowExportUp"
+                                         IconVariant="Regular"
+                                         FontSize="14"
+                                         VerticalAlignment="Center"
+                                         AutomationProperties.AccessibilityView="Raw" />
+                          <TextBlock Text="Export Plugin CSV…" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </Grid>
+
+                    <!-- Virtualized Affected Records DataGrid + Empty States -->
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+                            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            ClipToBounds="True">
+                      <Grid>
+                        <DataGrid x:Name="RecordsDataGrid"
+                                  IsVisible="{Binding HasVisibleRecords}"
+                                  ItemsSource="{Binding VisibleRecords}"
+                                  SelectedItem="{Binding SelectedRecord, Mode=TwoWay}"
+                                  SelectionMode="Single"
+                                  IsReadOnly="True"
+                                  AutoGenerateColumns="False"
+                                  CanUserResizeColumns="True"
+                                  CanUserReorderColumns="False"
+                                  CanUserSortColumns="True"
+                                  GridLinesVisibility="Horizontal"
+                                  HeadersVisibility="Column"
+                                  RowHeight="34"
+                                  AutomationProperties.Name="Affected records">
+                          <DataGrid.Columns>
+                            <DataGridTemplateColumn Width="100" MinWidth="92" SortMemberPath="FormId">
+                              <DataGridTemplateColumn.Header>
+                                <TextBlock Text="FormID" AutomationProperties.Name="FormID" />
+                              </DataGridTemplateColumn.Header>
+                              <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="pages:ReportRecordRowViewModel">
+                                  <TextBlock Text="{Binding FormId}"
+                                             Classes="tabular-mono"
+                                             Margin="8,0"
+                                             VerticalAlignment="Center" />
+                                </DataTemplate>
+                              </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTemplateColumn Width="78" MinWidth="70" SortMemberPath="Signature">
+                              <DataGridTemplateColumn.Header>
+                                <TextBlock Text="Signature" AutomationProperties.Name="Record Signature" />
+                              </DataGridTemplateColumn.Header>
+                              <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="pages:ReportRecordRowViewModel">
+                                  <TextBlock Text="{Binding Signature}"
+                                             Classes="tabular-mono"
+                                             Margin="8,0"
+                                             VerticalAlignment="Center" />
+                                </DataTemplate>
+                              </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTemplateColumn Width="1.2*" MinWidth="120" SortMemberPath="EditorId">
+                              <DataGridTemplateColumn.Header>
+                                <TextBlock Text="EditorID" AutomationProperties.Name="EditorID" />
+                              </DataGridTemplateColumn.Header>
+                              <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="pages:ReportRecordRowViewModel">
+                                  <TextBlock Text="{Binding EditorIdDisplay}"
+                                             TextTrimming="CharacterEllipsis"
+                                             ToolTip.Tip="{Binding EditorIdDisplay}"
+                                             Margin="8,0"
+                                             VerticalAlignment="Center" />
+                                </DataTemplate>
+                              </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTemplateColumn Width="110" MinWidth="96" SortMemberPath="Category">
+                              <DataGridTemplateColumn.Header>
+                                <TextBlock Text="Category" AutomationProperties.Name="Finding Category" />
+                              </DataGridTemplateColumn.Header>
+                              <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="pages:ReportRecordRowViewModel">
+                                  <TextBlock Text="{Binding Category}"
+                                             FontWeight="SemiBold"
+                                             Margin="8,0"
+                                             VerticalAlignment="Center" />
+                                </DataTemplate>
+                              </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTemplateColumn Width="74" MinWidth="64" SortMemberPath="PassNumber">
+                              <DataGridTemplateColumn.Header>
+                                <TextBlock Text="Pass" AutomationProperties.Name="Pass Number" />
+                              </DataGridTemplateColumn.Header>
+                              <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="pages:ReportRecordRowViewModel">
+                                  <TextBlock Text="{Binding PassDisplay}"
+                                             Classes="tabular-mono"
+                                             Margin="8,0"
+                                             VerticalAlignment="Center" />
+                                </DataTemplate>
+                              </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTemplateColumn Width="2*" MinWidth="160" SortMemberPath="ActionDetail">
+                              <DataGridTemplateColumn.Header>
+                                <TextBlock Text="Action / Detail" AutomationProperties.Name="Action and Detail" />
+                              </DataGridTemplateColumn.Header>
+                              <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="pages:ReportRecordRowViewModel">
+                                  <TextBlock Text="{Binding ActionDetail}"
+                                             TextTrimming="CharacterEllipsis"
+                                             ToolTip.Tip="{Binding ActionDetail}"
+                                             Margin="8,0"
+                                             VerticalAlignment="Center" />
+                                </DataTemplate>
+                              </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTemplateColumn Width="44" CanUserResize="False" CanUserSort="False">
+                              <DataGridTemplateColumn.Header>
+                                <TextBlock Text="Copy" AutomationProperties.Name="Copy FormID" />
+                              </DataGridTemplateColumn.Header>
+                              <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="pages:ReportRecordRowViewModel">
+                                  <Button Classes="row-action-button"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          IsEnabled="{Binding CanCopyFormId}"
+                                          Click="OnCopyRecordFormIdButtonClick"
+                                          ToolTip.Tip="Copy FormID (Ctrl+C)"
+                                          AutomationProperties.Name="{Binding FormId, StringFormat='Copy FormID {0}'}">
+                                    <fi:SymbolIcon Symbol="Copy"
+                                                   IconVariant="Regular"
+                                                   FontSize="13"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   AutomationProperties.AccessibilityView="Raw" />
+                                  </Button>
+                                </DataTemplate>
+                              </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                          </DataGrid.Columns>
+                        </DataGrid>
+
+                        <controls:EmptyStateView x:Name="NoPluginRecordsStateView"
+                                                 IsVisible="{Binding !SelectedPlugin.HasRecords}"
+                                                 IconSymbol="CheckmarkCircle"
+                                                 Title="No Affected Records"
+                                                 Description="This Plugin has no recorded ITMs, UDRs, deleted navmeshes, or record-level warnings." />
+
+                        <controls:EmptyStateView x:Name="NoRecordFilterMatchesStateView"
+                                                 IsVisible="{Binding ShowNoRecordFilterMatchesState}"
+                                                 IconSymbol="Search"
+                                                 Title="No Matching Records"
+                                                 Description="No affected records match the active category filter or search query."
+                                                 ActionText="Clear Filters"
+                                                 ActionClick="OnClearRecordFiltersClick" />
+                      </Grid>
+                    </Border>
+                  </Grid>
+                </TabItem>
+
+                <!-- TAB 2: WARNINGS -->
+                <TabItem x:Name="WarningsTabItem">
+                  <TabItem.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <TextBlock Text="Warnings" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding SelectedPlugin.WarningCount}"
+                                 Classes="tabular-mono caption"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
+                  </TabItem.Header>
+
+                  <Grid Margin="0,10,0,0">
+                    <controls:EmptyStateView x:Name="NoWarningsStateView"
+                                             IsVisible="{Binding !HasAnySelectedOrRunWarnings}"
+                                             IconSymbol="CheckmarkCircle"
+                                             Title="No Warnings"
+                                             Description="No orthogonal non-fatal warnings were recorded for this Plugin or run." />
+
+                    <ScrollViewer IsVisible="{Binding HasAnySelectedOrRunWarnings}"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto">
+                      <StackPanel Spacing="12" Margin="0,0,4,4">
+                        <!-- Selected Plugin Warnings -->
+                        <StackPanel x:Name="SelectedPluginWarningsSection"
+                                    IsVisible="{Binding HasSelectedPluginWarnings}"
+                                    Spacing="8">
+                          <TextBlock Text="Plugin Warnings"
+                                     Classes="heading-3"
+                                     AutomationProperties.HeadingLevel="3" />
+                          <ItemsControl x:Name="SelectedPluginWarningsList"
+                                        ItemsSource="{Binding SelectedPluginWarnings}"
+                                        AutomationProperties.Name="Selected Plugin warnings">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="pages:ReportWarningItemViewModel">
+                                <Border Background="{DynamicResource StatusWarningBackgroundBrush}"
+                                        BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,8"
+                                        Margin="0,0,0,6">
+                                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <StackPanel Grid.Column="0" Spacing="4">
+                                      <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                                        <fi:SymbolIcon Symbol="Warning"
+                                                       IconVariant="Filled"
+                                                       FontSize="14"
+                                                       Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                       VerticalAlignment="Center"
+                                                       AutomationProperties.AccessibilityView="Raw" />
+                                        <TextBlock Text="{Binding CategoryLabel}"
+                                                   Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding PassDisplay}"
+                                                   IsVisible="{Binding HasPass}"
+                                                   Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                   Classes="tabular-mono"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding RecordNotation}"
+                                                   IsVisible="{Binding HasRecord}"
+                                                   Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                   Classes="tabular-mono"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center" />
+                                      </WrapPanel>
+                                      <TextBlock Text="{Binding Message}"
+                                                 Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                 FontSize="12"
+                                                 TextWrapping="Wrap" />
+                                      <TextBlock Text="{Binding Detail}"
+                                                 IsVisible="{Binding HasDetail}"
+                                                 Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                 FontSize="11"
+                                                 TextWrapping="Wrap" />
+                                    </StackPanel>
+
+                                    <Button Grid.Column="1"
+                                            Classes="row-action-button"
+                                            IsVisible="{Binding CanCopyFormId}"
+                                            VerticalAlignment="Top"
+                                            Click="OnCopyWarningFormIdButtonClick"
+                                            ToolTip.Tip="Copy FormID"
+                                            AutomationProperties.Name="{Binding FormId, StringFormat='Copy FormID {0}'}">
+                                      <fi:SymbolIcon Symbol="Copy"
+                                                     IconVariant="Regular"
+                                                     FontSize="13"
+                                                     Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                     HorizontalAlignment="Center"
+                                                     VerticalAlignment="Center"
+                                                     AutomationProperties.AccessibilityView="Raw" />
+                                    </Button>
+                                  </Grid>
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+
+                        <!-- Run-Level Warnings -->
+                        <StackPanel x:Name="RunWarningsSection"
+                                    IsVisible="{Binding HasRunWarnings}"
+                                    Spacing="8">
+                          <TextBlock Text="Run Warnings"
+                                     Classes="heading-3"
+                                     AutomationProperties.HeadingLevel="3" />
+                          <ItemsControl x:Name="RunWarningsList"
+                                        ItemsSource="{Binding RunWarnings}"
+                                        AutomationProperties.Name="Run warnings">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="pages:ReportWarningItemViewModel">
+                                <Border Background="{DynamicResource StatusWarningBackgroundBrush}"
+                                        BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,8"
+                                        Margin="0,0,0,6">
+                                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <StackPanel Grid.Column="0" Spacing="4">
+                                      <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                                        <fi:SymbolIcon Symbol="Warning"
+                                                       IconVariant="Filled"
+                                                       FontSize="14"
+                                                       Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                       VerticalAlignment="Center"
+                                                       AutomationProperties.AccessibilityView="Raw" />
+                                        <TextBlock Text="{Binding CategoryLabel}"
+                                                   Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding RecordNotation}"
+                                                   IsVisible="{Binding HasRecord}"
+                                                   Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                   Classes="tabular-mono"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center" />
+                                      </WrapPanel>
+                                      <TextBlock Text="{Binding Message}"
+                                                 Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                 FontSize="12"
+                                                 TextWrapping="Wrap" />
+                                      <TextBlock Text="{Binding Detail}"
+                                                 IsVisible="{Binding HasDetail}"
+                                                 Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                 FontSize="11"
+                                                 TextWrapping="Wrap" />
+                                    </StackPanel>
+
+                                    <Button Grid.Column="1"
+                                            Classes="row-action-button"
+                                            IsVisible="{Binding CanCopyFormId}"
+                                            VerticalAlignment="Top"
+                                            Click="OnCopyWarningFormIdButtonClick"
+                                            ToolTip.Tip="Copy FormID"
+                                            AutomationProperties.Name="{Binding FormId, StringFormat='Copy FormID {0}'}">
+                                      <fi:SymbolIcon Symbol="Copy"
+                                                     IconVariant="Regular"
+                                                     FontSize="13"
+                                                     Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                                                     HorizontalAlignment="Center"
+                                                     VerticalAlignment="Center"
+                                                     AutomationProperties.AccessibilityView="Raw" />
+                                    </Button>
+                                  </Grid>
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </StackPanel>
+                    </ScrollViewer>
+                  </Grid>
+                </TabItem>
+              </TabControl>
+            </Grid>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
   </Grid>
 </UserControl>
