@@ -1,16 +1,60 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:fi="using:FluentIcons.Avalonia.Fluent"
-             xmlns:logging="using:AutoQACNative.Core.Logging"
              xmlns:vm="using:AutoQACNative.App.ViewModels"
              x:Class="AutoQACNative.App.Views.Shell.LiveLogDrawerView"
              x:DataType="vm:LiveLogDrawerViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.log-level-tag">
+      <Setter Property="Foreground" Value="{DynamicResource StatusNeutralForegroundBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.log-level-tag.log-warn">
+      <Setter Property="Foreground" Value="{DynamicResource StatusWarningForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.log-level-tag.log-error">
+      <Setter Property="Foreground" Value="{DynamicResource StatusErrorForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.log-level-tag.log-muted">
+      <Setter Property="Foreground" Value="{DynamicResource SubduedRowTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.status-feedback">
+      <Setter Property="Foreground" Value="{DynamicResource SubduedRowTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.status-feedback.is-error">
+      <Setter Property="Foreground" Value="{DynamicResource StatusErrorForegroundBrush}" />
+    </Style>
+  </UserControl.Styles>
+
   <Border Background="{DynamicResource WorkbenchSurfaceCardBrush}"
           BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
           BorderThickness="0,1,0,0">
-    <Grid RowDefinitions="Auto,*">
+    <Grid RowDefinitions="Auto,Auto,*">
+      <!-- Resizable vertical splitter grip (visible when expanded) -->
+      <Thumb x:Name="DrawerResizeThumb"
+             Grid.Row="0"
+             IsVisible="{Binding IsExpanded}"
+             Height="6"
+             Cursor="SizeNorthSouth"
+             Focusable="True"
+             ToolTip.Tip="Drag up or down (or press Up/Down arrows) to resize Live Log Drawer"
+             AutomationProperties.Name="Resize Live Log Drawer">
+        <Thumb.Template>
+          <ControlTemplate>
+            <Border Background="Transparent" Height="6">
+              <Border Width="36"
+                      Height="2"
+                      CornerRadius="1"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Background="{DynamicResource WorkbenchBorderSubtleBrush}" />
+            </Border>
+          </ControlTemplate>
+        </Thumb.Template>
+      </Thumb>
+
       <!-- Slim persistent footer bar (always visible, collapsed by default) -->
-      <Grid Grid.Row="0"
+      <Grid Grid.Row="1"
             ColumnDefinitions="Auto,Auto,*,Auto"
             ColumnSpacing="8"
             Margin="8,4">
@@ -42,97 +86,276 @@
                     Orientation="Horizontal"
                     Spacing="6"
                     VerticalAlignment="Center">
-          <Border IsVisible="{Binding HasUnreadWarnings}"
+          <Border x:Name="UnreadWarningsBadge"
+                  IsVisible="{Binding HasUnreadWarnings}"
                   Background="{DynamicResource StatusWarningBackgroundBrush}"
                   BorderBrush="{DynamicResource StatusWarningBorderBrush}"
                   BorderThickness="1"
                   CornerRadius="4"
                   Padding="6,2">
-            <TextBlock Text="{Binding UnreadWarningCount, StringFormat='Warn: {0}'}"
-                       Foreground="{DynamicResource StatusWarningForegroundBrush}"
-                       Classes="tabular-mono"
-                       FontSize="11"
-                       FontWeight="SemiBold" />
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="Warning"
+                             IconVariant="Filled"
+                             FontSize="11"
+                             Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock x:Name="UnreadWarningsText"
+                         Text="{Binding UnreadWarningCount, StringFormat='Warn: {0}'}"
+                         Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                         Classes="tabular-mono"
+                         FontSize="11"
+                         FontWeight="SemiBold" />
+            </StackPanel>
           </Border>
-          <Border IsVisible="{Binding HasUnreadErrors}"
+          <Border x:Name="UnreadErrorsBadge"
+                  IsVisible="{Binding HasUnreadErrors}"
                   Background="{DynamicResource StatusErrorBackgroundBrush}"
                   BorderBrush="{DynamicResource StatusErrorBorderBrush}"
                   BorderThickness="1"
                   CornerRadius="4"
                   Padding="6,2">
-            <TextBlock Text="{Binding UnreadErrorCount, StringFormat='Err: {0}'}"
-                       Foreground="{DynamicResource StatusErrorForegroundBrush}"
-                       Classes="tabular-mono"
-                       FontSize="11"
-                       FontWeight="SemiBold" />
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="ErrorCircle"
+                             IconVariant="Filled"
+                             FontSize="11"
+                             Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock x:Name="UnreadErrorsText"
+                         Text="{Binding UnreadErrorCount, StringFormat='Err: {0}'}"
+                         Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                         Classes="tabular-mono"
+                         FontSize="11"
+                         FontWeight="SemiBold" />
+            </StackPanel>
           </Border>
         </StackPanel>
 
-        <TextBlock Grid.Column="2"
+        <TextBlock x:Name="LatestPreviewTextBlock"
+                   Grid.Column="2"
                    Text="{Binding LatestPreviewLine}"
                    Classes="tabular-mono caption"
                    TextTrimming="CharacterEllipsis"
                    VerticalAlignment="Center" />
 
-        <TextBlock Grid.Column="3"
-                   IsVisible="{Binding IsFileSinkDegraded}"
-                   Text="{Binding FileSinkDegradedMessage}"
-                   Foreground="{DynamicResource StatusWarningForegroundBrush}"
-                   FontSize="11"
-                   VerticalAlignment="Center" />
+        <Border x:Name="CollapsedDegradedNoticeBadge"
+                Grid.Column="3"
+                IsVisible="{Binding IsFileSinkDegraded}"
+                Background="{DynamicResource StatusWarningBackgroundBrush}"
+                BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="6,2"
+                VerticalAlignment="Center"
+                ToolTip.Tip="{Binding FileSinkDegradedMessage}">
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Warning"
+                           IconVariant="Filled"
+                           FontSize="11"
+                           Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="File log degraded"
+                       Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                       FontSize="11"
+                       FontWeight="SemiBold" />
+          </StackPanel>
+        </Border>
       </Grid>
 
       <!-- Expanded live log workbench drawer -->
       <Grid x:Name="ExpandedDrawerBody"
-            Grid.Row="1"
+            Grid.Row="2"
             IsVisible="{Binding IsExpanded}"
-            RowDefinitions="Auto,*"
+            RowDefinitions="Auto,Auto,Auto,*"
             Height="{Binding DrawerHeight}">
+        <!-- Toolbar -->
         <Border Grid.Row="0"
                 BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
                 BorderThickness="0,1,0,1"
                 Padding="8,4">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-            <ComboBox Grid.Column="0"
+            <ComboBox x:Name="LevelFilterComboBox"
+                      Grid.Column="0"
                       Classes="hit-target"
-                      MinWidth="100"
+                      MinWidth="96"
                       ItemsSource="{Binding LevelFilterOptions}"
                       SelectedItem="{Binding SelectedLevelFilter, Mode=TwoWay}"
                       ToolTip.Tip="Filter log entries by severity level"
                       AutomationProperties.Name="Log level filter" />
 
-            <TextBox x:Name="LogSearchBox"
-                     Grid.Column="1"
-                     Classes="hit-target"
-                     PlaceholderText="Filter logs..."
-                     Text="{Binding SearchQuery, Mode=TwoWay}"
-                     ToolTip.Tip="Filter live log entries (Ctrl+F)"
-                     AutomationProperties.Name="Search live logs" />
+            <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+              <TextBox x:Name="LogSearchBox"
+                       Grid.Column="0"
+                       Classes="hit-target"
+                       PlaceholderText="Filter logs (Ctrl+F)..."
+                       Text="{Binding SearchQuery, Mode=TwoWay}"
+                       ToolTip.Tip="Filter live log entries (Ctrl+F)"
+                       AutomationProperties.Name="Search live logs"
+                       AutomationProperties.LandmarkType="Search"
+                       AutomationProperties.AccessibilityView="Control" />
+              <Button x:Name="ClearSearchButton"
+                      Grid.Column="1"
+                      Classes="icon-button"
+                      IsVisible="{Binding HasSearchQuery}"
+                      Command="{Binding ClearSearchCommand}"
+                      ToolTip.Tip="Clear search (Esc)"
+                      AutomationProperties.Name="Clear log search">
+                <fi:SymbolIcon Symbol="Dismiss"
+                               IconVariant="Regular"
+                               FontSize="12"
+                               AutomationProperties.AccessibilityView="Raw" />
+              </Button>
+            </Grid>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <CheckBox Content="Auto-scroll"
+              <CheckBox x:Name="AutoScrollCheckBox"
+                        Content="Auto-scroll"
                         Classes="hit-target"
-                        IsChecked="{Binding AutoScroll, Mode=TwoWay}" />
-              <Button Content="Clear"
+                        IsChecked="{Binding AutoScroll, Mode=TwoWay}"
+                        ToolTip.Tip="Automatically scroll to newest log entries (pauses on manual scroll-up)"
+                        AutomationProperties.Name="Auto-scroll live logs" />
+              <Button x:Name="ClearLogsButton"
+                      Content="Clear"
                       Classes="hit-target"
                       Command="{Binding ClearLogsCommand}"
-                      ToolTip.Tip="Clear in-memory live log buffer" />
-              <Button Content="Open Logs Folder"
+                      ToolTip.Tip="Clear in-memory live log buffer and unread counts"
+                      AutomationProperties.Name="Clear logs" />
+              <Button x:Name="CopyVisibleButton"
+                      Content="Copy Visible"
+                      Classes="hit-target"
+                      Command="{Binding CopyVisibleCommand}"
+                      IsEnabled="{Binding CanCopyVisible}"
+                      ToolTip.Tip="Copy currently visible log entries to clipboard"
+                      AutomationProperties.Name="Copy visible logs" />
+              <Button x:Name="OpenLogsFolderButton"
+                      Content="Open Logs Folder"
                       Classes="hit-target"
                       Command="{Binding OpenLogsFolderCommand}"
-                      ToolTip.Tip="Open the rolling diagnostic log folder in Explorer" />
+                      ToolTip.Tip="Open the rolling diagnostic log folder in Explorer"
+                      AutomationProperties.Name="Open logs folder" />
+              <Button x:Name="ExportDiagnosticBundleButton"
+                      Content="Export Diagnostic Bundle…"
+                      Classes="hit-target"
+                      Command="{Binding ExportDiagnosticBundleCommand}"
+                      IsEnabled="{Binding CanExportDiagnosticBundle}"
+                      ToolTip.Tip="Preview and export a shareable Diagnostic Bundle (.zip)"
+                      AutomationProperties.Name="Export Diagnostic Bundle" />
             </StackPanel>
           </Grid>
         </Border>
 
-        <ListBox Grid.Row="1"
+        <!-- Non-fatal degraded file-sink banner inside expanded drawer -->
+        <Border x:Name="ExpandedDegradedNoticeBanner"
+                Grid.Row="1"
+                IsVisible="{Binding IsFileSinkDegraded}"
+                Background="{DynamicResource StatusWarningBackgroundBrush}"
+                BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="10,5">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Warning"
+                           IconVariant="Filled"
+                           FontSize="14"
+                           Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="ExpandedDegradedNoticeText"
+                       Text="{Binding FileSinkDegradedMessage}"
+                       Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+
+        <!-- Action status feedback strip (Copy Visible / Diagnostic Bundle export) -->
+        <Border x:Name="StatusFeedbackBanner"
+                Grid.Row="2"
+                IsVisible="{Binding HasStatusFeedback}"
+                Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+                BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="10,4">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock x:Name="StatusFeedbackText"
+                       Grid.Column="0"
+                       Text="{Binding StatusFeedbackMessage}"
+                       Classes="status-feedback"
+                       Classes.is-error="{Binding IsStatusFeedbackError}"
+                       FontSize="12"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+            <Button x:Name="RevealBundleButton"
+                    Grid.Column="1"
+                    Content="Reveal .zip"
+                    Classes="hit-target"
+                    IsVisible="{Binding HasLastExportedBundle}"
+                    Command="{Binding RevealLastExportedBundleCommand}"
+                    ToolTip.Tip="Reveal exported Diagnostic Bundle in Explorer"
+                    AutomationProperties.Name="Reveal exported Diagnostic Bundle" />
+            <Button x:Name="DismissFeedbackButton"
+                    Grid.Column="2"
+                    Classes="icon-button"
+                    Command="{Binding DismissStatusFeedbackCommand}"
+                    ToolTip.Tip="Dismiss status message"
+                    AutomationProperties.Name="Dismiss status message">
+              <fi:SymbolIcon Symbol="Dismiss"
+                             IconVariant="Regular"
+                             FontSize="12"
+                             AutomationProperties.AccessibilityView="Raw" />
+            </Button>
+          </Grid>
+        </Border>
+
+        <!-- Virtualized 2,000-entry monospace log feed -->
+        <ListBox x:Name="LogEntriesListBox"
+                 Grid.Row="3"
                  ItemsSource="{Binding FilteredEntries}"
+                 Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto"
                  AutomationProperties.Name="Live log entries">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
           <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="logging:LogEntry">
-              <TextBlock Classes="tabular-mono"
-                         FontSize="12"
-                         Text="{Binding Message}" />
+            <DataTemplate x:DataType="vm:LiveLogEntryViewModel">
+              <Grid ColumnDefinitions="Auto,Auto,Auto,*"
+                    ColumnSpacing="8"
+                    Margin="2,1"
+                    AutomationProperties.Name="{Binding AccessibleSummary}">
+                <TextBlock Grid.Column="0"
+                           Text="{Binding TimestampText}"
+                           Classes="tabular-mono caption"
+                           VerticalAlignment="Top" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding LevelTag}"
+                           Classes="tabular-mono log-level-tag"
+                           Classes.log-warn="{Binding IsWarning}"
+                           Classes.log-error="{Binding IsError}"
+                           Classes.log-muted="{Binding IsDebugOrTrace}"
+                           FontSize="12"
+                           MinWidth="28"
+                           VerticalAlignment="Top" />
+                <TextBlock Grid.Column="2"
+                           Text="{Binding ShortCategory}"
+                           Classes="tabular-mono caption"
+                           VerticalAlignment="Top" />
+                <StackPanel Grid.Column="3" Spacing="2">
+                  <TextBlock Text="{Binding SingleLineMessage}"
+                             Classes="tabular-mono"
+                             FontSize="12" />
+                  <TextBlock Text="{Binding Exception}"
+                             IsVisible="{Binding HasException}"
+                             Classes="tabular-mono"
+                             FontSize="11"
+                             Foreground="{DynamicResource StatusErrorForegroundBrush}" />
+                </StackPanel>
+              </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>

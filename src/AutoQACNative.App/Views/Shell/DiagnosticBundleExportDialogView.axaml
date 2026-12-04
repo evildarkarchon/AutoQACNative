@@ -1,0 +1,157 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:vm="using:AutoQACNative.App.ViewModels"
+             x:Class="AutoQACNative.App.Views.Shell.DiagnosticBundleExportDialogView"
+             x:DataType="vm:DiagnosticBundleExportDialogViewModel"
+             MinWidth="480"
+             MaxWidth="620">
+  <StackPanel Spacing="12">
+    <!-- Non-fatal notice when rolling file log sink is degraded -->
+    <Border x:Name="DegradedFileSinkNoticeBanner"
+            IsVisible="{Binding IsFileSinkDegraded}"
+            Background="{DynamicResource StatusWarningBackgroundBrush}"
+            BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="4"
+            Padding="10,8">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+        <fi:SymbolIcon Grid.Column="0"
+                       Symbol="Warning"
+                       IconVariant="Filled"
+                       FontSize="16"
+                       Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                       VerticalAlignment="Top"
+                       Margin="0,1,0,0"
+                       AutomationProperties.AccessibilityView="Raw" />
+        <TextBlock x:Name="DegradedFileSinkNoticeText"
+                   Grid.Column="1"
+                   Text="{Binding FileSinkDegradedNotice}"
+                   Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                   FontSize="12"
+                   TextWrapping="Wrap" />
+      </Grid>
+    </Border>
+
+    <TextBlock x:Name="BundleSummaryText"
+               Text="{Binding EntrySummaryText}"
+               FontSize="13"
+               FontWeight="SemiBold"
+               TextWrapping="Wrap" />
+
+    <!-- Exact list of files to be packaged -->
+    <StackPanel Spacing="6">
+      <TextBlock Text="Included files"
+                 Classes="heading-3"
+                 AutomationProperties.HeadingLevel="3" />
+      <Border Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="4"
+              MaxHeight="200">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="BundledFilesList"
+                        ItemsSource="{Binding BundledEntries}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DiagnosticBundleEntryItemViewModel">
+                <Border BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="8,6">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="{Binding ArchivePath}"
+                                 Classes="tabular-mono"
+                                 FontSize="12"
+                                 FontWeight="SemiBold"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Description}"
+                                 Classes="caption"
+                                 TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding EstimatedSizeText}"
+                               Classes="tabular-mono caption"
+                               VerticalAlignment="Center" />
+
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource StatusNeutralBackgroundBrush}"
+                            BorderBrush="{DynamicResource StatusNeutralBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="6,2"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="{Binding RedactionBadgeText}"
+                                 Foreground="{DynamicResource StatusNeutralForegroundBrush}"
+                                 FontSize="11"
+                                 FontWeight="SemiBold" />
+                    </Border>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+    </StackPanel>
+
+    <!-- Default-ON privacy redaction opt-out checkbox -->
+    <CheckBox x:Name="RedactPathsCheckBox"
+              Classes="hit-target"
+              IsChecked="{Binding RedactPaths, Mode=TwoWay}"
+              Content="{Binding RedactPathsCheckboxLabel}"
+              AutomationProperties.Name="Redact local paths, usernames, and machine names" />
+
+    <!-- Privacy redaction notes -->
+    <ItemsControl x:Name="PrivacyNotesList"
+                  ItemsSource="{Binding PrivacyNotes}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="x:String">
+          <TextBlock Text="{Binding}"
+                     Classes="caption"
+                     TextWrapping="Wrap"
+                     Margin="0,0,0,4" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <!-- Strict exclusions guarantee -->
+    <Border Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="4"
+            Padding="10,8">
+      <StackPanel Spacing="4">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <fi:SymbolIcon Symbol="ShieldCheckmark"
+                         IconVariant="Regular"
+                         FontSize="14"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock Text="Always excluded from Diagnostic Bundles:"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+        <ItemsControl x:Name="ExcludedCategoriesList"
+                      ItemsSource="{Binding ExcludedCategories}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <TextBlock Text="{Binding StringFormat='• {0}'}"
+                         Classes="caption"
+                         TextWrapping="Wrap" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <TextBlock x:Name="PreviewErrorText"
+               IsVisible="{Binding HasPreviewError}"
+               Text="{Binding PreviewErrorMessage}"
+               Foreground="{DynamicResource StatusErrorForegroundBrush}"
+               FontSize="12"
+               TextWrapping="Wrap" />
+  </StackPanel>
+</UserControl>
