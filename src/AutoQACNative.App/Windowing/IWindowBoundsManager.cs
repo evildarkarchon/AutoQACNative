@@ -52,6 +52,11 @@ public interface IWindowBoundsManager
         Window window,
         WindowBoundsSettings? persisted);
 
+    ResolvedWindowPlacement ApplyToWindow(
+        Window window,
+        WindowBoundsSettings? persisted,
+        IReadOnlyList<ScreenDescriptor> screens);
+
     WindowBoundsSettings? CaptureBounds(
         WindowState windowState,
         PixelPoint position,

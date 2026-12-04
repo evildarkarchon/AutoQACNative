@@ -254,4 +254,38 @@ public sealed class WindowBoundsManagerTests
         window.Height.ShouldBe(placement.Height);
         window.WindowState.ShouldBe(WindowState.Normal);
     }
+
+    [AvaloniaTheory]
+    [InlineData(-4000, -1200, 1280, 800)]
+    [InlineData(5000, 200, 1200, 740)]
+    [InlineData(300, 3000, 1200, 740)]
+    [InlineData(80, 60, 2800, 1600)]
+    public void ApplyToWindow_WithMockPrimaryScreen_ClampsOffScreenAndOversizedPersistedBoundsIntoWorkingArea(
+        double x,
+        double y,
+        double width,
+        double height)
+    {
+        var mockPrimary = new ScreenDescriptor(
+            Bounds: new PixelRect(0, 0, 1920, 1080),
+            WorkingArea: new PixelRect(48, 32, 1872, 1048),
+            Scaling: 1.0,
+            IsPrimary: true,
+            DisplayName: "Mock Primary");
+
+        var window = new Window();
+        var persisted = new WindowBoundsSettings(x, y, width, height, IsMaximized: false);
+
+        var placement = _manager.ApplyToWindow(window, persisted, [mockPrimary]);
+
+        placement.WasClampedOrReset.ShouldBeTrue();
+        window.WindowStartupLocation.ShouldBe(WindowStartupLocation.Manual);
+        window.Position.ShouldBe(placement.Position);
+        window.Width.ShouldBe(placement.Width);
+        window.Height.ShouldBe(placement.Height);
+        window.Position.X.ShouldBeGreaterThanOrEqualTo(mockPrimary.WorkingArea.X);
+        window.Position.Y.ShouldBeGreaterThanOrEqualTo(mockPrimary.WorkingArea.Y);
+        (window.Position.X + window.Width).ShouldBeLessThanOrEqualTo(mockPrimary.WorkingArea.Right);
+        (window.Position.Y + window.Height).ShouldBeLessThanOrEqualTo(mockPrimary.WorkingArea.Bottom);
+    }
 }

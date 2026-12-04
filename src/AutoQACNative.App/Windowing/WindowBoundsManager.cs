@@ -1,6 +1,7 @@
 using AutoQACNative.Core.Settings;
 using Avalonia;
 using Avalonia.Controls;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AutoQACNative.App.Windowing;
 
@@ -20,6 +21,19 @@ public sealed class WindowBoundsManager : IWindowBoundsManager
 
     private const double MinVisibleWidthDips = 100.0;
     private const double MinVisibleTitleBarHeightDips = 32.0;
+
+    private readonly Func<Window, IReadOnlyList<ScreenDescriptor>>? _screenProvider;
+
+    [ActivatorUtilitiesConstructor]
+    public WindowBoundsManager()
+        : this(screenProvider: null)
+    {
+    }
+
+    public WindowBoundsManager(Func<Window, IReadOnlyList<ScreenDescriptor>>? screenProvider)
+    {
+        _screenProvider = screenProvider;
+    }
 
     public ResolvedWindowPlacement ResolvePlacement(
         WindowBoundsSettings? persisted,
@@ -108,8 +122,22 @@ public sealed class WindowBoundsManager : IWindowBoundsManager
     {
         ArgumentNullException.ThrowIfNull(window);
 
-        var screenDescriptors = ExtractScreenDescriptors(window);
-        var placement = ResolvePlacement(persisted, screenDescriptors);
+        var screenDescriptors = _screenProvider is not null
+            ? (_screenProvider(window) ?? Array.Empty<ScreenDescriptor>())
+            : ExtractScreenDescriptors(window);
+
+        return ApplyToWindow(window, persisted, screenDescriptors);
+    }
+
+    public ResolvedWindowPlacement ApplyToWindow(
+        Window window,
+        WindowBoundsSettings? persisted,
+        IReadOnlyList<ScreenDescriptor> screens)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(screens);
+
+        var placement = ResolvePlacement(persisted, screens);
 
         window.MinWidth = MinWidth;
         window.MinHeight = MinHeight;
@@ -238,8 +266,11 @@ public sealed class WindowBoundsManager : IWindowBoundsManager
             return Math.Max(minDips, requestedDips);
         }
 
-        var effectiveMin = Math.Min(minDips, workingAreaDips);
-        return Math.Clamp(requestedDips, effectiveMin, workingAreaDips);
+        // Floor fractional DIP caps (e.g. 1040 / 1.5 = 693.33 -> 693) so platform integer DIP
+        // rounding never pushes the restored window 1px past the monitor's WorkingArea.
+        var maxDips = workingAreaDips >= 1.0 ? Math.Floor(workingAreaDips) : workingAreaDips;
+        var effectiveMin = Math.Min(minDips, maxDips);
+        return Math.Clamp(requestedDips, effectiveMin, maxDips);
     }
 
     private static PixelPoint CenterInWorkingArea(ScreenDescriptor screen, double widthDips, double heightDips)

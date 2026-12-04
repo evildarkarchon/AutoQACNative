@@ -533,13 +533,13 @@ public partial class MainWindow : FAAppWindow
 
     private void OnResetWindowLayoutRequested(object? sender, EventArgs e)
     {
-        var screenDescriptors = Screens?.All
-            .Select(ScreenDescriptor.FromAvaloniaScreen)
-            .ToArray() ?? [];
-
-        var resetBounds = _windowBoundsManager.CreateResetPlacementSettings(screenDescriptors);
-        _windowBoundsManager.ApplyToWindow(this, resetBounds);
-        _lastNormalBounds = resetBounds;
+        var placement = _windowBoundsManager.ApplyToWindow(this, persisted: null);
+        _lastNormalBounds = new WindowBoundsSettings(
+            X: placement.Position.X,
+            Y: placement.Position.Y,
+            Width: placement.Width,
+            Height: placement.Height,
+            IsMaximized: false);
     }
 
     private void OnNavigationSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e)
@@ -630,9 +630,11 @@ public partial class MainWindow : FAAppWindow
 
         var isCleanRowContextMenuOpen = CleanPageView?.ActiveRowContextMenu?.IsOpen == true;
         var isReportRecordContextMenuOpen = ReportPageView?.ActiveRecordContextMenu?.IsOpen == true;
+        var isReportFlyoutOpen = ReportPageView?.HasOpenFlyout == true;
         var isPopoverOpen = vm.EnvironmentRibbon.IsOutputPopoverOpen
             || isCleanRowContextMenuOpen
-            || isReportRecordContextMenuOpen;
+            || isReportRecordContextMenuOpen
+            || isReportFlyoutOpen;
 
         var context = new KeyboardShortcutContext
         {
@@ -692,6 +694,11 @@ public partial class MainWindow : FAAppWindow
                 if (ReportPageView?.ActiveRecordContextMenu is { IsOpen: true } recordContextMenu)
                 {
                     recordContextMenu.Close();
+                    return true;
+                }
+
+                if (ReportPageView?.TryDismissOpenFlyout() == true)
+                {
                     return true;
                 }
 
@@ -808,16 +815,40 @@ public partial class MainWindow : FAAppWindow
 
     private void FocusPrimaryControlForSection(NavigationSection section)
     {
-        _ = section switch
+        if (TryFocusPrimaryControlForSection(section))
         {
-            NavigationSection.Clean => CleanPageView?.FocusPrimaryControl(),
-            NavigationSection.Report => ReportPageView?.FocusSummaryHeading(),
-            NavigationSection.Backups => BackupsPageView?.FocusPrimaryControl(),
-            NavigationSection.SkipList => SkipListPageView?.FocusPrimaryControl(),
-            NavigationSection.Settings => SettingsPageView?.FocusPrimaryControl(),
+            return;
+        }
+
+        // Pages other than Clean start with IsVisible="False", so their templates and visual
+        // descendants are not materialized until layout runs after becoming visible.
+        MainContentHost?.UpdateLayout();
+        if (TryFocusPrimaryControlForSection(section))
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                if (!_isModalDialogOpen && _attachedViewModel?.SelectedSection == section)
+                {
+                    _ = TryFocusPrimaryControlForSection(section);
+                }
+            },
+            DispatcherPriority.Loaded);
+    }
+
+    private bool TryFocusPrimaryControlForSection(NavigationSection section)
+        => section switch
+        {
+            NavigationSection.Clean => CleanPageView?.FocusPrimaryControl() == true,
+            NavigationSection.Report => ReportPageView?.FocusSummaryHeading() == true,
+            NavigationSection.Backups => BackupsPageView?.FocusPrimaryControl() == true,
+            NavigationSection.SkipList => SkipListPageView?.FocusPrimaryControl() == true,
+            NavigationSection.Settings => SettingsPageView?.FocusPrimaryControl() == true,
             _ => false
         };
-    }
 
     private void CaptureLastNormalBounds()
     {

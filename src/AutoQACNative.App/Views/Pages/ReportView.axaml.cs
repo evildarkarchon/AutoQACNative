@@ -57,6 +57,34 @@ public partial class ReportView : UserControl
     public ContextMenu? ActiveRecordContextMenu => _recordContextMenu;
 
     /// <summary>
+    /// Indicates whether any transient dropdown flyout (such as Export ▾ or LOOT YAML copy formats)
+    /// is currently open on the Report view.
+    /// </summary>
+    public bool HasOpenFlyout =>
+        ExportMenuButton?.Flyout?.IsOpen == true
+        || CopyPluginLootYamlDropdownButton?.Flyout?.IsOpen == true;
+
+    /// <summary>
+    /// Closes any currently open transient dropdown flyout on the Report view.
+    /// </summary>
+    public bool TryDismissOpenFlyout()
+    {
+        if (ExportMenuButton?.Flyout is { IsOpen: true } exportFlyout)
+        {
+            exportFlyout.Hide();
+            return true;
+        }
+
+        if (CopyPluginLootYamlDropdownButton?.Flyout is { IsOpen: true } lootFlyout)
+        {
+            lootFlyout.Hide();
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Raised with <see langword="true"/> before opening a modal dialog (for example, Clear History
     /// or Undo Whole Run confirmation) and <see langword="false"/> once dismissed, allowing host
     /// windows to suppress global shortcuts and guard modal focus.
