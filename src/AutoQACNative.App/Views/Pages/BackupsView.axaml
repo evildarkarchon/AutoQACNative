@@ -5,43 +5,454 @@
              xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
              x:Class="AutoQACNative.App.Views.Pages.BackupsView"
              x:DataType="pages:BackupsViewModel">
-  <Grid RowDefinitions="Auto,*" RowSpacing="10" Margin="14,12">
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-      <TextBlock Grid.Column="0"
+  <UserControl.Styles>
+    <Style Selector="Border.summary-card">
+      <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="Border.run-card">
+      <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="Border.plugin-row">
+      <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceBaseBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10" Margin="14,12">
+    <!-- Row 0: Header & Primary Actions Toolbar -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="BackupsTitleText"
+                 Grid.Column="0"
                  Text="Backups"
                  Classes="heading-1"
                  VerticalAlignment="Center"
                  AutomationProperties.HeadingLevel="1" />
 
-      <Button x:Name="BackupsRefreshButton"
-              Grid.Column="1"
-              Classes="hit-target"
-              Command="{Binding RefreshCommand}"
-              ToolTip.Tip="Refresh Backups (F5)"
-              AutomationProperties.Name="Refresh Backups"
-              AutomationProperties.AcceleratorKey="F5">
-        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <fi:SymbolIcon Symbol="ArrowSync"
-                         IconVariant="Regular"
-                         FontSize="14"
-                         VerticalAlignment="Center"
-                         AutomationProperties.AccessibilityView="Raw" />
-          <TextBlock Text="Refresh" VerticalAlignment="Center" />
-        </StackPanel>
-      </Button>
+      <WrapPanel Grid.Column="1"
+                 Orientation="Horizontal"
+                 ItemSpacing="6"
+                 LineSpacing="6"
+                 HorizontalAlignment="Right"
+                 VerticalAlignment="Center">
+        <Button x:Name="OpenBackupFolderButton"
+                Classes="hit-target"
+                Command="{Binding OpenBackupFolderCommand}"
+                ToolTip.Tip="{Binding OpenBackupFolderTooltip}"
+                ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Open Backup Folder">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="FolderOpen"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Open Backup Folder" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Button x:Name="ClearAllBackupsButton"
+                Classes="hit-target"
+                Command="{Binding ClearAllCommand}"
+                ToolTip.Tip="{Binding ClearAllTooltip}"
+                ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Clear All Backups">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Delete"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Clear All" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Button x:Name="BackupsRefreshButton"
+                Classes="hit-target"
+                Command="{Binding RefreshCommand}"
+                ToolTip.Tip="Refresh Backups (F5)"
+                ToolTip.ShowOnDisabled="True"
+                AutomationProperties.Name="Refresh Backups"
+                AutomationProperties.AcceleratorKey="F5">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="ArrowSync"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Refresh" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </WrapPanel>
     </Grid>
 
-    <Border Grid.Row="1"
-            Background="{DynamicResource WorkbenchSurfaceCardBrush}"
-            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
-            BorderThickness="1"
-            CornerRadius="8"
-            Padding="16">
-      <controls:EmptyStateView IconSymbol="ShieldTask"
-                               Title="{Binding EmptyStateTitle}"
-                               Description="{Binding EmptyStateDescription}"
-                               ActionText="{Binding EmptyStateActionLabel}"
-                               ActionCommand="{Binding EmptyStateActionCommand}" />
-    </Border>
+    <!-- Row 1: Storage Location, Retention Policy & Total Disk Usage Summary -->
+    <Grid x:Name="BackupSummaryStrip"
+          Grid.Row="1"
+          ColumnDefinitions="2*,*,*"
+          ColumnSpacing="8"
+          AutomationProperties.LandmarkType="Region"
+          AutomationProperties.AccessibilityView="Control"
+          AutomationProperties.Name="Backup Storage and Retention Summary">
+      <Border Grid.Column="0" Classes="summary-card">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Backup Folder" Classes="caption" />
+          <SelectableTextBlock x:Name="BackupDirectoryPathText"
+                               Text="{Binding BackupDirectoryPath, TargetNullValue='Not resolved', FallbackValue='Not resolved'}"
+                               Classes="tabular-mono"
+                               TextWrapping="NoWrap"
+                               ToolTip.Tip="{Binding BackupDirectoryPath}"
+                               AutomationProperties.Name="Backup folder path" />
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="1" Classes="summary-card">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Retention Policy" Classes="caption" />
+          <TextBlock x:Name="RetentionPolicySummaryText"
+                     Text="{Binding RetentionPolicySummary}"
+                     FontWeight="SemiBold"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="2" Classes="summary-card">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Total Disk Usage" Classes="caption" />
+          <TextBlock x:Name="TotalDiskUsageText"
+                     Text="{Binding FormattedTotalDiskUsage}"
+                     Classes="tabular-mono heading-2" />
+          <TextBlock x:Name="RunsAndPluginsSummaryText"
+                     Text="{Binding RunsAndPluginsSummary}"
+                     Classes="caption tabular-mono" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Row 2: Contextual Warnings & Operation Status Feedback -->
+    <StackPanel Grid.Row="2" Spacing="6">
+      <Border x:Name="BackupRootInsideDataBanner"
+              IsVisible="{Binding IsBackupRootInsideDataDirectory}"
+              Background="{DynamicResource StatusWarningBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,6"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Backup Root Inside Data Warning">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <fi:SymbolIcon Symbol="Warning"
+                         IconVariant="Filled"
+                         FontSize="14"
+                         Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock x:Name="BackupRootInsideDataText"
+                     Text="{Binding BackupRootInsideDataWarning}"
+                     Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="CorruptManifestWarningsBanner"
+              IsVisible="{Binding HasWarnings}"
+              Background="{DynamicResource StatusWarningBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,8"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Unindexed Backup Folder Warnings">
+        <StackPanel Spacing="4">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="Warning"
+                           IconVariant="Filled"
+                           FontSize="14"
+                           Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="CorruptManifestWarningsSummaryText"
+                       Text="{Binding WarningsHeaderSummary}"
+                       Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+
+          <ItemsControl ItemsSource="{Binding Warnings}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="pages:BackupWarningItemViewModel">
+                <TextBlock Text="{Binding DisplayMessage, StringFormat='• {0}'}"
+                           Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="20,2,0,0" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="StatusErrorBanner"
+              IsVisible="{Binding HasErrorStatus}"
+              Background="{DynamicResource StatusErrorBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusErrorBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,4">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+          <fi:SymbolIcon Grid.Column="0"
+                         Symbol="ErrorCircle"
+                         IconVariant="Filled"
+                         FontSize="14"
+                         Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock x:Name="StatusErrorText"
+                     Grid.Column="1"
+                     Text="{Binding StatusMessage}"
+                     Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+          <Button x:Name="DismissErrorStatusButton"
+                  Grid.Column="2"
+                  Classes="icon-button"
+                  Command="{Binding DismissStatusMessageCommand}"
+                  ToolTip.Tip="Dismiss error message"
+                  AutomationProperties.Name="Dismiss error message">
+            <fi:SymbolIcon Symbol="Dismiss"
+                           IconVariant="Regular"
+                           FontSize="12"
+                           AutomationProperties.AccessibilityView="Raw" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <Border x:Name="StatusInfoBanner"
+              IsVisible="{Binding HasInfoStatus}"
+              Background="{DynamicResource WorkbenchSurfaceBaseBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10,4">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock x:Name="StatusInfoText"
+                     Grid.Column="0"
+                     Text="{Binding StatusMessage}"
+                     Classes="caption"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+          <Button x:Name="DismissInfoStatusButton"
+                  Grid.Column="1"
+                  Classes="icon-button"
+                  Command="{Binding DismissStatusMessageCommand}"
+                  ToolTip.Tip="Dismiss status message"
+                  AutomationProperties.Name="Dismiss status message">
+            <fi:SymbolIcon Symbol="Dismiss"
+                           IconVariant="Regular"
+                           FontSize="12"
+                           AutomationProperties.AccessibilityView="Raw" />
+          </Button>
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <!-- Row 3: Empty State OR Backup Run Cards -->
+    <Grid Grid.Row="3">
+      <Border x:Name="EmptyBackupsStateContainer"
+              IsVisible="{Binding ShowEmptyState}"
+              Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+              BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="16">
+        <controls:EmptyStateView x:Name="EmptyBackupsStateView"
+                                 IconSymbol="ShieldTask"
+                                 Title="{Binding EmptyStateTitle}"
+                                 Description="{Binding EmptyStateDescription}"
+                                 ActionText="{Binding EmptyStateActionLabel}"
+                                 ActionCommand="{Binding EmptyStateActionCommand}" />
+      </Border>
+
+      <ScrollViewer x:Name="BackupRunsListContainer"
+                    IsVisible="{Binding HasContent}"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+        <ItemsControl x:Name="BackupRunsItemsControl"
+                      ItemsSource="{Binding Runs}"
+                      AutomationProperties.LandmarkType="Region"
+                      AutomationProperties.AccessibilityView="Control"
+                      AutomationProperties.Name="Backup Runs">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="10" Margin="0,0,4,4" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="pages:BackupRunItemViewModel">
+              <Border Classes="run-card">
+                <StackPanel Spacing="10">
+                  <!-- Run Card Header -->
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                      <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                        <TextBlock Text="{Binding CreatedAtDisplay}"
+                                   Classes="heading-3 tabular-mono"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.HeadingLevel="2" />
+                        <TextBlock Text="{Binding FolderName}"
+                                   Classes="caption tabular-mono"
+                                   VerticalAlignment="Center" />
+                        <controls:StatusBadge IsVisible="{Binding IsDataPathMismatch}"
+                                              Label="Different Data/ Folder"
+                                              IconSymbol="Warning"
+                                              IconVariant="Filled"
+                                              Tone="Warning"
+                                              AccessibleDescription="This Backup was created from a different Data directory than the currently active Data directory." />
+                      </WrapPanel>
+
+                      <TextBlock Text="{Binding SourceDataPath}"
+                                 Classes="caption tabular-mono"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding SourceDataPath}" />
+
+                      <TextBlock Text="{Binding RunChangesSummary}"
+                                 Classes="caption tabular-mono" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="6"
+                                VerticalAlignment="Top">
+                      <Button Classes="hit-target"
+                              Command="{Binding UndoCommand}"
+                              CommandParameter="{Binding}"
+                              ToolTip.Tip="Verify pre-clean CRC-32 integrity and restore all backed-up Plugins from this run."
+                              ToolTip.ShowOnDisabled="True"
+                              AutomationProperties.Name="{Binding UndoRunAutomationName}">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <fi:SymbolIcon Symbol="ArrowUndo"
+                                         IconVariant="Regular"
+                                         FontSize="14"
+                                         VerticalAlignment="Center"
+                                         AutomationProperties.AccessibilityView="Raw" />
+                          <TextBlock Text="Undo Whole Run" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+
+                      <Button Classes="hit-target"
+                              Command="{Binding DeleteCommand}"
+                              CommandParameter="{Binding}"
+                              ToolTip.Tip="Permanently delete this Backup run."
+                              ToolTip.ShowOnDisabled="True"
+                              AutomationProperties.Name="{Binding DeleteRunAutomationName}">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <fi:SymbolIcon Symbol="Delete"
+                                         IconVariant="Regular"
+                                         FontSize="14"
+                                         VerticalAlignment="Center"
+                                         AutomationProperties.AccessibilityView="Raw" />
+                          <TextBlock Text="Delete" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </Grid>
+
+                  <Border Height="1" Background="{DynamicResource WorkbenchBorderSubtleBrush}" />
+
+                  <!-- Per-Plugin Rows -->
+                  <ItemsControl ItemsSource="{Binding Plugins}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Spacing="6" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="pages:BackupPluginItemViewModel">
+                        <Border Classes="plugin-row">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                                <TextBlock Text="{Binding PluginFileName}"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                                <controls:BackupDiskStateBadge DiskState="{Binding DiskState}"
+                                                               HideWhenUnset="True" />
+                                <controls:StatusBadge IsVisible="{Binding IsBackupFileMissing}"
+                                                      Label="Backup File Missing"
+                                                      IconSymbol="ErrorCircle"
+                                                      IconVariant="Filled"
+                                                      Tone="Error"
+                                                      AccessibleDescription="The preserved pre-clean Backup file is missing from this run folder." />
+                                <controls:StatusBadge IsVisible="{Binding WasRestored}"
+                                                      Label="{Binding RestoredDisplayText}"
+                                                      IconSymbol="History"
+                                                      IconVariant="Regular"
+                                                      Tone="Neutral" />
+                              </WrapPanel>
+
+                              <WrapPanel Orientation="Horizontal" ItemSpacing="12" LineSpacing="2">
+                                <TextBlock Text="{Binding CrcTransitionDisplay, StringFormat='CRC-32: {0}'}"
+                                           Classes="caption tabular-mono" />
+                                <TextBlock Text="{Binding ChangesSummary}"
+                                           Classes="caption tabular-mono" />
+                                <TextBlock Text="{Binding FormattedFileSize}"
+                                           Classes="caption tabular-mono" />
+                              </WrapPanel>
+
+                              <TextBlock IsVisible="{Binding HasCleanedMasterDependencies}"
+                                         Text="{Binding MasterDependenciesSummary}"
+                                         Classes="caption"
+                                         TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <Button Grid.Column="1"
+                                    Classes="hit-target"
+                                    VerticalAlignment="Center"
+                                    Command="{Binding RestoreCommand}"
+                                    CommandParameter="{Binding}"
+                                    ToolTip.Tip="{Binding RestoreButtonTooltip}"
+                                    ToolTip.ShowOnDisabled="True"
+                                    AutomationProperties.Name="{Binding RestoreButtonAutomationName}">
+                              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <fi:SymbolIcon Symbol="ArrowCounterclockwise"
+                                               IconVariant="Regular"
+                                               FontSize="14"
+                                               VerticalAlignment="Center"
+                                               AutomationProperties.AccessibilityView="Raw" />
+                                <TextBlock Text="Restore" VerticalAlignment="Center" />
+                              </StackPanel>
+                            </Button>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Grid>
   </Grid>
 </UserControl>

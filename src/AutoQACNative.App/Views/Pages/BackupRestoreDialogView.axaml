@@ -1,0 +1,182 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:fi="using:FluentIcons.Avalonia.Fluent"
+             xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
+             x:Class="AutoQACNative.App.Views.Pages.BackupRestoreDialogView"
+             x:DataType="pages:BackupRestoreDialogViewModel">
+  <ScrollViewer MaxHeight="440"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="10" MaxWidth="500">
+      <TextBlock x:Name="LeadMessageText"
+                 Text="{Binding LeadMessage}"
+                 TextWrapping="Wrap" />
+
+      <!-- Integrity Verification Failures (refuses/blocks corrupt preCleanCrc32 backups) -->
+      <Border x:Name="IntegrityFailuresBlock"
+              IsVisible="{Binding HasIntegrityFailures}"
+              Background="{DynamicResource StatusErrorBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusErrorBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="4"
+              Padding="10,8"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Backup Integrity Verification Failures">
+        <StackPanel Spacing="4">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <fi:SymbolIcon Symbol="ErrorCircle"
+                           IconVariant="Filled"
+                           FontSize="14"
+                           Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Integrity Verification Failures"
+                       FontWeight="SemiBold"
+                       FontSize="12"
+                       Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+
+          <ItemsControl x:Name="IntegrityFailuresItemsControl"
+                        ItemsSource="{Binding IntegrityFailureMessages}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Text="{Binding StringFormat='• {0}'}"
+                           FontSize="12"
+                           Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,2,0,0" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Target File Access Errors -->
+      <Border x:Name="TargetAccessErrorsBlock"
+              IsVisible="{Binding HasTargetAccessErrors}"
+              Background="{DynamicResource StatusErrorBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusErrorBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="4"
+              Padding="10,8"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Target File Access Errors">
+        <StackPanel Spacing="4">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <fi:SymbolIcon Symbol="ErrorCircle"
+                           IconVariant="Filled"
+                           FontSize="14"
+                           Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Target File Access Errors"
+                       FontWeight="SemiBold"
+                       FontSize="12"
+                       Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+
+          <ItemsControl ItemsSource="{Binding TargetAccessErrorMessages}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Text="{Binding StringFormat='• {0}'}"
+                           FontSize="12"
+                           Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,2,0,0" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Batched Pre-Flight Restore Warnings (Path Mismatch / Missing Target / CRC-32 Drift) -->
+      <Border x:Name="BatchedWarningsBlock"
+              IsVisible="{Binding HasBatchedWarnings}"
+              Background="{DynamicResource StatusWarningBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="4"
+              Padding="10,8"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Pre-Flight Restore Warnings">
+        <StackPanel Spacing="4">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <fi:SymbolIcon Symbol="Warning"
+                           IconVariant="Filled"
+                           FontSize="14"
+                           Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Pre-Flight Restore Warnings"
+                       FontWeight="SemiBold"
+                       FontSize="12"
+                       Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+
+          <ItemsControl x:Name="BatchedWarningsItemsControl"
+                        ItemsSource="{Binding BatchedWarningMessages}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Text="{Binding StringFormat='• {0}'}"
+                           FontSize="12"
+                           Foreground="{DynamicResource StatusWarningForegroundBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,2,0,0" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Non-Blocking Master-Dependent Advisory Checkbox (Single-Plugin Master Restore) -->
+      <Border x:Name="MasterDependentAdvisoryBlock"
+              IsVisible="{Binding HasMasterDependentAdvisory}"
+              Background="{DynamicResource StatusDryRunBackgroundBrush}"
+              BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="4"
+              Padding="10,8"
+              AutomationProperties.LandmarkType="Region"
+              AutomationProperties.AccessibilityView="Control"
+              AutomationProperties.Name="Master-Dependent Advisory">
+        <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <fi:SymbolIcon Symbol="Info"
+                           IconVariant="Regular"
+                           FontSize="14"
+                           Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Text="Master-Dependent Advisory"
+                       FontWeight="SemiBold"
+                       FontSize="12"
+                       Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+
+          <TextBlock x:Name="MasterDependentAdvisoryText"
+                     Text="{Binding MasterDependentAdvisorySummary}"
+                     FontSize="12"
+                     Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                     TextWrapping="Wrap" />
+
+          <CheckBox x:Name="IncludeMasterDependentsCheckBox"
+                    Classes="hit-target"
+                    IsChecked="{Binding IncludeMasterDependents, Mode=TwoWay}"
+                    AutomationProperties.Name="{Binding MasterDependentCheckboxLabel}">
+            <TextBlock Text="{Binding MasterDependentCheckboxLabel}"
+                       FontSize="12"
+                       Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                       TextWrapping="Wrap" />
+          </CheckBox>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
