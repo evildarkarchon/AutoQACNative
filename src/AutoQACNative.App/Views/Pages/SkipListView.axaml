@@ -4,9 +4,50 @@
              xmlns:controls="using:AutoQACNative.App.Controls"
              xmlns:fi="using:FluentIcons.Avalonia.Fluent"
              xmlns:pages="using:AutoQACNative.App.ViewModels.Pages"
+             x:Name="SkipListViewRoot"
              x:Class="AutoQACNative.App.Views.Pages.SkipListView"
              x:DataType="pages:SkipListViewModel">
-  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="14,12">
+  <UserControl.Styles>
+    <Style Selector="ToggleButton.filter-chip">
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
+      <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceCardBrush}" />
+      <Setter Property="CornerRadius" Value="16" />
+    </Style>
+    <Style Selector="ToggleButton.filter-chip:checked">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusHighlightBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ToggleButton.filter-chip:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusHighlightBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.mode-pill">
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource WorkbenchBorderSubtleBrush}" />
+      <Setter Property="Background" Value="{DynamicResource WorkbenchSurfaceCardBrush}" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="ToggleButton.mode-pill:checked">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusHighlightBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ToggleButton.mode-pill:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusHighlightBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource StatusDryRunBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusDryRunForegroundBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="8" Margin="14,12">
+    <!-- Row 0: Header, Search landmark, Refresh -->
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
       <TextBlock Grid.Column="0"
                  Text="Skip List"
@@ -17,15 +58,16 @@
       <TextBox x:Name="SkipListSearchBox"
                Grid.Column="1"
                Classes="hit-target"
-               PlaceholderText="Search Skip List rules..."
+               PlaceholderText="Search Skip List rules, patterns, scopes, or reasons..."
                Text="{Binding SearchQuery, Mode=TwoWay}"
-               ToolTip.Tip="Search Skip List rules (Ctrl+F)"
+               ToolTip.Tip="Search Skip List rules (Ctrl+F, Esc to clear)"
                AutomationProperties.LandmarkType="Search"
                AutomationProperties.AccessibilityView="Control"
                AutomationProperties.Name="Search Skip List rules"
                AutomationProperties.AcceleratorKey="Ctrl+F" />
 
-      <Button Grid.Column="2"
+      <Button x:Name="RefreshSkipListButton"
+              Grid.Column="2"
               Classes="hit-target"
               Command="{Binding RefreshCommand}"
               ToolTip.Tip="Refresh Skip List (F5)"
@@ -42,32 +84,529 @@
       </Button>
     </Grid>
 
-    <Border Grid.Row="1"
-            Background="{DynamicResource WorkbenchSurfaceCardBrush}"
-            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+    <!-- Row 1: Fail-Closed Corrupt skiplist.json Repair / Reset Banner -->
+    <Border x:Name="CorruptSkipListBanner"
+            Grid.Row="1"
+            IsVisible="{Binding IsSkipListCorrupt}"
+            Background="{DynamicResource StatusErrorBackgroundBrush}"
+            BorderBrush="{DynamicResource StatusErrorBorderBrush}"
             BorderThickness="1"
             CornerRadius="8"
-            Padding="12">
-      <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="6">
-        <TextBlock Text="Protection Precedence:" FontWeight="SemiBold" VerticalAlignment="Center" />
-        <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.HardBlockedMaster}" />
-        <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.AllowedByUserOverride}" />
-        <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.SkippedByUserRule}" />
-        <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.SkippedByBundledRule}" />
-      </WrapPanel>
+            Padding="12,10"
+            AutomationProperties.LandmarkType="Region"
+            AutomationProperties.AccessibilityView="Control"
+            AutomationProperties.LiveSetting="Assertive"
+            AutomationProperties.Name="Corrupt Skip List Configuration">
+      <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <fi:SymbolIcon Symbol="ErrorCircle"
+                         IconVariant="Filled"
+                         FontSize="16"
+                         Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock Text="Corrupt Skip List Configuration (Dry Run and Live Clean Blocked)"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                     VerticalAlignment="Center"
+                     AutomationProperties.HeadingLevel="2" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Spacing="2">
+          <TextBlock x:Name="CorruptReasonText"
+                     Text="{Binding CorruptReason}"
+                     Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                     TextWrapping="Wrap" />
+          <TextBlock x:Name="CorruptFilePathText"
+                     Text="{Binding CorruptFilePath}"
+                     IsVisible="{Binding HasCorruptFilePath}"
+                     Classes="mono"
+                     FontSize="12"
+                     Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                     TextWrapping="Wrap" />
+          <TextBlock Text="AutoQACNative left skiplist.json untouched on disk so custom rules are never silently dropped. Repair the file and click Reload, or reset it with a quarantined backup copy."
+                     FontSize="12"
+                     Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+
+        <WrapPanel Grid.Row="2" Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+          <Button x:Name="OpenCorruptFileButton"
+                  Classes="hit-target"
+                  Command="{Binding OpenCorruptFileToRepairCommand}"
+                  ToolTip.Tip="Open skiplist.json in your default text editor to repair it"
+                  AutomationProperties.Name="Open skiplist.json to Repair">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="DocumentEdit"
+                             IconVariant="Regular"
+                             FontSize="14"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock Text="Open skiplist.json to Repair" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="ReloadSkipListButton"
+                  Classes="hit-target"
+                  Command="{Binding ReloadSkipListCommand}"
+                  ToolTip.Tip="Reload and validate skiplist.json after manual repair"
+                  AutomationProperties.Name="Reload skiplist.json">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="ArrowSync"
+                             IconVariant="Regular"
+                             FontSize="14"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock Text="Reload" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button x:Name="ResetCorruptSkipListButton"
+                  Classes="hit-target"
+                  Command="{Binding ResetCorruptSkipListCommand}"
+                  ToolTip.Tip="Backup the corrupt file and reset skiplist.json to a clean schemaVersion 1 document"
+                  AutomationProperties.Name="Reset skiplist.json">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <fi:SymbolIcon Symbol="ArrowReset"
+                             IconVariant="Regular"
+                             FontSize="14"
+                             VerticalAlignment="Center"
+                             AutomationProperties.AccessibilityView="Raw" />
+              <TextBlock Text="Reset skiplist.json…" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </WrapPanel>
+      </Grid>
     </Border>
 
-    <Border Grid.Row="2"
+    <!-- Row 2: Dismissible Status Feedback Banner -->
+    <Border x:Name="StatusMessageBanner"
+            Grid.Row="2"
+            IsVisible="{Binding HasStatusMessage}"
+            Background="{DynamicResource StatusDryRunBackgroundBrush}"
+            BorderBrush="{DynamicResource StatusDryRunBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="10,6"
+            AutomationProperties.LandmarkType="Region"
+            AutomationProperties.AccessibilityView="Control"
+            AutomationProperties.LiveSetting="Polite"
+            AutomationProperties.Name="Skip List Status">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+        <fi:SymbolIcon Grid.Column="0"
+                       Symbol="Info"
+                       IconVariant="Regular"
+                       FontSize="14"
+                       Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                       VerticalAlignment="Center"
+                       AutomationProperties.AccessibilityView="Raw" />
+        <TextBlock x:Name="StatusMessageText"
+                   Grid.Column="1"
+                   Text="{Binding StatusMessage}"
+                   Foreground="{DynamicResource StatusDryRunForegroundBrush}"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   TextWrapping="Wrap"
+                   VerticalAlignment="Center" />
+        <Button x:Name="DismissStatusMessageButton"
+                Grid.Column="2"
+                Classes="icon-button"
+                Command="{Binding DismissStatusMessageCommand}"
+                ToolTip.Tip="Dismiss status message"
+                AutomationProperties.Name="Dismiss status message">
+          <fi:SymbolIcon Symbol="Dismiss"
+                         IconVariant="Regular"
+                         FontSize="13"
+                         VerticalAlignment="Center"
+                         AutomationProperties.AccessibilityView="Raw" />
+        </Button>
+      </Grid>
+    </Border>
+
+    <!-- Row 3: 4-Level Precedence Legend & Filter Chips -->
+    <Border x:Name="PrecedenceCard"
+            Grid.Row="3"
             Background="{DynamicResource WorkbenchSurfaceCardBrush}"
             BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
             BorderThickness="1"
             CornerRadius="8"
-            Padding="16">
-      <controls:EmptyStateView IconSymbol="Prohibited"
-                               Title="{Binding EmptyStateTitle}"
-                               Description="{Binding EmptyStateDescription}"
-                               ActionText="{Binding EmptyStateActionLabel}"
-                               ActionCommand="{Binding EmptyStateActionCommand}" />
+            Padding="12,10">
+      <StackPanel Spacing="8">
+        <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+          <TextBlock Text="Protection Precedence:" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.HardBlockedMaster}" />
+          <TextBlock Text="&gt;" FontWeight="Bold" Classes="caption" VerticalAlignment="Center" />
+          <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.AllowedByUserOverride}" />
+          <TextBlock Text="&gt;" FontWeight="Bold" Classes="caption" VerticalAlignment="Center" />
+          <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.SkippedByUserRule}" />
+          <TextBlock Text="&gt;" FontWeight="Bold" Classes="caption" VerticalAlignment="Center" />
+          <controls:ProtectionBadge Decision="{x:Static abstractions:SkipListDecision.SkippedByBundledRule}" />
+        </WrapPanel>
+
+        <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+          <ToggleButton x:Name="FilterAllChip"
+                        Classes="hit-target filter-chip"
+                        IsChecked="{Binding IsAllFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:SkipListFilterKind.All}"
+                        AutomationProperties.Name="Filter: All Skip List Rules">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="All" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding TotalRuleCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+
+          <ToggleButton x:Name="FilterHardBlockedChip"
+                        Classes="hit-target filter-chip"
+                        IsChecked="{Binding IsHardBlockedFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:SkipListFilterKind.HardBlocked}"
+                        AutomationProperties.Name="Filter: Hard-Blocked Masters">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="Hard-Blocked" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding HardBlockedMasterCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+
+          <ToggleButton x:Name="FilterOverridesChip"
+                        Classes="hit-target filter-chip"
+                        IsChecked="{Binding IsOverridesFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:SkipListFilterKind.Overrides}"
+                        AutomationProperties.Name="Filter: User Allow Overrides">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="Allow Overrides" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding AllowOverrideCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+
+          <ToggleButton x:Name="FilterUserSkipChip"
+                        Classes="hit-target filter-chip"
+                        IsChecked="{Binding IsUserSkipRulesFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:SkipListFilterKind.UserSkipRules}"
+                        AutomationProperties.Name="Filter: User Skip Rules">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="User Skip" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding UserSkipRuleCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+
+          <ToggleButton x:Name="FilterBundledChip"
+                        Classes="hit-target filter-chip"
+                        IsChecked="{Binding IsBundledRulesFilterSelected, Mode=OneWay}"
+                        Command="{Binding SetFilterCommand}"
+                        CommandParameter="{x:Static pages:SkipListFilterKind.BundledRules}"
+                        AutomationProperties.Name="Filter: Bundled Skip Rules">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <TextBlock Text="Bundled" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding BundledRuleCount}" Classes="tabular-mono" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- Row 4: Add Skip List Rule / Allow Override Composer -->
+    <Border x:Name="RuleComposerCard"
+            Grid.Row="4"
+            Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="12,10"
+            AutomationProperties.LandmarkType="Region"
+            AutomationProperties.AccessibilityView="Control"
+            AutomationProperties.Name="Add Skip List Rule">
+      <StackPanel Spacing="8">
+        <WrapPanel Orientation="Horizontal" ItemSpacing="12" LineSpacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="Type:" Classes="caption" VerticalAlignment="Center" Margin="0,0,2,0" />
+            <ToggleButton x:Name="NewRuleKindSkipButton"
+                          Classes="hit-target mode-pill"
+                          IsChecked="{Binding IsAddingSkipRule, Mode=OneWay}"
+                          IsEnabled="{Binding CanMutateRules}"
+                          Command="{Binding SetNewRuleKindCommand}"
+                          CommandParameter="{x:Static pages:SkipListRuleInputKind.UserSkipRule}"
+                          AutomationProperties.Name="Rule Type: User Skip Rule">
+              <TextBlock Text="User Skip Rule" VerticalAlignment="Center" />
+            </ToggleButton>
+            <ToggleButton x:Name="NewRuleKindAllowButton"
+                          Classes="hit-target mode-pill"
+                          IsChecked="{Binding IsAddingAllowOverride, Mode=OneWay}"
+                          IsEnabled="{Binding CanMutateRules}"
+                          Command="{Binding SetNewRuleKindCommand}"
+                          CommandParameter="{x:Static pages:SkipListRuleInputKind.UserAllowOverride}"
+                          AutomationProperties.Name="Rule Type: Allow Override">
+              <TextBlock Text="Allow Override" VerticalAlignment="Center" />
+            </ToggleButton>
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="Scope:" Classes="caption" VerticalAlignment="Center" Margin="0,0,2,0" />
+            <ToggleButton x:Name="NewRuleScopeGameButton"
+                          Classes="hit-target mode-pill"
+                          IsChecked="{Binding IsNewRuleGameScope, Mode=OneWay}"
+                          IsEnabled="{Binding CanSelectNewRuleScope}"
+                          Command="{Binding SetNewRuleScopeCommand}"
+                          CommandParameter="{x:Static abstractions:SkipRuleScope.Game}"
+                          AutomationProperties.Name="Rule Scope: Current Target Game">
+              <TextBlock Text="{Binding ActiveGameScopeLabel}" VerticalAlignment="Center" />
+            </ToggleButton>
+            <ToggleButton x:Name="NewRuleScopeGlobalButton"
+                          Classes="hit-target mode-pill"
+                          IsChecked="{Binding IsNewRuleGlobalScope, Mode=OneWay}"
+                          IsEnabled="{Binding CanSelectNewRuleScope}"
+                          Command="{Binding SetNewRuleScopeCommand}"
+                          CommandParameter="{x:Static abstractions:SkipRuleScope.Global}"
+                          AutomationProperties.Name="Rule Scope: Global (All Target Games)">
+              <TextBlock Text="Global" VerticalAlignment="Center" />
+            </ToggleButton>
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="Match:" Classes="caption" VerticalAlignment="Center" Margin="0,0,2,0" />
+            <ToggleButton x:Name="NewRuleMatchExactButton"
+                          Classes="hit-target mode-pill"
+                          IsChecked="{Binding IsNewRuleExactMatch, Mode=OneWay}"
+                          IsEnabled="{Binding CanSelectNewRuleMatchKind}"
+                          Command="{Binding SetNewRuleMatchKindCommand}"
+                          CommandParameter="{x:Static abstractions:SkipRuleMatchKind.Exact}"
+                          AutomationProperties.Name="Match Mode: Exact Plugin Filename">
+              <TextBlock Text="Exact" VerticalAlignment="Center" />
+            </ToggleButton>
+            <ToggleButton x:Name="NewRuleMatchGlobButton"
+                          Classes="hit-target mode-pill"
+                          IsChecked="{Binding IsNewRuleGlobMatch, Mode=OneWay}"
+                          IsEnabled="{Binding CanSelectNewRuleMatchKind}"
+                          Command="{Binding SetNewRuleMatchKindCommand}"
+                          CommandParameter="{x:Static abstractions:SkipRuleMatchKind.Glob}"
+                          AutomationProperties.Name="Match Mode: Filename Glob (* / ?)">
+              <TextBlock Text="Glob (* / ?)" VerticalAlignment="Center" />
+            </ToggleButton>
+          </StackPanel>
+        </WrapPanel>
+
+        <Grid ColumnDefinitions="2*,2*,Auto" ColumnSpacing="8">
+          <TextBox x:Name="RulePatternTextBox"
+                   Grid.Column="0"
+                   Classes="hit-target mono"
+                   Text="{Binding NewRulePattern, Mode=TwoWay}"
+                   IsEnabled="{Binding CanMutateRules}"
+                   PlaceholderText="Plugin filename or * / ? glob (e.g. Patch*.esp)"
+                   AutomationProperties.Name="Skip List pattern or Plugin filename" />
+
+          <TextBox x:Name="RuleReasonTextBox"
+                   Grid.Column="1"
+                   Classes="hit-target"
+                   Text="{Binding NewRuleReason, Mode=TwoWay}"
+                   IsEnabled="{Binding CanMutateRules}"
+                   PlaceholderText="Optional reason (shown in confirmation dialogs)"
+                   AutomationProperties.Name="Optional reason for Skip List rule" />
+
+          <Button x:Name="AddRuleButton"
+                  Grid.Column="2"
+                  Classes="accent hit-target"
+                  Content="{Binding AddRuleActionLabel}"
+                  Command="{Binding AddRuleCommand}"
+                  ToolTip.ShowOnDisabled="True"
+                  ToolTip.Tip="Add Skip List rule or confirmation-gated allow override"
+                  AutomationProperties.Name="{Binding AddRuleActionLabel}" />
+        </Grid>
+
+        <!-- Inline validation error -->
+        <Border x:Name="ValidationErrorBanner"
+                IsVisible="{Binding HasValidationError}"
+                Background="{DynamicResource StatusErrorBackgroundBrush}"
+                BorderBrush="{DynamicResource StatusErrorBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="8,6"
+                AutomationProperties.LiveSetting="Assertive">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <fi:SymbolIcon Symbol="ErrorCircle"
+                           IconVariant="Filled"
+                           FontSize="14"
+                           Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                           VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="ValidationErrorText"
+                       Text="{Binding ValidationErrorMessage}"
+                       Foreground="{DynamicResource StatusErrorForegroundBrush}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+
+    <!-- Row 5: 4-Level Precedence Rules DataGrid / Empty States -->
+    <Border Grid.Row="5"
+            Background="{DynamicResource WorkbenchSurfaceCardBrush}"
+            BorderBrush="{DynamicResource WorkbenchBorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            ClipToBounds="True">
+      <Grid>
+        <DataGrid x:Name="SkipListRulesDataGrid"
+                  IsVisible="{Binding HasVisibleRules}"
+                  ItemsSource="{Binding VisibleRules}"
+                  SelectedItem="{Binding SelectedRule, Mode=TwoWay}"
+                  SelectionMode="Single"
+                  IsReadOnly="True"
+                  AutoGenerateColumns="False"
+                  CanUserResizeColumns="True"
+                  CanUserReorderColumns="False"
+                  CanUserSortColumns="False"
+                  GridLinesVisibility="Horizontal"
+                  HeadersVisibility="Column"
+                  RowHeight="44"
+                  AutomationProperties.Name="Skip List Precedence Rules">
+          <DataGrid.Columns>
+            <!-- Column 1: Precedence & Protection Badge -->
+            <DataGridTemplateColumn Width="210" MinWidth="180">
+              <DataGridTemplateColumn.Header>
+                <TextBlock Text="Precedence"
+                           AutomationProperties.Name="Precedence and Protection Status" />
+              </DataGridTemplateColumn.Header>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="pages:SkipListRuleItemViewModel">
+                  <StackPanel Spacing="2" Margin="8,4" VerticalAlignment="Center">
+                    <controls:ProtectionBadge Decision="{Binding BadgeDecision}" HideWhenCleanable="False" />
+                    <TextBlock Text="{Binding PrecedenceLabel}"
+                               Classes="caption"
+                               FontSize="11"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <!-- Column 2: Plugin / Pattern & Match Kind -->
+            <DataGridTemplateColumn Width="2*" MinWidth="180">
+              <DataGridTemplateColumn.Header>
+                <TextBlock Text="Plugin / Pattern"
+                           AutomationProperties.Name="Plugin or Filename Pattern" />
+              </DataGridTemplateColumn.Header>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="pages:SkipListRuleItemViewModel">
+                  <StackPanel Spacing="2" Margin="8,4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Pattern}"
+                               Classes="mono"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Pattern}" />
+                    <TextBlock Text="{Binding MatchKindLabel}"
+                               Classes="caption"
+                               FontSize="11" />
+                  </StackPanel>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <!-- Column 3: Scope -->
+            <DataGridTemplateColumn Width="155" MinWidth="120">
+              <DataGridTemplateColumn.Header>
+                <TextBlock Text="Scope"
+                           AutomationProperties.Name="Rule Scope" />
+              </DataGridTemplateColumn.Header>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="pages:SkipListRuleItemViewModel">
+                  <TextBlock Text="{Binding ScopeLabel}"
+                             Margin="8,0"
+                             VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding ScopeLabel}" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <!-- Column 4: Rationale & Precedence Effect -->
+            <DataGridTemplateColumn Width="3*" MinWidth="200">
+              <DataGridTemplateColumn.Header>
+                <TextBlock Text="Reason &amp; Effect"
+                           AutomationProperties.Name="Reason and Precedence Effect" />
+              </DataGridTemplateColumn.Header>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="pages:SkipListRuleItemViewModel">
+                  <StackPanel Spacing="2" Margin="8,4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Reason}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Reason}" />
+                    <TextBlock Text="{Binding EffectNote}"
+                               IsVisible="{Binding HasEffectNote}"
+                               Classes="caption"
+                               FontSize="11"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <!-- Column 5: Actions -->
+            <DataGridTemplateColumn Width="220" MinWidth="180">
+              <DataGridTemplateColumn.Header>
+                <TextBlock Text="Actions"
+                           AutomationProperties.Name="Rule Actions" />
+              </DataGridTemplateColumn.Header>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="pages:SkipListRuleItemViewModel">
+                  <StackPanel Orientation="Horizontal" Spacing="6" Margin="6,0" VerticalAlignment="Center">
+                    <TextBlock Text="Non-overridable"
+                               IsVisible="{Binding IsHardBlocked}"
+                               Classes="caption"
+                               VerticalAlignment="Center" />
+
+                    <Button Content="Override…"
+                            Classes="hit-target"
+                            IsVisible="{Binding CanOverride}"
+                            IsEnabled="{Binding #SkipListViewRoot.((pages:SkipListViewModel)DataContext).CanMutateRules}"
+                            Click="OnRowOverrideButtonClick"
+                            ToolTip.Tip="Allow cleaning this Plugin via a confirmation-gated Tier 2 override"
+                            AutomationProperties.Name="{Binding Pattern, StringFormat='Override Skip List rule for {0}'}" />
+
+                    <Button Content="Restore default"
+                            Classes="hit-target"
+                            IsVisible="{Binding CanRestoreDefault}"
+                            IsEnabled="{Binding #SkipListViewRoot.((pages:SkipListViewModel)DataContext).CanMutateRules}"
+                            Click="OnRowRestoreDefaultButtonClick"
+                            ToolTip.Tip="Remove the user allow override and restore default Skip List protection"
+                            AutomationProperties.Name="{Binding Pattern, StringFormat='Restore default protection for {0}'}" />
+
+                    <Button Content="Remove…"
+                            Classes="hit-target"
+                            IsVisible="{Binding CanRemove}"
+                            IsEnabled="{Binding #SkipListViewRoot.((pages:SkipListViewModel)DataContext).CanMutateRules}"
+                            Click="OnRowRemoveButtonClick"
+                            ToolTip.Tip="Remove this user Skip List rule"
+                            AutomationProperties.Name="{Binding Pattern, StringFormat='Remove Skip List rule {0}'}" />
+                  </StackPanel>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+
+        <!-- Filtered-out empty state -->
+        <controls:EmptyStateView x:Name="NoFilterMatchesStateView"
+                                 IsVisible="{Binding ShowNoFilterMatchesState}"
+                                 IconSymbol="Search"
+                                 Title="No Matching Skip List Rules"
+                                 Description="No rules match your current search or tier filter. Clear filters to see all 4 protection precedence tiers."
+                                 ActionText="Clear Filters"
+                                 ActionCommand="{Binding ClearFiltersCommand}" />
+
+        <!-- Page empty state (when no rules/game context loaded) -->
+        <controls:EmptyStateView x:Name="EmptySkipListStateView"
+                                 IsVisible="{Binding ShowEmptyState}"
+                                 IconSymbol="Prohibited"
+                                 Title="{Binding EmptyStateTitle}"
+                                 Description="{Binding EmptyStateDescription}"
+                                 ActionText="{Binding EmptyStateActionLabel}"
+                                 ActionCommand="{Binding EmptyStateActionCommand}" />
+      </Grid>
     </Border>
   </Grid>
 </UserControl>
